@@ -464,32 +464,47 @@ std::string clipLabel(const std::string& line) {
     return "Image";
 }
 
-std::vector<std::pair<std::string, std::string>> loadClipPins() {
-    std::vector<std::pair<std::string, std::string>> pins;
+// A favourite: the id and the preview of the entry, and its whole text (so that it outlives the history).
+struct ClipPin { std::string first, second, full; };
+std::string clipFullText(const std::string& line);
+std::vector<ClipPin> loadClipPins() {
+    std::vector<ClipPin> pins;
     std::ifstream f(stateDir() + "/clipboard-pins.txt");
     std::string line;
     while (std::getline(f, line)) {
-        const size_t t = line.find('\t');
-        if (t != std::string::npos) pins.emplace_back(line.substr(0, t), line.substr(t + 1));
+        const size_t t = line.find('\t'), u = t == std::string::npos ? t : line.find('\t', t + 1);
+        if (t != std::string::npos) pins.push_back({line.substr(0, t), line.substr(t + 1, u == std::string::npos ? u : u - t - 1), u == std::string::npos ? "" : percentDecode(line.substr(u + 1))});
     }
     return pins;
 }
-void saveClipPins(const std::vector<std::pair<std::string, std::string>>& pins) {
+void saveClipPins(const std::vector<ClipPin>& pins) {
     mkdir(stateDir().c_str(), 0755);
-    std::ofstream f(stateDir() + "/clipboard-pins.txt");
-    for (const auto& [id, text] : pins) f << id << '\t' << text << '\n';
+    const std::string file = stateDir() + "/clipboard-pins.txt", tmp = file + ".tmp";
+    std::error_code ec;
+    std::filesystem::remove(tmp, ec);
+    std::ofstream f(tmp);
+    std::filesystem::permissions(tmp, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write, ec);
+    if (ec) return;
+    for (const ClipPin& p : pins) f << p.first << '\t' << p.second << '\t' << uriEncode(p.full).substr(7) << '\n';
+    f.close();
+    if (f) std::filesystem::rename(tmp, file, ec);
 }
-bool pinMatches(const std::pair<std::string, std::string>& pin, const std::string& line) {
-    return pin.first == clipId(line) || (!clipIsImage(line) && !pin.second.empty() && pin.second == clipText(line));
+bool pinMatches(const ClipPin& pin, const std::string& line) {
+    if (pin.second.empty()) return pin.first == clipId(line);  // (a picture, from before its preview was kept too)
+    return pin.second == clipText(line).substr(0, 400) && (!clipIsImage(line) || pin.first == clipId(line));  // (the numbers start again at 1 after the history was wiped)
 }
-bool clipIsPinned(const std::vector<std::pair<std::string, std::string>>& pins, const std::string& line) {
+bool clipIsPinned(const std::vector<ClipPin>& pins, const std::string& line) {
     return std::any_of(pins.begin(), pins.end(), [&](const auto& pin) { return pinMatches(pin, line); });
 }
 void clipTogglePin(const std::string& line) {
     auto pins = loadClipPins();
     const auto it = std::find_if(pins.begin(), pins.end(), [&](const auto& pin) { return pinMatches(pin, line); });
     if (it != pins.end()) pins.erase(it);
-    else pins.emplace_back(clipId(line), clipIsImage(line) ? "" : clipText(line).substr(0, 400));
+    else {
+        std::string full = clipIsImage(line) ? "" : clipFullText(line);
+        if (full.size() > 29000) full.clear();  // (it may have been cut: better none than half of it)
+        pins.push_back({clipId(line), clipText(line).substr(0, 400), full});
+    }
     saveClipPins(pins);
 }
 

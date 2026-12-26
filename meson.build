@@ -59,9 +59,10 @@ else
   wallpaper_egl_deps = []
 endif
 
+gio = dependency('gio-2.0')
 executable('end4pC', 'src/main.cpp', 'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', generated, wallpaper_egl_sources,
   cpp_args: wallpaper_egl_args + capture_png_args + (udev.found() ? ['-DEND4PC_HAVE_UDEV'] : []),
-  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, capture_png, rsvg, xkb, sdbus, threads, udev] + wallpaper_egl_deps,
+  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, capture_png, rsvg, xkb, sdbus, threads, udev, gio] + wallpaper_egl_deps,
   install: false)
 
 executable('end4pC-settings', 'src/settings.cpp', generated,
@@ -76,7 +77,6 @@ text_input = [
   custom_target('text-input-v3-code', input: text_input_xml, output: 'text-input-unstable-v3-protocol.c',
     command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@']),
 ]
-gio = dependency('gio-2.0')
 executable('end4pC-tools', 'src/tools.cpp', generated, text_input,
   dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, gio],
   install: false)
@@ -102,6 +102,12 @@ test('deskplace', executable('deskplace-test', 'tests/desk/test_deskplace.cpp', 
 
 # The Markdown formatting of the Notes editor (src/mdedit.h): `meson test -C build`, or tests/md/run.sh
 test('mdedit', executable('mdedit-test', 'tests/md/test_mdedit.cpp', install: false))
+
+# The files of the notes (src/tools/notes_store.inc): a note that two programs change
+test('notes_store', executable('notes-store-test', 'tests/notes/test_notes_store.cpp', dependencies: gio, install: false))
+
+# What an entry of the clipboard is (src/clipkind.h) and what was dropped on the shelf (src/uri.h)
+test('clipkind', executable('clipkind-test', 'tests/clip/test_clipkind.cpp', install: false))
 
 # The search of the settings (src/settingsearch.h): `meson test -C build settingsearch`
 test('settingsearch', executable('settingsearch-test', 'tests/settings/test_settingsearch.cpp', install: false))

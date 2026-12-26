@@ -51,7 +51,7 @@ void drawQrCard(App& app) {
     roundedRect(cr, 0, 0, kQrW, kQrH, 28);
     setSource(cr, app.color("surface_container"), 0.98);
     cairo_fill(cr);
-    clkText(cr, L, "QR code", 18, true, kQrPad, G.closeBtn.y + G.closeBtn.h / 2.0, app.color("on_surface"), 1);
+    clkText(cr, L, S.share >= 0 ? i18n::tr("Send to phone") : "QR code", 18, true, kQrPad, G.closeBtn.y + G.closeBtn.h / 2.0, app.color("on_surface"), 1);
     const bool closeHot = S.hover == 0;
     roundedRect(cr, G.closeBtn.x, G.closeBtn.y, G.closeBtn.w, G.closeBtn.h, G.closeBtn.h / 2);
     const Color e = app.color("error"), high = app.color("surface_container_highest");
@@ -71,7 +71,7 @@ void drawQrCard(App& app) {
         cairo_paint(cr);
         cairo_restore(cr);
     }
-    std::string shown = S.text;
+    std::string shown = S.share >= 0 ? S.name : S.text;
     for (char& c : shown) if (c == '\n') c = ' ';
     while (shown.size() > 3 && clkTextWidth(L, shown, 13, false) > G.line.w) {
         size_t cut = shown.size() - 1;
@@ -91,8 +91,11 @@ void drawQrCard(App& app) {
         drawIcon(cr, icon, x0, r.y + (r.h - 20) / 2, 20, ink);
         clkText(cr, L, label, 14, true, x0 + 28, r.y + r.h / 2.0, ink, 1);
     };
-    pill(G.copyBtn, "copy", "Copy", S.hover == 1, true);
-    pill(G.saveBtn, "download-minimalistic", "Save", S.hover == 2, false);
+    if (S.share >= 0) pill({G.copyBtn.x, G.copyBtn.y, kQrCode, kQrBtn}, "close-circle", i18n::tr("Stop sharing"), S.hover == 1, true);
+    else {
+        pill(G.copyBtn, "copy", "Copy", S.hover == 1, true);
+        pill(G.saveBtn, "download-minimalistic", "Save", S.hover == 2, false);
+    }
     g_object_unref(L);
     cairo_destroy(cr);
     wl_buffer* buffer = hidpi::buffer(hf, app.shm);
@@ -113,6 +116,7 @@ void closeQrCard(App& app) {
     S.hover = -1;
     if (S.image) { cairo_surface_destroy(S.image); S.image = nullptr; }
     if (!S.png.empty()) { std::error_code ec; std::filesystem::remove(S.png, ec); S.png.clear(); }
+    if (S.share >= 0) { close(S.share); S.share = -1; }
     app.onQr = false;
 }
 
@@ -150,22 +154,24 @@ void openQrCard(App& app, const std::string& text) {
     wl_surface_commit(S.surface);
 }
 
-int qrHit(double x, double y) {
+int qrHit(const App& app) {
     const QrGeom G = qrGeom();
+    const double x = app.pointerX, y = app.pointerY;
+    if (app.qr.share >= 0 && Rect{G.copyBtn.x, G.copyBtn.y, kQrCode, kQrBtn}.contains(x, y)) return 1;  // (one wide button instead of two)
     return G.closeBtn.contains(x, y) ? 0 : G.copyBtn.contains(x, y) ? 1 : G.saveBtn.contains(x, y) ? 2 : -1;
 }
 
 void qrMotion(App& app) {
-    const int over = qrHit(app.pointerX, app.pointerY);
+    const int over = qrHit(app);
     if (over != app.qr.hover) { app.qr.hover = over; drawQrCard(app); }
 }
 
 void qrButton(App& app, uint32_t button, bool pressed) {
     if (button != 0x110 || !pressed) return;
-    const int hit = qrHit(app.pointerX, app.pointerY);
+    const int hit = qrHit(app);
     if (hit < 0) return;
     const std::string text = app.qr.text;
-    if (hit == 0) { closeQrCard(app); return; }
+    if (hit == 0 || app.qr.share >= 0) { closeQrCard(app); return; }
     std::filesystem::create_directories(capCacheDir());
     if (hit == 1) {
         const std::string big = capCacheDir() + "/qr-copy.png";

@@ -8,34 +8,6 @@ constexpr uint32_t kDndCopy = WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY, kDndMove =
 const char* const kUriList = "text/uri-list";
 const char* const kTabMime = "application/x-end4pc-fil3s-tab";  // a tab of Fil3s, see tabText
 
-std::string uriEncode(const std::string& path) {
-    static const char* hex = "0123456789ABCDEF";
-    std::string out = "file://";
-    for (unsigned char c : path) {
-        if (std::isalnum(c) || c == '-' || c == '.' || c == '_' || c == '~' || c == '/') out += static_cast<char>(c);
-        else { out += '%'; out += hex[c >> 4]; out += hex[c & 15]; }
-    }
-    return out;
-}
-// A file:// address as a path; false for anything else (other schemes, a remote host, a relative path, a NUL).
-bool uriDecode(const std::string& uri, std::string& out) {
-    if (uri.rfind("file://", 0) != 0) return false;
-    std::string rest = uri.substr(7);
-    if (rest.rfind("localhost/", 0) == 0) rest = rest.substr(9);
-    if (rest.empty() || rest[0] != '/') return false;
-    out.clear();
-    for (size_t i = 0; i < rest.size(); i++) {
-        if (rest[i] == '%') {
-            if (i + 2 >= rest.size() || !std::isxdigit(static_cast<unsigned char>(rest[i + 1])) || !std::isxdigit(static_cast<unsigned char>(rest[i + 2]))) return false;
-            const int v = std::stoi(rest.substr(i + 1, 2), nullptr, 16);
-            if (v == 0) return false;
-            out += static_cast<char>(v);
-            i += 2;
-        } else out += rest[i];
-    }
-    return !out.empty() && out.size() < 4096;
-}
-
 // ---- a tab as text -----------------------------------------------------------------------------------------------------------------------
 // What moves to another window: the folders (two when split) and the newest part of their history, one "word address" per line.
 std::string tabText(int i) {

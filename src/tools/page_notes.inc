@@ -41,7 +41,7 @@ struct NotesPage final : ToolPage {
     Clock::time_point blinkBase = Clock::now();
 
     bool pendingSave = false, saveBlocked = false;
-    Clock::time_point editedAt;
+    Clock::time_point editedAt, refreshedAt{};
 
     int hoverCard = -1, hoverBtn = 0;
     int hoverTop = TopNone;
@@ -127,6 +127,7 @@ struct NotesPage final : ToolPage {
         if (!flush()) return;
         Note& note = store.notes[idx];
         if (note.linked() && !readLinkedNote(note)) { fail("Could not read the Markdown file"); return; }
+        store.refresh(note);
         openIdx = idx;
         ed.set(note.content);
         ed.moveTo(static_cast<int>(ed.s.size()), false);
@@ -825,6 +826,14 @@ struct NotesPage final : ToolPage {
         if (result == MarkdownPortal::Result::Unavailable) { openFallbackPicker(); redraw = true; }
         if (pendingSave && !saveBlocked && now - editedAt >= std::chrono::milliseconds(static_cast<int>(kSaveDelayMs))) {
             if (!flush()) redraw = true;
+        }
+        if (view == View::Edit && !pendingSave && openIdx >= 0 && now - refreshedAt > std::chrono::seconds(1)) {
+            refreshedAt = now;
+            if (Note& n = store.notes[openIdx]; store.refresh(n)) {  // (the dashboard wrote in the same note)
+                ed.reload(n.content);
+                docOk = false;
+                redraw = true;
+            }
         }
         if (hasTrashed && now - trashedAt > std::chrono::milliseconds(static_cast<int>(kChipMs))) { hasTrashed = false; redraw = true; }
         if (!saveBlocked && !status.empty() && now - statusAt > std::chrono::milliseconds(4000)) { status.clear(); redraw = true; }

@@ -100,6 +100,9 @@ void onGlobal(void* d, wl_registry* registry, uint32_t name, const char* interfa
     } else if (std::strcmp(interface, wl_seat_interface.name) == 0) {
         app->seat = static_cast<wl_seat*>(wl_registry_bind(registry, name, &wl_seat_interface, std::min(version, 5u)));
         wl_seat_add_listener(app->seat, &kSeatListener, app);
+        shelfDndBind(*app, nullptr);
+    } else if (std::strcmp(interface, wl_data_device_manager_interface.name) == 0) {
+        shelfDndBind(*app, static_cast<wl_data_device_manager*>(wl_registry_bind(registry, name, &wl_data_device_manager_interface, std::min(version, 3u))));
     } else if (std::strcmp(interface, wp_cursor_shape_manager_v1_interface.name) == 0) {
         app->cursorMgr = static_cast<wp_cursor_shape_manager_v1*>(
             wl_registry_bind(registry, name, &wp_cursor_shape_manager_v1_interface, 1));

@@ -53,6 +53,14 @@ struct TextEditor {
         rev++;
     }
 
+    void reload(const std::string& text) {  // the same note, changed elsewhere: the caret stays about where it was
+        int at = cur;
+        set(text);
+        at = std::min(at, static_cast<int>(s.size()));
+        while (at > 0 && (s[at] & 0xC0) == 0x80) at--;
+        moveTo(at, false);
+    }
+
     void remember(bool typing) {
         const auto now = Clock::now();
         const bool join = typing && !undo.empty() && now - lastEdit < std::chrono::milliseconds(900);

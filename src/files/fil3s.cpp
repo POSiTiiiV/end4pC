@@ -54,6 +54,7 @@
 #include "../hidpi.h"
 #include "../i18n.h"
 #include "../shellfont.h"
+#include "../uri.h"
 #include "cursor-shape-v1-client-protocol.h"
 #include "gitmodel.h"
 #include "xdg-shell-client-protocol.h"

@@ -92,6 +92,7 @@ bool dashFieldKey(App& app, DashField& F, uint32_t key) {
     return true;
 }
 
+#include "14re_dash_kit.inc"
 #include "14re_tab_home.inc"
 #include "14re_tab_media.inc"
 #include "14re_tab_calendar.inc"

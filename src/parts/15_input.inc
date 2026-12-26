@@ -20,7 +20,7 @@ void catcherClosed(void*, zwlr_layer_surface_v1*) {}
 const zwlr_layer_surface_v1_listener kCatcherListener = {catcherConfigure, catcherClosed};
 
 bool anyPopupOpen(const App& app) {
-    return app.sel.open() || app.launcher.open() || app.power.open() || app.cc.open() || app.panel.open() || app.media.open() || app.clockP.open() || app.tmenu.open() || app.amenu.open() || app.btMenu.open() || app.drivesMenu.open() || app.dmenu.open() || (app.ic.open() && (g_icPowerMode || (g_dash.on && !g_dash.pinned)));
+    return app.sel.open() || app.launcher.open() || app.power.open() || app.cc.open() || app.panel.open() || app.media.open() || app.clockP.open() || app.tmenu.open() || app.amenu.open() || app.btMenu.open() || app.drivesMenu.open() || app.dmenu.open() || (app.ic.open() && (g_icPowerMode || (g_dash.on && !g_dash.pinned && !g_dash.dnd)));
 }
 
 void syncCatcher(App& app) {
@@ -478,8 +478,9 @@ const char* hitModule(Hit h) {
     return nullptr;
 }
 
-void onPointerButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t state) {
+void onPointerButton(void* d, wl_pointer*, uint32_t serial, uint32_t, uint32_t button, uint32_t state) {
     auto* app = static_cast<App*>(d);
+    if (state == WL_POINTER_BUTTON_STATE_PRESSED) g_dash.serial = serial;
     constexpr uint32_t kBtnLeft = 0x110, kBtnRight = 0x111;
     if (app->osk.dragging && button == kBtnLeft && state == WL_POINTER_BUTTON_STATE_RELEASED) { oskButton(*app, button, false); return; }  // (wherever the pointer is now)
     if (app->onPk) { polkitButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }

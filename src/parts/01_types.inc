@@ -1214,6 +1214,8 @@ struct Dash {
     std::string tab;
     std::vector<IcItem> hits;
     int dir = 1, dragId = -1, pollMs = 100;
+    uint32_t serial = 0;  // of the last press of a button
+    bool dnd = false;     // files are being dragged to or from the shelf: nothing may cover the other windows
     std::chrono::steady_clock::time_point changedAt{}, nextAt{};
 };
 Dash g_dash;
@@ -1734,6 +1736,8 @@ struct QrState {  // the card that shows a QR code made from a link or a text
     std::string text, png;  // png: the module-per-pixel image qrencode wrote
     cairo_surface_t* image = nullptr;
     int modules = 0;
+    int share = -1;     // the server of a file sent to the phone lives as long as this pipe is open
+    std::string name;   // that file
 };
 enum GameWidget { GwResources, GwVolume, GwRecorder, GwNotes, GwFps, GwCrosshair, kGwCount };
 struct GameHit;
