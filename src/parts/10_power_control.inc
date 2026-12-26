@@ -784,7 +784,7 @@ std::string wmFocusedOutputInfo();
 void pollMedia(App& app);
 void changeBrightness(App& app, int delta, int absolute = -1, std::string output = "");
 void showOsd(App& app, int kind);
-void toggleTools();
+void toggleTools(const std::string& tab = "");
 void toggleTasks();
 void togglePlay3r(const std::string& argument);
 void openFil3s(const std::string& argument);

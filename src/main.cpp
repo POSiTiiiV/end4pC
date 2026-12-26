@@ -587,6 +587,7 @@ int main(int argc, char** argv) {
                 }
                 pool.erase(std::remove(pool.begin(), pool.end(), app.wallpaper), pool.end());
                 if (!pool.empty()) applyTheme(app, pool[std::rand() % pool.size()]);
+                randomRun({"tiles"});  // (the random tiles of a collage)
             }
             wakeIn(app.wallpaperAutoNext);
         } else {

@@ -284,6 +284,7 @@ struct App {
 
     double px = 0, py = 0;
     bool inside = false;
+    bool focused = false;  // the window has the keyboard
     int hoverTab = -1;
     bool hoverClose = false, pageHot = false;
     int hoverWin = 0;  // 1 maximize, 2 minimize: the KDE-only header buttons
@@ -1494,8 +1495,9 @@ void onKKeymap(void*, wl_keyboard*, uint32_t format, int32_t fd, uint32_t size) 
     }
     close(fd);
 }
-void onKEnter(void*, wl_keyboard*, uint32_t, wl_surface*, wl_array*) {}
+void onKEnter(void*, wl_keyboard*, uint32_t, wl_surface*, wl_array*) { g.focused = true; }
 void onKLeave(void*, wl_keyboard*, uint32_t, wl_surface*) {
+    g.focused = false;
     g.repeatKey = 0;
     for (auto& p : g.pages) p->blur();
     g.dirty = true;
@@ -1647,6 +1649,25 @@ void teardown() {
 volatile sig_atomic_t g_term = 0;  // (pkill from the toggle: leave the loop, so a shortcut capture in progress can give the keys back)
 void onTermSignal(int) { g_term = 1; }
 
+volatile sig_atomic_t g_showTab = 0;  // the shell asks for a tab (end4pC tools notes): its name is in the runtime folder
+void onShowSignal(int) { g_showTab = 1; }
+
+int pageOfTab(const std::string& id) {
+    for (int i = 0; i < tools_tabs::Count; i++) if (id == tools_tabs::tabs[i].id) return visiblePage(g.ownedPages[i].get());
+    return -1;
+}
+void showRequestedTab() {
+    g_showTab = 0;
+    std::ifstream f(runtimeDir() + "/end4pC-tools-tab");
+    std::string id;
+    std::getline(f, id);
+    const int page = pageOfTab(id);
+    if (page < 0) return;
+    if (page == g.page && g.focused) { g.running = false; return; }  // the key again: it closes
+    switchTo(page);
+    if (std::getenv("HYPRLAND_INSTANCE_SIGNATURE")) conv::spawnDetached({"hyprctl", "dispatch", "hl.dsp.focus({ window = \"class:^(end4pC-tools)$\" })"});  // it may be on another workspace
+}
+
 int main(int argc, char** argv) {
     g.solo = argc > 1 && std::string(argv[1]) == "tasks";
     if (g.solo) prctl(PR_SET_NAME, "end4pC-tasks");  // (its own process name: the toggle of Tools does not close it)
@@ -1662,14 +1683,17 @@ int main(int argc, char** argv) {
     loadConfig();
     if (g.solo) g.sampleEvent = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
     const int requested = buildPages();
-    g.page = g.prevPage = requested < 0 ? rememberedPage() : requested;
+    const int asked = g.solo || argc < 2 ? -1 : pageOfTab(argv[1]);
+    g.page = g.prevPage = asked >= 0 ? asked : requested < 0 ? rememberedPage() : requested;
 
     cur().ensureInitialized();
 
     std::signal(SIGTERM, onTermSignal);
     std::signal(SIGINT, onTermSignal);
     std::signal(SIGHUP, onTermSignal);
+    if (!g.solo) std::signal(SIGUSR1, onShowSignal);
     while (g.running && !g_term) {
+        if (g_showTab) showRequestedTab();
         while (wl_display_prepare_read(g.display) != 0) wl_display_dispatch_pending(g.display);
         wl_display_flush(g.display);
         pollfd fds[] = {{wl_display_get_fd(g.display), POLLIN, 0}, {g.sampleEvent, POLLIN, 0}};

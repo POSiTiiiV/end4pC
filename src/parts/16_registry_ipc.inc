@@ -471,7 +471,7 @@ void handleClient(App& app, int listenFd) {
         const std::string a = sp == std::string::npos ? "toggle" : cmd.substr(sp + 1);
         if (a == "show") deskOpen(app, *d);
         else if (a == "hide") deskClose(app, *d);
-        else if (d->open()) deskClose(app, *d);
+        else if (deskOn(app, *d)) deskClose(app, *d);
         else deskOpen(app, *d);
         reply = d->open() ? "shown" : "hidden";
     }
@@ -481,7 +481,7 @@ void handleClient(App& app, int listenFd) {
             reply = "screen " + deskScreenKey(app) + " " + std::to_string(deskGap(app));
             for (DeskWidget* d : deskList(app)) {
                 reply += std::string("\n") + d->name;
-                for (int v : {d->open() ? 1 : 0, d->w, d->h, d->ml, d->mt, d->minW, d->minH, d->maxW, d->maxH, d->resizable && d->keepAspect <= 0 ? 1 : 0}) reply += " " + std::to_string(v);
+                for (int v : {deskOn(app, *d) ? 1 : 0, d->w, d->h, d->ml, d->mt, d->minW, d->minH, d->maxW, d->maxH, d->resizable && d->keepAspect <= 0 ? 1 : 0}) reply += " " + std::to_string(v);
             }
         } else if (a == "rearrange") { widgetPlacesRun(app, "rearrange"); reply = "ok"; }
         else {
@@ -594,8 +594,12 @@ void handleClient(App& app, int listenFd) {
         reply = "ok";
     }
     else if (cmd == "tools" || cmd.rfind("tools ", 0) == 0) {
-        toggleTools();
-        reply = "ok";
+        const std::string tab = cmd.size() > 6 ? cmd.substr(6) : "";
+        std::string known;
+        bool ok = tab.empty();
+        for (const auto& t : tools_tabs::tabs) { ok = ok || tab == t.id; known += (known.empty() ? "" : "|") + std::string(t.id); }
+        if (ok) toggleTools(tab);
+        reply = ok ? "ok" : "usage: tools [" + known + "]";
     }
     else if (cmd == "tasks" || cmd.rfind("tasks ", 0) == 0) {
         toggleTasks();

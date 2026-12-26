@@ -512,6 +512,7 @@ void deskWidgetsToFront(App& app) {
 void deskVizOpen(App& app) {
     DeskViz& V = app.dv;
     if (V.surface || !app.compositor || !app.layerShell || !app.shm) return;
+    if (app.cfg.widgetsHidden) { V.enabled = true; deskVizSave(app, true); return; }
     const Bar* home = widgetBar(app);
     V.output = home ? home->output : nullptr;
     V.enabled = true;
@@ -578,7 +579,7 @@ void deskVizSync(App& app) {
 }
 
 void deskVizToggle(App& app, const std::string& action, std::string& reply) {
-    const bool open = app.dv.surface != nullptr;
+    const bool open = app.dv.surface || (app.cfg.widgetsHidden && app.dv.enabled);
     if (action == "show" || (action != "hide" && !open)) deskVizOpen(app);
     else deskVizClose(app, true);
     reply = app.dv.surface ? "shown" : "hidden";

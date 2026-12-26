@@ -26,6 +26,8 @@ Wallpapers are read from `~/Pictures/Wallpapers` by default (Settings > Desktop)
 
 ### Wallpaper collages
 
+The arrows on a tile (Settings → Desktop, the current layout) make it **random**: it gets another picture at every shuffle (Super+Shift+W, Pick random, Change automatically), from the folders of Shuffle.
+
 In Settings → Desktop, enable **Per-monitor wallpapers**, then go to **Multiple wallpapers** and choose which monitor to edit when two or more are connected. With one connected monitor, the controls edit its existing override or the shared layout if it has none. A monitor follows **Shared layout** until you edit its settings. **Use shared layout** clears that monitor’s override. Turning off per-monitor wallpapers applies the shared layout and keeps the individual layouts for later.
 
 ### Score (Tools)

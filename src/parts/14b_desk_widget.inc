@@ -439,8 +439,12 @@ void deskArrangeOne(App& app, DeskWidget& d) {
     d.scrKey = key;
 }
 
+// On, whether or not all of them are hidden for now.
+bool deskOn(const App& app, const DeskWidget& d) { return d.open() || (app.cfg.widgetsHidden && d.enabled); }
+
 void deskOpen(App& app, DeskWidget& d) {
     if (d.open() || !app.compositor || !app.layerShell || !app.shm) return;
+    if (app.cfg.widgetsHidden) { d.enabled = true; deskSave(d); return; }  // (it comes with the others when they are shown again)
     d.enabled = true;
     d.configured = false;
     d.app = &app;
@@ -848,6 +852,18 @@ void deskScroll(App& app, DeskWidget& d, int dir) {
 }
 
 void deskSync(App& app) {
+    static int lastHidden = 0;
+    if (lastHidden != app.cfg.widgetsHidden) {
+        lastHidden = app.cfg.widgetsHidden;
+        if (lastHidden) {
+            if (deskTextWidget()->open()) deskTextWidget()->blur(app, *deskTextWidget());  // (what was being typed is kept)
+            for (DeskWidget* d : deskList(app)) deskDropSurface(app, *d);
+            if (app.dv.surface) deskVizClose(app, false);
+        } else {
+            deskRestore(app);
+            if (app.dv.enabled) deskVizOpen(app);
+        }
+    }
     deskVizSync(app);
     static std::string lastKey;
     const std::string key = deskScreenKey(app);

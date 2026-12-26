@@ -23,6 +23,7 @@ struct CNode {
     bool leaf = true;
     int id = 0;
     std::string img;
+    bool random = false;  // Shuffle gives it another picture
     char d = 'v';
     double r = 0.5;
     std::vector<CNode> kids;
@@ -32,6 +33,7 @@ struct CRect {
     double x = 0, y = 0, w = 0, h = 0;
     int id = 0;
     std::string img;
+    bool random = false;
 };
 
 struct CollageDims {
@@ -50,7 +52,7 @@ std::string jsonQuote(const std::string& v) {
 }
 
 std::string treeJson(const CNode& n) {
-    if (n.leaf) return "{\"t\":\"leaf\",\"id\":" + std::to_string(n.id) + ",\"img\":" + jsonQuote(n.img) + "}";
+    if (n.leaf) return "{\"t\":\"leaf\",\"id\":" + std::to_string(n.id) + ",\"img\":" + jsonQuote(n.img) + (n.random ? ",\"rnd\":1}" : "}");
     char ratio[24];
     std::snprintf(ratio, sizeof ratio, "%.3f", n.r);
     return "{\"t\":\"split\",\"d\":\"" + std::string(1, n.d) + "\",\"r\":" + ratio + ",\"a\":" + treeJson(n.kids[0]) + ",\"b\":" + treeJson(n.kids[1]) + "}";
@@ -97,6 +99,7 @@ struct CTreeReader {
             return true;
         }
         if (key == "id") { double v = 0; if (!readNumber(v)) return false; n.id = static_cast<int>(v); return true; }
+        if (key == "rnd") { double v = 0; if (!readNumber(v)) return false; n.random = v != 0; return true; }
         if (key == "r") return readNumber(n.r);
         if (key == "a" || key == "b") {
             n.kids.resize(2);
@@ -148,7 +151,7 @@ std::string collageSignature(const CNode& n) {
 }
 
 void collageRects(const CNode& n, double x, double y, double w, double h, std::vector<CRect>& out) {
-    if (n.leaf) { out.push_back({x, y, w, h, n.id, n.img}); return; }
+    if (n.leaf) { out.push_back({x, y, w, h, n.id, n.img, n.random}); return; }
     const bool vertical = n.d == 'v';
     const double a = vertical ? w * n.r : h * n.r;
     collageRects(n.kids[0], x, y, vertical ? a : w, vertical ? h : a, out);
@@ -191,10 +194,12 @@ CNode* primaryLeaf(CNode& t) {
     return leaves.front();
 }
 
-void numberLeaves(CNode& n, const std::vector<std::string>& images, int& next) {
+void numberLeaves(CNode& n, const std::vector<CNode>& images, int& next) {
     if (n.leaf) {
         n.id = next;
-        n.img = images[static_cast<size_t>(next - 1) % images.size()];
+        const CNode& from = images[static_cast<size_t>(next - 1) % images.size()];
+        n.img = from.img;
+        n.random = from.random;
         next++;
         return;
     }
@@ -207,8 +212,8 @@ void applyCollagePreset(size_t index) {
     std::vector<CNode*> leaves;
     collectLeaves(cur, leaves);
     CNode* primary = primaryLeaf(cur);
-    std::vector<std::string> images{primary->img};
-    for (CNode* l : leaves) if (l != primary) images.push_back(l->img);
+    std::vector<CNode> images{*primary};
+    for (CNode* l : leaves) if (l != primary) images.push_back(*l);
     CNode next = collagePresetTrees()[index];
     int nextId = 1;
     numberLeaves(next, images, nextId);
@@ -221,12 +226,26 @@ void resetCollage() {
     sendSet("collagePrimary", "1");
 }
 
-void setCollageImage(int id, const std::string& path) {
+void setCollageImage(int id, const std::string& path, bool random = false) {
     CNode t = currentTree();
     std::vector<CNode*> leaves;
     collectLeaves(t, leaves);
-    for (CNode* l : leaves) if (l->id == id) l->img = path;
+    for (CNode* l : leaves) if (l->id == id) { l->img = path; l->random = random; }
     sendSet("collageTree", treeJson(t));
+}
+
+// The shuffle button of a tile: on, it gets a random picture now and at every Shuffle; off, it keeps the one it has.
+void toggleCollageRandom(int id) {
+    CNode t = currentTree();
+    std::vector<CNode*> leaves;
+    collectLeaves(t, leaves);
+    for (CNode* l : leaves) {
+        if (l->id != id) continue;
+        const bool on = !l->random;
+        setCollageImage(id, l->img, on);
+        if (on) spawn({"python3", projectDir() + "/scripts/wallpaper_random.py", "tile", std::to_string(id)});
+        return;
+    }
 }
 
 pid_t g_pickPid = 0;
@@ -325,7 +344,7 @@ int collageColumns(double w) {
     return best;
 }
 
-constexpr const char* kCollageHint = "Click a tile to pick its picture. Star: blurred backdrop. ×: back to the wallpaper.";
+constexpr const char* kCollageHint = "Click a tile to pick its picture. Star: blurred backdrop. Arrows: a random picture at every shuffle. ×: back to the wallpaper.";
 
 CollageDims collageDims(double w, const std::string& desc) {
     CollageDims d;
@@ -394,6 +413,15 @@ void drawCollageTile(cairo_t* cr, const CRect& t, double oy, bool live, int rowI
     src(cr, isPrimary ? primary : chip, isPrimary ? 1 : 0.9);
     cairo_fill(cr);
     icon(cr, "star", badgeX + 5, badgeY + 5, 16, isPrimary ? onPrimary : onSurface, isPrimary);
+    if (g.val["collageTarget"].empty()) {  // shortcut: only the shared layout shuffles, teach wallpaper_random.py `collage monitor` for the others
+        const double sX = badgeX + kCgBadge + 6;
+        if (live) g.hits.push_back({{sX, uy + 8, kCgBadge, kCgBadge}, rowIdx, kCgOptBase + t.id * kCgOptSub + 3, CollageLayout});
+        cairo_new_sub_path(cr);
+        cairo_arc(cr, sX + kCgBadge / 2, badgeY + kCgBadge / 2, kCgBadge / 2, 0, 2 * M_PI);
+        src(cr, t.random ? primary : chip, t.random ? 1 : 0.9);
+        cairo_fill(cr);
+        icon(cr, "shuffle", sX + 5, badgeY + 5, 16, t.random ? onPrimary : onSurface, t.random);
+    }
     if (t.img.empty()) return;
     const double xX = ux + w - 8 - kCgBadge, xY = dy + 8;
     if (live) g.hits.push_back({{xX, uy + 8, kCgBadge, kCgBadge}, rowIdx, kCgOptBase + t.id * kCgOptSub + 2, CollageLayout});
@@ -428,5 +456,6 @@ void clickCollage(int opt) {
     const int id = (opt - kCgOptBase) / kCgOptSub, what = (opt - kCgOptBase) % kCgOptSub;
     if (what == 0) startPick(id);
     else if (what == 1) sendSet("collagePrimary", std::to_string(id));
-    else setCollageImage(id, "");
+    else if (what == 2) setCollageImage(id, "");
+    else toggleCollageRandom(id);
 }

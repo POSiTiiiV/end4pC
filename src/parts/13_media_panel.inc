@@ -1332,16 +1332,24 @@ void toggleSettings(const std::string& row) {
     runDetached({settingsBinary().c_str()});
 }
 
-void toggleTools() {
+// The Tools window. No tab: it opens, or closes when it is open. A tab (tools_tabs.h): it opens there; an open window goes to it, or closes when it is
+// in front with that tab already (tools.cpp, showRequestedTab).
+void toggleTools(const std::string& tab) {
     const int lock = open((runtimeDir() + "/end4pC-tools.lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
     const bool running = lock >= 0 && flock(lock, LOCK_EX | LOCK_NB) != 0;
     if (lock >= 0) close(lock);
+    if (running && !tab.empty()) {
+        std::ofstream(runtimeDir() + "/end4pC-tools-tab", std::ios::trunc) << tab << "\n";
+        runDetached({"pkill", "-USR1", "-x", "end4pC-tools"});
+        return;
+    }
     if (running) { runDetached({"pkill", "-x", "end4pC-tools"}); return; }
     char exe[4096];
     const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     std::string path = n > 0 ? std::string(exe, n) : "";
     path = path.substr(0, path.rfind('/') + 1) + "end4pC-tools";
-    runDetached({path.c_str()});
+    if (tab.empty()) runDetached({path.c_str()});
+    else runDetached({path.c_str(), tab.c_str()});
 }
 
 // The Task Manager is the same program as Tools in another mode: a window of its own, with its own process name.

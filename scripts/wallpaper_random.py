@@ -6,10 +6,13 @@
   wallpaper_random.py chips [OPEN_DIR]   the choices, for the picker's panel; OPEN_DIR can be added
   wallpaper_random.py chip TYPE [OPEN_DIR]  toggle one: type:image, dir:/path, type: or dir: alone = all
   wallpaper_random.py folders DIR...     set the folders
+  wallpaper_random.py tiles              only the tiles of the collage that are set to random (the other picks do these too)
+  wallpaper_random.py tile ID            only that tile
 """
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 
@@ -60,6 +63,38 @@ def chips(saved, top, open_dir):
     return rows
 
 
+def shuffle_tiles(node, files, only=None):
+    """Gives the random tiles ("rnd") pictures from `files`, all different while they last. True when something changed."""
+    leaves, todo = [], [node]
+    while todo:
+        n = todo.pop()
+        if n["t"] == "leaf":
+            leaves.append(n)
+        else:
+            todo += [n["a"], n["b"]]
+    turn = [n for n in leaves if n.get("rnd") and only in (None, n["id"])]
+    fresh = [f for f in files if f not in {n.get("img") for n in leaves}] or files
+    if not turn or not files:
+        return False
+    picks = random.sample(fresh, min(len(turn), len(fresh)))
+    for i, n in enumerate(turn):
+        n["img"] = picks[i % len(picks)]
+    return True
+
+
+def shuffle_collage(files, only=None):
+    """Returns the pictures now on the tiles, so the wallpaper itself can be another one."""
+    try:
+        with open(os.path.expanduser("~/.local/share/end4pC/config.json")) as f:
+            config = json.load(f)
+        tree = json.loads(config["collageTree"])
+    except (OSError, ValueError, KeyError):
+        return set()
+    if (config.get("collage") or only) and shuffle_tiles(tree, files, only):
+        subprocess.run([SHELL, "set collageTree " + json.dumps(tree, ensure_ascii=False, separators=(",", ":"))])
+    return {n for n in re.findall(r'"img": "([^"]+)"', json.dumps(tree, ensure_ascii=False))} if config.get("collage") else set()
+
+
 def main(a):
     try:
         with open(STATE) as f:
@@ -85,8 +120,12 @@ def main(a):
             print("chip", kind, label, int(on), sep="\t")
         print("status", f"{len(files)} wallpapers for Shuffle and Super+Shift+W", sep="\t")
         return
+    if a[:1] in ([], ["pick"], ["tiles"], ["tile"]):
+        on_tiles = shuffle_collage(pool(saved.get("folders") or [top], ["image"]), int(a[1]) if a[:1] == ["tile"] else None)
+    if a[:1] in (["tiles"], ["tile"]):
+        return
     now = subprocess.run([SHELL, "wallpaper"], capture_output=True, text=True).stdout.strip()
-    files = [f for f in files if f != now]
+    files = [f for f in files if f != now and f not in on_tiles] or [f for f in files if f != now]
     if not files:
         subprocess.run(["notify-send", "-a", "Wallpaper", "No wallpapers to pick from", "Nothing matches the Shuffle choices in the wallpaper picker (right-click Shuffle)."])
     elif a[:1] == ["pick"]:

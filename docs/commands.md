@@ -57,7 +57,7 @@ All take `toggle` (the default), `open` or `close` unless noted.
 | `drives` | Removable drives popup (only while a drive is plugged in) |
 | `game [open\|close]` | Game overlay on the focused monitor. Enable the crosshair with the target button, then drag it to move it or right-click it to center it. It stays visible and lets clicks through when the overlay closes. |
 | `settings` | Settings window |
-| `tools` | Tools window |
+| `tools [tab]` | Tools window; with a tab (`translator`, `notes`, `freeform`, `converter`, `video`, `units`, `timers`, `stopwatch`, `reminders`, `keybinds`, `autostart`, `phone`, `score`) it opens there, and closes when that tab is already in front |
 | `play3r [song or folder]` | The music player: opens it (closes it when open); with a path it plays it |
 | `fil3s [folder]` | The file manager: a new window, on that folder if given |
 | `t3xt [file]` | The text editor: a new window, with that file open if given |
@@ -79,6 +79,7 @@ All take `toggle` (the default), `open` or `close` unless noted.
 | `weather\|player\|calendar\|resources\|image\|clock\|todo\|usercard\|text\|timercards\|visualizer [toggle\|show\|hide]` | Show or hide one widget |
 | `widget <name> on\|off [W H LEFT TOP]` | Show or hide it, with that size and position |
 | `widgets lock\|unlock` | Lock or unlock the edit mode (drag and resize) |
+| `set widgetsHidden 1\|0` | Hide all the desktop widgets and the visualizer, or bring the same ones back (right-click menu: Widgets > Show widgets) |
 | `usercard image [path]` | The user card's picture (no path: back to the wallpaper) |
 
 ### Bar, dock, tray and hardware

@@ -520,6 +520,7 @@ struct Config {
     int customTextFit = 1, customTextSize = 56, customTextBold = 1, customTextItalic = 1, customTextShadow = 1;
     int widgetShadow = 1;
     int widgetsLocked = 1;
+    int widgetsHidden = 0;  // none on the desktop for now; which ones are on is kept
     int keepAwake = 1;
     std::string uiBackground = "themed";
     int dock = 0;
@@ -2259,6 +2260,9 @@ void deskGlideTick(App& app, std::chrono::steady_clock::time_point now, int& tim
 void calWTick(App& app, std::chrono::steady_clock::time_point now, int& timeoutMs);
 void resWTick(App& app, std::chrono::steady_clock::time_point now, int& timeoutMs);
 void deskOpen(App& app, DeskWidget& d);
+bool deskOn(const App& app, const DeskWidget& d);
+void deskVizOpen(App& app);
+void deskVizClose(App& app, bool forget);
 void deskClose(App& app, DeskWidget& d);
 void openDesktopMenu(App& app, Bar* bar);
 void drawSelector(App& app);

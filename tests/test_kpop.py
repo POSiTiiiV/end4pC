@@ -44,6 +44,14 @@ assert fit.change({}, "a", "next") == {"a": "fit"} and fit.change({}, "a", "next
 assert fit.change({"a": "stretch"}, "a", "next") == {"a": "fill"} and fit.change({"a": "fit"}, "a", "reset") == {}
 assert rnd.toggle({"types": ["image"]}, "type:gif")["types"] == ["image", "gif"] and rnd.toggle({"folders": ["/a"]}, "dir:")["folders"] == []
 assert rnd.toggle({"folders": ["/a", "/b"]}, "dir:/a")["folders"] == ["/b"]
+# the collage: only the tiles set to random change, each to another picture
+leaf = lambda i, img, **k: {"t": "leaf", "id": i, "img": img, **k}
+tree = {"t": "split", "d": "v", "r": 0.5, "a": leaf(1, "/keep"), "b": {"t": "split", "d": "h", "r": 0.5, "a": leaf(2, "", rnd=1), "b": leaf(3, "/x", rnd=1)}}
+assert rnd.shuffle_tiles(tree, ["/x", "/y", "/z"]) and tree["a"]["img"] == "/keep"
+assert {tree["b"]["a"]["img"], tree["b"]["b"]["img"]} == {"/y", "/z"}
+was = tree["b"]["b"]["img"]
+assert rnd.shuffle_tiles(tree, ["/n"], 2) and tree["b"]["a"]["img"] == "/n" and tree["b"]["b"]["img"] == was
+assert not rnd.shuffle_tiles(leaf(1, ""), ["/n"]) and not rnd.shuffle_tiles(tree, [])
 # while albums load only their count reaches the picker, not the bridge's other lines
 seen = io.StringIO()
 with contextlib.redirect_stdout(seen), contextlib.redirect_stdout(kpop.Progress()):

@@ -419,7 +419,7 @@ void trayMenuClick(App& app) {
 
 constexpr double kDmRoom = 20, kDmCardW = 348, kDmSubW = 324, kDmGap = 8, kDmCarH = 160, kDmRowH = 56, kDmSubH = 430;
 constexpr double kDmCardH = 8 + kDmCarH + 4 + 3 * kDmRowH + 2 * 2 + 8;
-constexpr double kDmModeH = 56, kDmTogH = 48, kDmSepH = 16, kDmWSubH = 12 + 2 * (kDmTogH + 2) + kDmSepH + 12 * (kDmTogH + 2) + 10;
+constexpr double kDmModeH = 56, kDmTogH = 48, kDmSepH = 16, kDmWSubH = 12 + 3 * (kDmTogH + 2) + kDmSepH + 12 * (kDmTogH + 2) + 10;
 void dmPlaceSubmenu(DesktopMenu& menu, double height) {
     menu.sub.h = height;
     menu.sub.y = std::max(menu.subTop, std::min(menu.card.y, menu.subBottom - height));
@@ -666,16 +666,17 @@ void drawDesktopMenu(App& app) {
         roundedRect(cr, S.x, S.y, S.w, S.h, 26);
         setSource(cr, app.color("surface"), alpha);
         cairo_fill(cr);
-        const bool states[13] = {app.cfg.widgetsLocked != 0, app.cfg.widgetShadow != 0, app.todo.open(), app.weather.open(), app.mediaW.open(), app.resW.open(), app.calW.open(), app.deskClock.open(), app.userW.open(), app.imageW.open(), app.dv.surface != nullptr, deskTextWidget()->open(), app.timersW.open()};
+        const bool states[13] = {app.cfg.widgetsLocked != 0, app.cfg.widgetShadow != 0, deskOn(app, app.todo), deskOn(app, app.weather), deskOn(app, app.mediaW), deskOn(app, app.resW), deskOn(app, app.calW), deskOn(app, app.deskClock), deskOn(app, app.userW), deskOn(app, app.imageW), app.dv.surface || (app.cfg.widgetsHidden && app.dv.enabled), deskOn(app, *deskTextWidget()), deskOn(app, app.timersW)};
         const char* names[13] = {"Lock widgets", "Widget shadow", "To-Do", "Weather", "Player", "Resources", "Calendar", "Clock", "User card", "Image", "Visualizer", "Text", "Timers"};
         const char* tIcons[13] = {"lock", "layers", "checklist", "cloud-sun", "music_note", "cpu", "calendar-date", "clock-circle", "user-circle", "gallery", "soundwave", "text-bold", "stopwatch"};
         const double rx = S.x + 8, rw = S.w - 16;
+        toggleRow(rx, S.y + 12, rw, 414, app.cfg.widgetsHidden ? "eye-closed" : "eye", "Show widgets", !app.cfg.widgetsHidden);
         for (int i = 0; i < 13; i++) {
-            const double ry = S.y + 12 + i * (kDmTogH + 2) + (i >= 2 ? kDmSepH : 0);
+            const double ry = S.y + 12 + (i + 1) * (kDmTogH + 2) + (i >= 2 ? kDmSepH : 0);
             toggleRow(rx, ry, rw, 400 + i, tIcons[i], names[i], states[i]);
         }
         {   // (a plain row: new spots for the widgets on this wallpaper)
-            const Rect r{rx, S.y + 12 + 13 * (kDmTogH + 2) + kDmSepH, rw, kDmTogH};
+            const Rect r{rx, S.y + 12 + 14 * (kDmTogH + 2) + kDmSepH, rw, kDmTogH};
             D.subHits.push_back({413, r});
             if (D.hoverSub == 413) { roundedRect(cr, r.x, r.y, r.w, r.h, 18); setSource(cr, onSurf, 0.08); cairo_fill(cr); }
             drawIcon(cr, "magic-stick-3", r.x + 18, r.y + (kDmTogH - 22) / 2, 22, onSurf);
@@ -688,7 +689,7 @@ void drawDesktopMenu(App& app) {
             pango_cairo_show_layout(cr, layout);
         }
         setSource(cr, app.color("outline_variant"), 0.8);
-        cairo_rectangle(cr, rx + 18, S.y + 12 + 2 * (kDmTogH + 2) + kDmSepH / 2 - 2, rw - 36, 1.5);
+        cairo_rectangle(cr, rx + 18, S.y + 12 + 3 * (kDmTogH + 2) + kDmSepH / 2 - 2, rw - 36, 1.5);
         cairo_fill(cr);
     }
     if (D.subOpen && D.subKind == 0) {
@@ -1098,11 +1099,13 @@ void dmenuClick(App& app) {
                 deskVizToggle(app, "toggle", ignored);
             } else if (i == 11 || i == 12) {
                 DeskWidget& tw = i == 11 ? *deskTextWidget() : app.timersW;
-                if (tw.open()) deskClose(app, tw); else deskOpen(app, tw);
+                if (deskOn(app, tw)) deskClose(app, tw); else deskOpen(app, tw);
             } else {
                 DeskWidget& w = i == 2 ? static_cast<DeskWidget&>(app.todo) : i == 3 ? static_cast<DeskWidget&>(app.weather) : i == 4 ? static_cast<DeskWidget&>(app.mediaW) : i == 5 ? static_cast<DeskWidget&>(app.resW) : i == 6 ? static_cast<DeskWidget&>(app.calW) : i == 7 ? static_cast<DeskWidget&>(app.deskClock) : i == 8 ? static_cast<DeskWidget&>(app.userW) : static_cast<DeskWidget&>(app.imageW);
-                if (w.open()) deskClose(app, w); else deskOpen(app, w);
+                if (deskOn(app, w)) deskClose(app, w); else deskOpen(app, w);
             }
+        } else if (id == 414) {
+            if (setConfig(app, "widgetsHidden", app.cfg.widgetsHidden ? "0" : "1").empty()) { applyConfig(app); drawAll(app); }
         } else if (id == 413) {
             widgetPlacesRun(app, "rearrange");
         } else if (id == 500) {

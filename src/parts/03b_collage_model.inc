@@ -231,7 +231,7 @@ bool checkCollageFields(const JsonValue& obj, std::initializer_list<const char*>
 }
 
 bool buildCollageLeaf(const JsonValue& v, CollageBuild& st, CollageNode& node) {
-    if (!checkCollageFields(v, {"t", "id", "img"}, {"t", "id"}, st)) return false;
+    if (!checkCollageFields(v, {"t", "id", "img", "rnd"}, {"t", "id"}, st)) return false;
     const JsonValue& id = *v.find("id");
     if (id.kind != JsonValue::Kind::Number || id.number != std::floor(id.number) || id.number < 1 || id.number > 999999)
         return collageFail(st, "a tile id is a whole number from 1");
@@ -239,6 +239,8 @@ bool buildCollageLeaf(const JsonValue& v, CollageBuild& st, CollageNode& node) {
     if (++st.leaves > kCollageMaxTiles) return collageFail(st, "a collage has at most 6 tiles");
     const JsonValue* img = v.find("img");
     if (img && img->kind != JsonValue::Kind::String) return collageFail(st, "\"img\" is the path of a picture, as text (or empty)");
+    const JsonValue* rnd = v.find("rnd");  // the tile gets a random picture at every Shuffle: wallpaper_random.py reads it, nothing here does
+    if (rnd && rnd->kind != JsonValue::Kind::Number) return collageFail(st, "\"rnd\" is 1 or 0");
     node.leaf = true;
     node.id = static_cast<int>(id.number);
     node.img = img ? img->text : "";
