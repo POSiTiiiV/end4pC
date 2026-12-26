@@ -1,0 +1,91 @@
+{
+    "name": "Matte Black",
+    "source": "Dark colors after the Matte Black theme of basecamp/omarchy, MIT license, https://github.com/basecamp/omarchy; the light ones are our own",
+    "defaults": {
+        "primary": "amber",
+        "secondary": "red",
+        "tertiary": "grey"
+    },
+    "dark": {
+        "surface_dim": "#0a0a0a",
+        "surface": "#121212",
+        "surface_bright": "#2a2a2a",
+        "surface_container_lowest": "#0a0a0a",
+        "surface_container_low": "#171717",
+        "surface_container": "#1e1e1e",
+        "surface_container_high": "#282828",
+        "surface_container_highest": "#333333",
+        "on_surface": "#eaeaea",
+        "on_surface_variant": "#bebebe",
+        "outline": "#8a8a8d",
+        "outline_variant": "#333333",
+        "error": "#d35f5f",
+        "on_accent": "#121212",
+        "accents": {
+            "amber": "#e68e0d",
+            "yellow": "#ffc107",
+            "red": "#d35f5f",
+            "grey": "#bebebe",
+            "white": "#eaeaea"
+        },
+        "term": [
+            "#333333",
+            "#d35f5f",
+            "#ffc107",
+            "#b91c1c",
+            "#e68e0d",
+            "#d35f5f",
+            "#bebebe",
+            "#bebebe",
+            "#8a8a8d",
+            "#b91c1c",
+            "#ffc107",
+            "#b90a0a",
+            "#f59e0b",
+            "#b91c1c",
+            "#eaeaea",
+            "#ffffff"
+        ]
+    },
+    "light": {
+        "surface_dim": "#d6d4d0",
+        "surface": "#efedea",
+        "surface_bright": "#f7f6f4",
+        "surface_container_lowest": "#f7f6f4",
+        "surface_container_low": "#e8e6e2",
+        "surface_container": "#e0ded9",
+        "surface_container_high": "#d6d4ce",
+        "surface_container_highest": "#cbc8c2",
+        "on_surface": "#1e1e1e",
+        "on_surface_variant": "#4c4a47",
+        "outline": "#7c7974",
+        "outline_variant": "#c4c1ba",
+        "error": "#b3372f",
+        "on_accent": "#f7f6f4",
+        "accents": {
+            "amber": "#a35f00",
+            "yellow": "#856200",
+            "red": "#b3372f",
+            "grey": "#5c5a56",
+            "white": "#2a2927"
+        },
+        "term": [
+            "#e0ded9",
+            "#b3372f",
+            "#6b6a1e",
+            "#856200",
+            "#a35f00",
+            "#b3372f",
+            "#5c5a56",
+            "#4c4a47",
+            "#7c7974",
+            "#b3372f",
+            "#6b6a1e",
+            "#856200",
+            "#a35f00",
+            "#b3372f",
+            "#5c5a56",
+            "#1e1e1e"
+        ]
+    }
+}
