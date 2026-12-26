@@ -1,0 +1,93 @@
+{
+    "name": "Synth Wave",
+    "source": "Our own colors: hot pink and cyan on a violet night",
+    "defaults": {
+        "primary": "pink",
+        "secondary": "cyan",
+        "tertiary": "yellow"
+    },
+    "dark": {
+        "surface_dim": "#120a24",
+        "surface": "#1a1033",
+        "surface_bright": "#3a2468",
+        "surface_container_lowest": "#120a24",
+        "surface_container_low": "#211540",
+        "surface_container": "#291b4e",
+        "surface_container_high": "#35245f",
+        "surface_container_highest": "#432f74",
+        "on_surface": "#f3e9ff",
+        "on_surface_variant": "#c3b1e1",
+        "outline": "#8a74b5",
+        "outline_variant": "#432f74",
+        "error": "#ff5c7a",
+        "on_accent": "#1a0b26",
+        "accents": {
+            "pink": "#ff5cab",
+            "cyan": "#3ee6ec",
+            "yellow": "#ffd166",
+            "purple": "#b388ff",
+            "orange": "#ff9a5c",
+            "green": "#6dffb0"
+        },
+        "term": [
+            "#2a1b4a",
+            "#ff5c7a",
+            "#6dffb0",
+            "#ffd166",
+            "#7aa2ff",
+            "#ff5cab",
+            "#3ee6ec",
+            "#c3b1e1",
+            "#6a549a",
+            "#ff7d95",
+            "#8dffc2",
+            "#ffe08a",
+            "#9ab8ff",
+            "#ff85c0",
+            "#7df3f7",
+            "#f3e9ff"
+        ]
+    },
+    "light": {
+        "surface_dim": "#e2d6f2",
+        "surface": "#f7f0ff",
+        "surface_bright": "#ffffff",
+        "surface_container_lowest": "#ffffff",
+        "surface_container_low": "#f0e6fc",
+        "surface_container": "#e8dcf8",
+        "surface_container_high": "#dccdf0",
+        "surface_container_highest": "#cfbde6",
+        "on_surface": "#2a1650",
+        "on_surface_variant": "#5a4584",
+        "outline": "#8a74b5",
+        "outline_variant": "#c9b6e4",
+        "error": "#b3264a",
+        "on_accent": "#ffffff",
+        "accents": {
+            "pink": "#b81f70",
+            "cyan": "#00727a",
+            "yellow": "#7d5700",
+            "purple": "#6b3fc4",
+            "orange": "#a34700",
+            "green": "#0f7044"
+        },
+        "term": [
+            "#e8dcf8",
+            "#b3264a",
+            "#0f7044",
+            "#7d5700",
+            "#3a5bc7",
+            "#b81f70",
+            "#00727a",
+            "#5a4584",
+            "#8a74b5",
+            "#b3264a",
+            "#0f7044",
+            "#7d5700",
+            "#3a5bc7",
+            "#b81f70",
+            "#00727a",
+            "#2a1650"
+        ]
+    }
+}

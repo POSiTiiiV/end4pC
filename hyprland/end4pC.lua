@@ -301,5 +301,17 @@ do
     end
 end
 
+-- The window look of the last preset (Settings > Appearance > Presets, only with its switch on). A file of the shell's own, removed again when the switch goes off.
+do
+    local home = os.getenv("HOME")
+    local path = home and (home .. "/.local/state/end4pC/hypr-look.lua")
+    local f = path and io.open(path, "r")
+    if f then
+        f:close()
+        local ok, err = pcall(dofile, path)
+        if not ok then print("end4pC: " .. tostring(err)) end
+    end
+end
+
 -- Unlock is animated by the locker after the session lock is released.
 hl.layer_rule({match = {namespace = "end4pC-unlock"}, no_anim = true})
