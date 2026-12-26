@@ -490,7 +490,8 @@ void saveClipPins(const std::vector<ClipPin>& pins) {
     if (f) std::filesystem::rename(tmp, file, ec);
 }
 bool pinMatches(const ClipPin& pin, const std::string& line) {
-    return pin.first == clipId(line) || (!clipIsImage(line) && !pin.second.empty() && pin.second == clipText(line));
+    if (pin.second.empty()) return pin.first == clipId(line);  // (a picture, from before its preview was kept too)
+    return pin.second == clipText(line).substr(0, 400) && (!clipIsImage(line) || pin.first == clipId(line));  // (the numbers start again at 1 after the history was wiped)
 }
 bool clipIsPinned(const std::vector<ClipPin>& pins, const std::string& line) {
     return std::any_of(pins.begin(), pins.end(), [&](const auto& pin) { return pinMatches(pin, line); });

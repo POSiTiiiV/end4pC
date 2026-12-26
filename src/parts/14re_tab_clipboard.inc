@@ -6,7 +6,7 @@ struct DashClips {
     std::vector<int> shown;
     std::map<std::string, cairo_surface_t*> pics;  // null: asked for
     int filter = 0, reading = 0, drawing = 0;
-    bool loaded = false;
+    bool loaded = false, missing = false;  // missing: cliphist is not installed
     DashField search;
     double scroll = 0;
     std::string copied;
@@ -44,7 +44,7 @@ void cbTake(const std::string& list) {
     bool moved = false;
     for (size_t p = 0; p < pins.size(); p++) {  // a picture that was copied again has a new number
         const auto has = [&](auto test) { return std::find_if(lines.begin(), lines.end(), test); };
-        if (pins[p].second.rfind("[[ binary data", 0) != 0 || has([&](const std::string& l) { return clipId(l) == pins[p].first; }) != lines.end()) continue;
+        if (pins[p].second.rfind("[[ binary data", 0) != 0 || has([&](const std::string& l) { return pinMatches(pins[p], l); }) != lines.end()) continue;
         const auto same = has([&](const std::string& l) { return clipText(l) == pins[p].second; });
         if (same != lines.end()) { pins[p].first = clipId(*same); moved = true; }
     }
@@ -94,6 +94,10 @@ void cbPicture(const std::string& id) {
         const std::string data = captureArgv({"cliphist", "decode", id});
         cairo_surface_t* out = nullptr;
         GdkPixbufLoader* loader = gdk_pixbuf_loader_new();
+        g_signal_connect(loader, "size-prepared", G_CALLBACK(+[](GdkPixbufLoader* l, int w, int h, gpointer) {  // (a huge picture is never held in full)
+            const double k = std::min({1.0, std::max(2 * kCbCw / std::max(w, 1), 2 * kCbCh / std::max(h, 1)), 32767.0 / std::max({w, h, 1})});  // (cairo has no surface that is longer)
+            gdk_pixbuf_loader_set_size(l, std::max(1, static_cast<int>(w * k + 0.5)), std::max(1, static_cast<int>(h * k + 0.5)));
+        }), nullptr);
         const bool ok = gdk_pixbuf_loader_write(loader, reinterpret_cast<const guchar*>(data.data()), data.size(), nullptr);
         if (gdk_pixbuf_loader_close(loader, nullptr) && ok)
             if (GdkPixbuf* pb = gdk_pixbuf_loader_get_pixbuf(loader)) {
@@ -210,7 +214,7 @@ void dashClipboardPaint(DashCtx& X) {
     DashClips& C = g_cb;
     if (C.loaded && C.all.empty()) {
         X.card(0, 0, kCbW, kCbH, "surface_container_high", 28);
-        dashEmpty(X, "clipboard", i18n::tr("Nothing copied yet"), i18n::tr("What you copy shows up here"), 0, kCbW, kCbH / 2 + 4);
+        dashEmpty(X, "clipboard", i18n::tr(C.missing ? "cliphist is not installed" : "Nothing copied yet"), i18n::tr(C.missing ? "It keeps what you copy, install it to see it here" : "What you copy shows up here"), 0, kCbW, kCbH / 2 + 4);
         return;
     }
     const bool rest = std::any_of(C.all.begin(), C.all.end(), [](const ClipEntry& e) { return !e.pinned; });
@@ -302,7 +306,13 @@ bool dashClipboardTick(App& app) {
 }
 void dashClipboardShow(App&, bool on) {
     DashClips& C = g_cb;
-    if (on) { cbRead(); return; }
+    if (on) {
+        gchar* program = g_find_program_in_path("cliphist");
+        C.missing = !program;
+        g_free(program);
+        cbRead();
+        return;
+    }
     for (auto& [id, s] : C.pics) if (s) cairo_surface_destroy(s);
     C.pics.clear();
     C.all.clear();
