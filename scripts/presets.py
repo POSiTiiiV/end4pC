@@ -25,7 +25,7 @@ STATE = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
 CONFIG = DATA + "/end4pC/config.json"
 PRESETS = DATA + "/end4pC/presets"
 WALLPAPER_FILE = STATE + "/end4pC/wallpaper.txt"
-WIDGETS = ["todo", "weather", "player", "resources", "calendar", "clock", "usercard", "image"]  # Each widget keeps its state in ~/.local/state/end4pC/NAME.txt
+WIDGETS = ["todo", "weather", "player", "resources", "calendar", "clock", "usercard", "image", "timercards"]  # Each widget keeps its state in ~/.local/state/end4pC/NAME.txt
 
 # Keys of config.json that are not part of the look.
 EXCLUDE = {
@@ -215,7 +215,7 @@ def ipc(command: str) -> str:
 
 # A widget that is open now and is open in the preset too glides to the preset's place and size (the shell animates it) instead of
 # closing and opening again. The clock reshapes itself when its face changes, so it still closes first.
-GLIDES = {"todo", "weather", "player", "resources", "calendar", "clock", "usercard", "image"}
+GLIDES = {"todo", "weather", "player", "resources", "calendar", "clock", "usercard", "image", "timercards"}
 
 
 def glides(name: str, state: dict) -> bool:

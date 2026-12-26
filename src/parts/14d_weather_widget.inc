@@ -241,5 +241,6 @@ void deskInit(App& app) {
     userWInit(app.userW);
     imageWInit(app.imageW);
     textWInit();
+    timersWInit(app.timersW);
     for (DeskWidget* d : deskList(app)) d->app = &app;
 }

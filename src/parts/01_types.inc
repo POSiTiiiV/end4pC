@@ -508,6 +508,7 @@ struct Config {
     std::string clockStyle = "digital";
     int calendarMonday = 1;
     int widgetGap = 12;
+    std::string resCards = "cpu,memory,disk,battery";  // the cards of the Resources widget, in order (kResCards has them all)
     int widgetPlaces = 0;  // the widgets' places per wallpaper (scripts/widget_places.py): 0 no, 1 their spots, 2 also which ones are on
     std::string widgetAlways = "clock, player, resources";  // (2: these are always among them)
     int widgetGrid = 0;  // desktop widgets land on multiples of this many pixels (0: no grid)
@@ -1452,28 +1453,28 @@ struct MediaW : DeskWidget {
     std::chrono::steady_clock::time_point last{}, nextPoll{}, nextDraw{};
 };
 
+struct ResWCard {
+    std::string label, icon, sub, big, unit = "%";
+    const char* base = "primary_fixed";
+    const char* on = "on_primary_fixed";
+    double level = 0;
+    bool warn = false;
+};
 struct ResW : DeskWidget {
-    double target[4] = {0, 0, 0, 0}, shown[4] = {0, 0, 0, 0};
-    double ramUsedGb = 0, ramTotalGb = 0, diskUsedGb = 0, diskTotalGb = 0;
-    double cpuTempC = -1;
-    std::string tempPath;
-    bool tempLooked = false;
-    unsigned long long cpuIdle = 0, cpuTotal = 0;
     bool primed = false;
     bool dirty = false;
     std::string key;
-    bool animating = false;
-    std::chrono::steady_clock::time_point last{};
     std::vector<std::string> turnNames;
     int turn = 0;
     std::chrono::steady_clock::time_point turnAt{};
     TabAnim turnAnim;
-    std::string prevName, prevIcon, prevSub;
-    double prevVal = 0; bool prevOk = false;
+    ResWCard prev;
     unsigned long long netRx = 0, netTx = 0;
     std::chrono::steady_clock::time_point netAt{};
     double netDown = 0, netUp = 0, netPeak = 0;
 };
+bool validResCards(const std::string& cards);
+constexpr const char* kResCards = "cpu,memory,disk,battery,gpu,nvidia,network";  // the cards the Resources widget has
 
 struct ClockTimer {
     int focus = 1500, shortBreak = 300, longBreak = 900, cycles = 4;
@@ -2036,6 +2037,7 @@ struct App {
     WeatherW weather;
     MediaW mediaW;
     ResW resW;
+    DeskWidget timersW;
     CalW calW;
     ClockPanel clockP;
     ClockTimer timer;
@@ -2244,6 +2246,9 @@ void mediaWTick(App& app, std::chrono::steady_clock::time_point now, int& timeou
 void mediaWApply(App& app);
 void mediaWInit(MediaW& X);
 void resWInit(ResW& X);
+void timersWInit(DeskWidget& X);
+int clkTextWidth(PangoLayout* layout, const std::string& s, double px, bool bold);  // (14m_clock_panel.inc)
+void timersWTick(App& app, std::chrono::steady_clock::time_point now, int& timeoutMs);
 void calWInit(CalW& X);
 void clockWInit(ClockW& X);
 void userWInit(UserW& X);

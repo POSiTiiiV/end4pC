@@ -76,7 +76,7 @@ All take `toggle` (the default), `open` or `close` unless noted.
 
 | Command | Does |
 |---|---|
-| `weather\|player\|calendar\|resources\|image\|clock\|todo\|usercard\|text\|visualizer [toggle\|show\|hide]` | Show or hide one widget |
+| `weather\|player\|calendar\|resources\|image\|clock\|todo\|usercard\|text\|timercards\|visualizer [toggle\|show\|hide]` | Show or hide one widget |
 | `widget <name> on\|off [W H LEFT TOP]` | Show or hide it, with that size and position |
 | `widgets lock\|unlock` | Lock or unlock the edit mode (drag and resize) |
 | `usercard image [path]` | The user card's picture (no path: back to the wallpaper) |
@@ -123,6 +123,7 @@ They keep running and ring with every window closed.
 
 ```bash
 end4pC "timer add 25:00 pomodoro"     # 5m, 1h30m, 90 (seconds) or MM:SS
+end4pC "timer extend 1 5m"             # five more minutes for timer 1
 end4pC "timer pause|resume|reset|remove|clear|list"
 end4pC "stopwatch start|pause|reset|lap|get"
 end4pC "reminder add 08:30 weekdays stand up"   # once | daily | weekdays | YYYY-MM-DD
