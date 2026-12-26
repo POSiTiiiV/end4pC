@@ -57,7 +57,7 @@ std::string schemeLabel(const std::string& id) {
     return out;
 }
 
-const std::vector<std::pair<std::string, std::string>> kOnlineProviders = {{"wallhaven", "Wallhaven"}, {"unsplash", "Unsplash"}, {"pexels", "Pexels"}};
+const std::vector<std::pair<std::string, std::string>> kOnlineProviders = {{"kpopping", "Kpopping"}, {"youtube", "YouTube"}, {"wallhaven", "Wallhaven"}, {"unsplash", "Unsplash"}, {"pexels", "Pexels"}};
 bool providerNeedsKey(const std::string& p) { return p == "unsplash" || p == "pexels"; }
 std::string providerLabel(const std::string& p) {
     for (const auto& [id, name] : kOnlineProviders) if (id == p) return name;
