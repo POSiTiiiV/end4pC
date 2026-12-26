@@ -168,7 +168,7 @@ ResWCards resWCards(App& app) {
             F = resWGpu(R.gpu, R.gpu.vendor == "amd" ? "AMD GPU" : R.gpu.vendor == "intel" ? "Intel GPU" : "GPU");
             F.base = "tertiary_fixed"; F.on = "on_tertiary_fixed";
         } else if (id == "nvidia") {
-            F = resWGpu(R.gpuNvidia, "NVIDIA GPU");
+            F = resWGpu(R.gpuNvidia, "NVIDIA");
             F.base = "primary_container"; F.on = "on_primary_container";
         } else if (id == "network") F = resWNetwork(app);
         else { F = resWBattery(app); out.battery = static_cast<int>(out.list.size()); }
