@@ -637,14 +637,17 @@ std::vector<Rect> islandRects(const Bar& bar) {
     for (int r = 0; r < 3; r++) {
         double x0 = 1e9, x1 = -1e9;
         size_t k = 0;
+        std::string first, last;
         for (const auto& m : *regions[r]) {
             if (moduleWidth(app, bar, m) <= 0) continue;
             const std::string& key = keys[r][k++];
             if (!hasSlot(bar, key.c_str())) continue;
+            if (first.empty()) first = m;
+            last = m;
             x0 = std::min(x0, slotX(bar, key.c_str()) - cellInsetL(app, m));
             x1 = std::max(x1, slotX(bar, key.c_str()) + moduleWidth(app, bar, m) + cellInsetR(app, m));
         }
-        if (x0 < x1) { const double ip = groupHasCells(app.cfg) ? bodyPad(app) : kIslandPad; out.push_back({x0 - ip, 0, x1 - x0 + 2 * ip, double(bar.height)}); }
+        if (x0 < x1) { const double a = endPad(app, first, false), b = endPad(app, last, true); out.push_back({x0 - a, 0, x1 - x0 + a + b, double(bar.height)}); }
     }
     return out;
 }

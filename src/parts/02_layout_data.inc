@@ -298,12 +298,12 @@ double moduleWidth(const App& app, const Bar& bar, const std::string& m) {
 
 // Air between a widget's content and the sides of its cell, for the widgets whose bare look draws to the edge of its box. The slot of the
 // widget is moved in by it, and the cell reaches it on both sides, so painting and hit tests keep using the content only.
-double cellInsetR(const App& app, const std::string& m) {
-    if (!hasGroupCell(app.cfg, m)) return 0;
+double bareInset(const App& app, const std::string& m) {
     if (m == "activewindow") return kCellTitleInset;
     if (m == "media") return !mediaHorizontalCompact(app) && musicProgress(app) ? kCellTextInset : 0;  // (the cover look has its own pad: musicPad)
     return m == "visualizer" ? kVizCellPad : m == "aiusage" || m == "resources" || m == "weather" || m == "updates" || m == "network" ? kCellTextInset : 0;
 }
+double cellInsetR(const App& app, const std::string& m) { return hasGroupCell(app.cfg, m) ? bareInset(app, m) : 0; }
 // (the icon of the network widget already has air on its left)
 double cellInsetL(const App& app, const std::string& m) { return m == "network" ? 0 : cellInsetR(app, m); }
 
@@ -321,6 +321,14 @@ double moduleGap(const App& app, const std::string& a, const std::string& b) {
 // cell, so the cell is as far from the side of the body as from its top and bottom.
 double bodyPad(const App& app) {
     return groupHasCells(app.cfg) ? (kBarHeight - (kQuickBox + 2 * kGroupPad)) / 2.0 + kGroupPad : kNotchPad;
+}
+
+// The same for the widget at an end of a body: one that has no cell and no frame, and draws to the edge of its box, gets the air a cell would give it.
+double endPad(const App& app, const std::string& m, bool right) {
+    bool framed = hasGroupCell(app.cfg, m) || (m == "network" && !right);
+    if (const WidgetStyleSet* set = widgetStyleSet(m); set && !framed && !(m == "resources" && right && app.cfg.resValue))  // (its number stands beside the frame)
+        for (const WidgetStyleOption& o : set->options) framed = framed || (o.framed && widgetStyle(app, m) == o.id);
+    return bodyPad(app) + (framed ? 0 : bareInset(app, m));
 }
 
 // Cells: one per widget that has one. The run of neighbouring cells (cut by a divider, a free widget or the end of a zone) decides the corners.
@@ -396,9 +404,9 @@ void layoutBar(Bar& bar) {
         const auto l = live(numL), c = live(numC), r = live(numR);
         const double sl = span(l), sc = span(c), sr = span(r);
         bar.segs.clear();
-        if (sl > 0) { bar.segs.push_back({0, kEdgePad + sl + bodyPad(app)}); flow(l, kEdgePad); }
-        if (sc > 0) { const double x0 = (W - sc) / 2.0; bar.segs.push_back({x0 - bodyPad(app), x0 + sc + bodyPad(app)}); flow(c, x0); }
-        if (sr > 0) { bar.segs.push_back({W - sr - bodyPad(app) - kEdgePad, W}); flow(r, W - kEdgePad - sr); }
+        if (sl > 0) { bar.segs.push_back({0, kEdgePad + sl + endPad(app, l.back(), true)}); flow(l, kEdgePad); }
+        if (sc > 0) { const double x0 = (W - sc) / 2.0; bar.segs.push_back({x0 - endPad(app, c.front(), false), x0 + sc + endPad(app, c.back(), true)}); flow(c, x0); }
+        if (sr > 0) { bar.segs.push_back({W - sr - endPad(app, r.front(), false) - kEdgePad, W}); flow(r, W - kEdgePad - sr); }
         return;
     }
     if (app.cfg.barStyle == "notch" && !sideBar(app)) {
