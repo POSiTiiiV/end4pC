@@ -189,8 +189,8 @@ int main(int argc, char** argv) {
     waitCommand(mediaSend(app, {"loop", "Playlist"}));
     CHECK(readText(commands) == "chromium.instance123\nloop\nPlaylist\n");
     const auto modes = mediaplayer::modes("chromium.instance123");
-    CHECK(modes.shuffle == true && modes.loop == "Track");
-    CHECK(!mediaplayer::modes("nobody").shuffle && mediaplayer::modes("nobody").loop.empty());
+    CHECK(modes.shuffle == true && modes.loop == "Track" && modes.volume);
+    CHECK(!mediaplayer::modes("nobody").shuffle && mediaplayer::modes("nobody").loop.empty() && !mediaplayer::modes("nobody").volume);
 
     // Failed polls retain transport access, but must not send a native offset
     // to a bridge whose media-element clock uses a different origin.

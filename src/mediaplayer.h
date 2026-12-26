@@ -91,7 +91,7 @@ public:
         size_t start = 0;
         for (std::string& field : f) {
             const size_t tab = line.find('\t', start);
-            if (tab == std::string::npos) { players.clear(); return {}; }  // (an empty line: no players are left)
+            if (tab == std::string::npos) { players.clear(); chosen.clear(); return {}; }  // (an empty line: no players are left)
             field = line.substr(start, tab - start);
             start = tab + 1;
         }

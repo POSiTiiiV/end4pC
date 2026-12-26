@@ -43,18 +43,21 @@ void dashPlayerPoll(App& app, int everyMs) {
             mediaApply(app, a.players);
             S.modes = a.modes;
             const auto* here = mediaplayer::find(a.players, app.musicPlayer, app.musicTitle);
-            S.hasVolume = here && here->volume;
+            S.hasVolume = a.modes.volume && here && here->volume;
             g_dash.dirty = true;
         }
     }
     if (S.poll.valid() || now < S.nextPoll || app.musicPlayer.empty()) return;
     S.nextPoll = now + std::chrono::milliseconds(everyMs);
     S.poll = std::async(std::launch::async, [player = app.musicPlayer, clock = app.musicPlaybackPlayer] {
-        return DashMedia::Answer{player, mediaSnapshots(player), mediaplayer::modes(clock.empty() ? player : clock)};
+        DashMedia::Answer a{player, mediaSnapshots(player), mediaplayer::modes(clock.empty() ? player : clock)};
+        if (!clock.empty() && clock != player) a.modes.volume = mediaplayer::modes(player).volume;
+        return a;
     });
 }
 void dashPlayPause(App& app) {
     MediaPanel& M = app.media;
+    if (app.musicStatus.empty()) return;
     mediaSend(app, {"play-pause"});
     M.position = mediaPositionNow(M);
     M.polledAt = std::chrono::steady_clock::now();
@@ -102,7 +105,7 @@ void dmSyncCover(App& app) {
         g_dash.dirty = true;
         return;
     }
-    const std::string path = app.musicStatus.empty() ? "" : mediaCoverPath(app), key = path + "\n" + (g_windowArt ? app.musicTitle : "");
+    const std::string path = app.musicStatus.empty() ? "" : mediaCoverPath(app), key = path + "\n" + (app.musicArt ? "+" : "") + (g_windowArt ? app.musicTitle : "");  // (musicArt: a file that is written after its name was sent)
     if (key == S.coverKey) return;
     S.coverKey = key;
     if (path.empty()) { dmDropCover(); g_dash.dirty = true; return; }
@@ -415,7 +418,7 @@ void dashMediaPaint(DashCtx& X) {
         const bool on = id == app.musicPlayer;
         const std::string name = dmPlayerName(id);
         const double w = std::min(room, clkTextWidth(X.L, name, 13, true) + 50.0);
-        if (names.size() > 1) homeButton(X, DmPlayer + static_cast<int>(i), "", x, 0, w, 32, 1, on ? T.accent : app.color("surface_container_high"), on ? T.onAccent : app.color("on_surface"), on ? 16 : 11);
+        if (names.size() > 1) homeButton(X, DmPlayer + static_cast<int>(i), "", x, 0, w, 32, 1, on ? T.accent : homeSoft(app), on ? T.onAccent : app.color("on_surface"), on ? 16 : 11);
         const Color ink = names.size() < 2 ? app.color("on_surface_variant") : on ? T.onAccent : app.color("on_surface");
         drawIcon(X.cr, id.find("instance") != std::string::npos || id == "plasma-browser-integration" ? "global" : "music-library", x + (names.size() > 1 ? 14 : 0), 7, 18, ink, on);
         homeText(X, name, 13, true, x + (names.size() > 1 ? 38 : 26), 16, ink, 1, w - 46);
@@ -424,15 +427,15 @@ void dashMediaPaint(DashCtx& X) {
     homeText(X, cleanMusicTitle(app.musicTitle), 26, true, kDmX, 58, app.color("on_surface"), 1, kDmRight);
     homeText(X, app.musicArtist, 16, false, kDmX, 88, app.color("on_surface_variant"), 1, kDmRight);
     const double low = S.hasVolume ? 0 : 32;  // (no volume of its own: the rest has that room)
-    dmLyrics(X, 106, 126 + low, T.accent);
+    dmLyrics(X, 112, 120 + low, T.accent);
     dmSeekBar(X, 256 + low, T);
 
     const bool shuffle = S.modes.shuffle.has_value(), loop = !S.modes.loop.empty();
     const double y = 296 + low, h = 52, side = 48, step = 60, play = 124;
     double tx = kDmX + (kDmRight - (play + 2 * step + 16 + (shuffle ? side + 8 : 0) + (loop ? side + 8 : 0))) / 2;
-    const Color soft = app.color("surface_container_high"), ink = app.color("on_surface");
+    const Color soft = homeSoft(app), ink = app.color("on_surface");
     const auto mode = [&](int id, const char* icon, bool on) {
-        homeButton(X, id, icon, tx, y + 2, side, side, 22, on ? T.bg : app.color("surface"), on ? T.ink : app.color("on_surface_variant"), on ? 16 : 24);
+        homeButton(X, id, icon, tx, y + 2, side, side, 22, on ? T.bg : soft, on ? T.ink : app.color("on_surface_variant"), on ? 16 : 24);
         tx += side + 8;
     };
     if (shuffle) mode(DmShuffle, "shuffle", *S.modes.shuffle);
@@ -539,7 +542,8 @@ void dashMediaShow(App& app, bool on) {
     S.nextPoll = {};
     if (S.look >= 0) return;
     S.look = DmVinyl;
-    const std::string saved = trimmed(ccFileRead(dmFile()));
+    std::string saved;
+    std::ifstream(dmFile()) >> saved;
     for (int i = 0; i < 3; i++) if (saved == kDmLooks[i].id) S.look = i;
 }
 const DashTab kDashMedia{"media", "music-note", "Media", kDmW, kDmH, dashMediaPaint, dashMediaClick, dashMediaDrag, dashMediaScroll, dashMediaKey, dashMediaTick, dashMediaShow};

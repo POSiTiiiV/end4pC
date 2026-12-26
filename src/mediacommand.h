@@ -16,8 +16,9 @@ inline std::string owner(sd_bus* bus, const std::string& instance) {
     const char* name = nullptr;
     return sd_bus_message_read(reply.get(), "s", &name) > 0 ? name : "";
 }
-// Shuffle and repeat ("None", "Track", "Playlist") of a player; empty where it has no such thing.
-struct Modes { std::optional<bool> shuffle; std::string loop; };
+// Shuffle and repeat ("None", "Track", "Playlist") of a player, empty where it has no such thing, and whether it has a volume (playerctl says 0 where
+// there is none).
+struct Modes { std::optional<bool> shuffle; std::string loop; bool volume = false; };
 inline Modes modes(const std::string& instance) {
     Modes out;
     sd_bus* rawBus = nullptr;
@@ -29,6 +30,8 @@ inline Modes modes(const std::string& instance) {
     constexpr const char *path = "/org/mpris/MediaPlayer2", *iface = "org.mpris.MediaPlayer2.Player";
     int on = 0;
     if (sd_bus_get_property_trivial(bus.get(), to.c_str(), path, iface, "Shuffle", nullptr, 'b', &on) >= 0) out.shuffle = on != 0;
+    double level = 0;
+    out.volume = sd_bus_get_property_trivial(bus.get(), to.c_str(), path, iface, "Volume", nullptr, 'd', &level) >= 0;
     char* loop = nullptr;
     if (sd_bus_get_property_string(bus.get(), to.c_str(), path, iface, "LoopStatus", nullptr, &loop) >= 0) { out.loop = loop; std::free(loop); }
     return out;
