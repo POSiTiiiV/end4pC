@@ -114,9 +114,10 @@ void sysGpu(DashCtx& X, double x, double y, double w, double h, const std::strin
         return;
     }
     const double usage = std::max(0.0, G.usage);
-    if (G.usageIsClock) sysNumber(X, std::to_string(static_cast<int>(std::lround(G.freqMhz))), "MHz", 34, x + 16, top + 18, ink);
-    else sysNumber(X, G.usage < 0 ? "–" : sysPct(usage), "%", 34, x + 16, top + 18, ink);
-    const double bx = x + 118, bw = w - 118 - 16;
+    const int nw = G.usageIsClock
+        ? sysNumber(X, std::to_string(static_cast<int>(std::lround(G.freqMhz))), "MHz", 26, x + 16, top + 18, ink)
+        : sysNumber(X, G.usage < 0 ? "–" : sysPct(usage), "%", 34, x + 16, top + 18, ink);
+    const double bx = x + std::max(118.0, 26.0 + nw), bw = x + w - 16 - bx;
     sysBar(X.cr, bx, top + 4, bw, 12, usage, sysHeat(app, usage), app.color(ink));
     if (G.vramTotalGb <= 0) return;
     const double mem = G.vramUsedGb / G.vramTotalGb;
