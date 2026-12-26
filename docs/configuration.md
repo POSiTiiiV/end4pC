@@ -8,6 +8,7 @@ Your settings live in `~/.local/share/end4pC/` (or `$XDG_DATA_HOME/end4pC/`), **
 |---|---|
 | `config.json` | Every setting. Without it the shell uses its defaults |
 | `themes/` | Your own themes |
+| `presets/` | Your own presets |
 | `actions/` | Your own launcher actions |
 | `i18n/<lang>.json` | Your own translation fixes |
 
@@ -23,6 +24,23 @@ end4pC config
 ```
 
 Wallpapers are read from `~/Pictures/Wallpapers` by default (Settings > Desktop). The Hyprland page of Settings writes to `~/.config/hypr/hyprland/shellOverrides/`, and the monitor and idle options to `~/.config/hypr/monitors.lua` and `hypridle.conf`.
+
+### Presets
+
+**Settings > Appearance > Presets** has 26 ready-made looks (four Material ones first) beside the ones you save. A built-in one changes the bar, the colors, the dock and the shapes, never the wallpaper, the places of the desktop widgets or your personal settings. The look from before your very first preset is kept as **Before presets**, and **Undo last preset** goes back one step.
+
+With **Presets change the windows** on (it is off at first) a preset also sets the rounding, gaps, borders and blur of Hyprland. That goes to a file of the shell's own, `~/.local/state/end4pC/hypr-look.lua`, which the shell's `hyprland/end4pC.lua` loads; nothing in `~/.config/hypr` is written, and turning it off deletes the file.
+
+**Community presets** lists the looks people made for the older end4-pC shell. Click one to download it and turn it into a preset of yours, as far as this shell can do the same; pictures are not downloaded.
+
+```bash
+python3 ~/.config/end4pC/scripts/presets.py --list
+python3 ~/.config/end4pC/scripts/presets.py --apply "Material Expressive"
+python3 ~/.config/end4pC/scripts/presets.py --undo
+python3 ~/.config/end4pC/scripts/presets.py --import my-old-preset.json
+```
+
+A preset is a small JSON file with settings of `config.json`; the ones it leaves out stay as they are.
 
 ### Wallpaper collages
 

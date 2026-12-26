@@ -304,7 +304,7 @@ void kpEvent(App& app, const OnlineEvent& ev) {
             sel.previewPath.clear();
             if (sel.open() && std::find(sel.allFiles.begin(), sel.allFiles.end(), arg) == sel.allFiles.end()) sel.allFiles.insert(sel.allFiles.begin(), arg);
             WallpaperDestination to;
-            if (sel.open() && app.cfg.perMonitorWallpapers && !isVideoPath(arg)) to.connector = sel.wallpaperTarget;
+            if ((sel.open() || dashShows("wallpapers")) && app.cfg.perMonitorWallpapers && !isVideoPath(arg)) to.connector = sel.wallpaperTarget;
             selectorTileSync(app);
             if (sel.tile) to = {sel.wallpaperTarget, tried ? sel.previewTile : sel.tile, tried ? sel.previewFit : -1};
             applyWallpaperDestination(app, arg, to);

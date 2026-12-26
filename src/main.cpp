@@ -9,6 +9,7 @@
 #include "power_profile.h"
 #include "audio_watch.h"
 #include "gpuinfo.h"
+#include "procstat.h"
 #include "hotcorners.h"
 #include "wsmonitors.h"
 #include "oled.h"
@@ -61,6 +62,7 @@
 
 #include <algorithm>
 #include <condition_variable>
+#include <iostream>
 #include <optional>
 #include <utility>
 #include <charconv>
@@ -347,6 +349,12 @@ int main(int argc, char** argv) {
             }
             std::fputs("usage: end4pC selector [toggle|open|close|--all|--monitor CONNECTOR]\n", stderr);
             return 1;
+        }
+        if (first == "config-check") {  // config.json as the shell takes it (scripts/presets.py compares it with a preset)
+            App app;
+            loadConfig(app);
+            writeConfig(app, std::cout);
+            return 0;
         }
         if (first == "dashboard-png" && argc == 4) {
             App app;
@@ -1159,6 +1167,7 @@ int main(int argc, char** argv) {
                 drawAudioMenu(app);
                 if (audioEventsChangeDevices(audioEvents)) startAudioDevicesJob(app);
             }
+            if (dashShows("controls") && audioEventsChangeDevices(audioEvents)) startAudioDevicesJob(app);
             if (quickIsShown(app, kQaMic) && audioEventsChangeMic(audioEvents)) { const bool m = readMicMuted(); if (m != app.micMuted) { app.micMuted = m; drawAll(app); } }
         }
         if (fds[5].revents & POLLIN) {

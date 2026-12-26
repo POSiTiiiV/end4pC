@@ -65,7 +65,7 @@ bool updateResources(App& app) {
     }
     if (wide) {  // the graphics card: files of the kernel, or nvidia-smi (a program, so at most every two seconds)
         gpuinfo::Sample card = gpuinfo::readSysfs();
-        if ((!card.present || (app.resW.open() && listHas(app.cfg.resCards, "nvidia"))) && std::filesystem::exists("/proc/driver/nvidia/version")) {
+        if ((!card.present || (app.resW.open() && listHas(app.cfg.resCards, "nvidia")) || dashShows("system")) && std::filesystem::exists("/proc/driver/nvidia/version")) {
             // nvidia-smi can take a while (or hang): it runs on its own thread, and the answer is picked up on a later call. `timeout -s KILL`: the
             // thread's signal mask is the one of the shell (SIGTERM blocked), which the program would inherit.
             static std::future<gpuinfo::Sample> job;

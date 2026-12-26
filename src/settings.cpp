@@ -191,7 +191,7 @@ std::string jsonString(const std::string& text, const std::string& key, const st
 }
 constexpr const char* kCollageDefaultTree = R"({"t":"leaf","id":1,"img":""})";
 
-enum Kind { Toggle, Choice, Slider, Text, Info, Action, Webapp, Chip, Widgets, Gallery, Accent, Swatch, Split, Scheme, WCards, ThemeCards, CollageLayout, IconStyle, PresetCards, DisplayMap, StyleCards, Rule, Net };
+enum Kind { Toggle, Choice, Slider, Text, Info, Action, Webapp, Chip, Widgets, Gallery, Accent, Swatch, Split, Scheme, WCards, ThemeCards, CollageLayout, IconStyle, PresetCards, DisplayMap, StyleCards, Rule, Net, CommunityList };
 std::vector<std::pair<std::string, std::string>> cwpShapeOpts();
 using Opts = std::vector<std::pair<std::string, std::string>>;
 
@@ -439,7 +439,12 @@ std::vector<Page> makePages() {
         {Swatch, "themeSecondary", "Secondary color", "The second accent: tonal buttons and chips.", {}},
         {Swatch, "themeTertiary", "Tertiary color", "The third accent: small details and contrast.", {}},
         {Text, "presetSave", "Save the current look", "A name, and after a comma a description. Press Enter to save. The same name overwrites that preset."},
-        {PresetCards, "presets", "Presets", "Click one to apply it. Hover it to overwrite it with the current look or to delete it. It keeps the look and the wallpaper, not your personal settings."},
+        {Action, "presetUndo", "Undo last preset", "Back to the look from before the last preset. Press it again to go forward.", {}, 0, 100, 1, "Undo"},
+        {Toggle, "presetWindows", "Presets change the windows", "Many presets also have a rounding, gaps, borders and a blur for the windows. They are kept in a file of the shell's own: your Hyprland files stay as they are, and turning this off puts the windows back."},
+        {PresetCards, "presets", "Presets", "Click one to apply it. Yours keep the look and the wallpaper; hover them to overwrite or delete them. The built-in ones never change the wallpaper, the desktop widgets or your personal settings."},
+        {Action, "communityLoad", "Community presets", "Looks people made for the older end4-pC shell. The list is loaded from GitHub when you press the button.", {}, 0, 100, 1, "Show list"},
+        {Text, "communitySearch", "Search the community presets", "A name or an author."},
+        {CommunityList, "community", "Community presets", "Click one to download it and add it to your presets, as far as this shell can do the same. Pictures are not downloaded."},
         {Toggle, "templateKitty", "Kitty", "The shell's colors for kitty, in the same file the original end4-pC setup uses. The include line is added to kitty.conf if it is missing, and open windows follow at once.", {}},
         {Toggle, "templateFoot", "Foot", "The shell's colors for foot: foot.ini's include line is pointed at the theme foot itself ships for the shell's theme (in /usr/share/foot/themes), so changing the theme in the shell changes foot's too. Themes foot has no file for (Everforest, your own) leave foot.ini alone. The old foot.ini is kept once as foot.ini.end4pC-backup, and open windows follow at once.", {}},
         {Toggle, "templateKde", "KDE", "A color scheme named End4pC for Plasma and the KDE apps, made from the shell's colors and applied at once.", {}},
@@ -1529,6 +1534,8 @@ bool mangoPoll() {
     return true;
 }
 
+bool g_communityReady = false;  // the list of community presets is here (settings_presets.inc)
+std::string g_communityNote;    // what is going on with it, or what came of the last download
 bool g_sysLoaded = false;
 bool g_sysHasPower = false, g_sysHasTime = false, g_sysHasGreeter = false;
 std::string sysCmd(const std::string& script, const std::string& args) { return "python3 -I '" + scriptPath(script.c_str()) + "' " + args + " 2>/dev/null"; }
@@ -1590,17 +1597,24 @@ void loadThemeAccents();
 std::vector<ThemeInfo> g_themes;
 std::string g_themesMode;
 time_t g_themesStamp = 0;
-struct PresetInfo { std::string name, desc, wall, mode, scheme, theme; };
+struct PresetInfo { std::string name, desc, wall, mode, scheme, theme, imported, text; bool builtin = false; };
 std::vector<PresetInfo> g_presets;
 std::string g_presetConfirm;
 std::map<std::string, cairo_surface_t*> g_presetThumbs;
+time_t g_presetsStamp = 0;
 void loadPresets() {
     namespace fs = std::filesystem;
     g_presets.clear();
     std::vector<std::pair<time_t, PresetInfo>> found;
     std::error_code ec;
-    for (const auto& entry : fs::directory_iterator(configDir() + "/presets", ec)) {
+    g_presetsStamp = mtimeOf(configDir() + "/presets");
+    g.val["presetWindows"] = fs::exists(configDir() + "/preset-windows", ec) ? "1" : "0";
+    for (const std::string& dir : {configDir() + "/presets", projectDir() + "/presets"}) {
+    ec.clear();
+    for (const auto& entry : fs::directory_iterator(dir, ec)) {
         if (entry.path().extension() != ".json") continue;
+        const bool builtin = dir != configDir() + "/presets";
+        if (builtin && std::any_of(found.begin(), found.end(), [&](const auto& f) { return f.second.name == entry.path().stem().string(); })) continue;  // (yours wins)
         const std::string text = readFile(entry.path().string());
         if (text.empty()) continue;
         PresetInfo p;
@@ -1610,7 +1624,13 @@ void loadPresets() {
         p.mode = jsonString(text, "colorMode", "");
         p.scheme = jsonString(text, "colorScheme", "");
         p.theme = jsonString(text, "theme", "");
-        found.emplace_back(mtimeOf(entry.path().string()), std::move(p));
+        p.imported = jsonString(text, "imported", "");
+        p.text = text;
+        p.builtin = builtin;
+        std::string order;
+        if (builtin) jsonValue(text, "order", order);
+        found.emplace_back(builtin ? -std::atoi(order.c_str()) : mtimeOf(entry.path().string()), std::move(p));  // (after yours, in their own order)
+    }
     }
     std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
     for (auto& f : found) g_presets.push_back(std::move(f.second));
@@ -1777,6 +1797,7 @@ void sendSet(const std::string& key, const std::string& value) {
         g.dirty = true;
         return;
     }
+    if (key == "presetWindows") { g.val[key] = value; spawn({"python3", scriptPath("presets.py"), "--windows", value == "1" ? "on" : "off"}); g.dirty = true; return; }
     if (key == "magnifier") { g.val[key] = value; ipc("magnifier set " + value); g.dirty = true; return; }
     if (key.compare(0, 4, "sys:") == 0) { sysSend(key, value); g.dirty = true; return; }
     if (key.compare(0, 5, "idle:") == 0) { idleSend(key, value); g.dirty = true; return; }
@@ -2625,6 +2646,7 @@ std::string ago(time_t then) {
 }
 
 std::string descOf(const Row& r) {
+    if (r.key == "communityLoad" && !g_communityNote.empty()) return g_communityNote;
     if (r.key == "webappAdd" && g.createPid > 0) return "Creating the webapp, getting its icon…";
     if (r.key == "updSummary") {
         if (g.updChecking) return "Checking…";
@@ -3292,6 +3314,10 @@ bool rowAvailable(const Row& r) {
     if (r.key == "net:bt") return g_net.bt != "absent";
     if (r.key == "net:scan:wifi") return g_net.wifi == "on";
     if (r.key == "net:scan:bt") return g_net.bt == "on";
+    if (r.key == "presetUndo") return access((stateDir() + "/preset-undo.json").c_str(), F_OK) == 0;
+    if (r.key == "presetWindows") return compositorName() == "Hyprland";
+    if (r.key == "communityLoad") return !g_communityReady;
+    if (r.key == "communitySearch" || r.key == "community") return g_communityReady;
     if (r.key == "sys:power") return g_sysHasPower;
     if (r.key == "sys:greeter") return g_sysHasGreeter;
     if (r.key == "sys:timezone" || r.key == "sys:ntp") return g_sysHasTime;
@@ -3700,6 +3726,7 @@ cairo_surface_t* galThumb(const std::string& path) {
 
 #include "collage_presets.h"
 #include "settings_collage.inc"
+#include "settings_presets.inc"
 
 Layout layoutPage(int pi) {
     Layout L;
@@ -3764,9 +3791,16 @@ Layout layoutPage(int pi) {
             rl.y = y;
             const double availW = cw - 2 * kPadX;
             const int cols = std::max(1, static_cast<int>((availW + kThGap) / (kThW + kThGap)));
-            const double tcw = (availW - (cols - 1) * kThGap) / cols, tch = (tcw - 20) * 0.5625 + 20 + 52;
+            const double tcw = (availW - (cols - 1) * kThGap) / cols, tch = (tcw - 20) * 0.5625 + 20 + 68;
             const int rows = (static_cast<int>(r.opts.size()) + cols - 1) / cols;
             rl.h = 22 + rl.textH + 16 + (rows ? rows * (tch + kThGap) - kThGap : 64) + 22;
+            y += rl.h;
+            L.rows.push_back(rl);
+            continue;
+        }
+        if (r.kind == CommunityList) {
+            rl.y = y;
+            rl.h = communityHeight(rl, r, cw - 2 * kPadX);
             y += rl.h;
             L.rows.push_back(rl);
             continue;
@@ -4145,6 +4179,7 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             }
             continue;
         }
+        if (r.kind == CommunityList) { drawCommunity(cr, rl, r, static_cast<int>(i), oy, live); continue; }
         if (r.kind == PresetCards) {
             const double tw0 = cardW() - 2 * kPadX;
             text(cr, descOf(r), kPadX, rl.y + oy + 22, 12.5, false, variant, tw0);
@@ -4157,7 +4192,7 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                 continue;
             }
             const int cols = std::max(1, static_cast<int>((tw0 + kThGap) / (kThW + kThGap)));
-            const double tcw = (tw0 - (cols - 1) * kThGap) / cols, tch = (tcw - 20) * 0.5625 + 20 + 52;
+            const double tcw = (tw0 - (cols - 1) * kThGap) / cols, tch = (tcw - 20) * 0.5625 + 20 + 68;
             for (int k = 0; k < static_cast<int>(g_presets.size()) && k < static_cast<int>(r.opts.size()); k++) {
                 const PresetInfo& pr = g_presets[k];
                 const double x = kPadX + (k % cols) * (tcw + kThGap), y0 = gy + (k / cols) * (tch + kThGap), cy0 = y0 + oy;
@@ -4171,16 +4206,18 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                 if (live) {
                     const int card = static_cast<int>(g.hits.size());
                     g.hits.push_back({{x, y0, tcw, tch}, static_cast<int>(i), k * 4, PresetCards});
-                    g.hits.push_back({{rxO, y0 + tch - 14 - bd, wO, bd}, static_cast<int>(i), k * 4 + 1, PresetCards});
-                    g.hits.push_back({{rxD, y0 + tch - 14 - bd, wD, bd}, static_cast<int>(i), k * 4 + 2, PresetCards});
-                    hot = g.hoverHit >= card && g.hoverHit <= card + 2;
-                    hotO = g.hoverHit == card + 1;
-                    hotD = g.hoverHit == card + 2;
+                    if (!pr.builtin) {
+                        g.hits.push_back({{rxO, y0 + tch - 14 - bd, wO, bd}, static_cast<int>(i), k * 4 + 1, PresetCards});
+                        g.hits.push_back({{rxD, y0 + tch - 14 - bd, wD, bd}, static_cast<int>(i), k * 4 + 2, PresetCards});
+                    }
+                    hot = g.hoverHit >= card && g.hoverHit <= card + (pr.builtin ? 0 : 2);
+                    hotO = !pr.builtin && g.hoverHit == card + 1;
+                    hotD = !pr.builtin && g.hoverHit == card + 2;
                 }
                 rrect(cr, x, cy0, tcw, tch, 24);
                 src(cr, hot ? mix(primary, chip, 0.12) : chip);
                 cairo_fill(cr);
-                const double px = x + 10, py = cy0 + 10, pw = tcw - 20, ph = tch - 20 - 52;
+                const double px = x + 10, py = cy0 + 10, pw = tcw - 20, ph = tch - 20 - 68;
                 cairo_save(cr);
                 rrect(cr, px, py, pw, ph, 16);
                 ClipGroup cutP;
@@ -4196,17 +4233,24 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                     cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
                     cairo_paint(cr);
                     cairo_restore(cr);
-                } else {
-                    src(cr, g.color("surface_container_high")); cairo_paint(cr);
-                    icon(cr, "gallery", px + (pw - 34) / 2, py + (ph - 34) / 2, 34, variant);
-                }
+                } else drawPresetMock(cr, presetMock(pr.text), px, py, pw, ph);
                 endClipGroup(cr, cutP);
                 cairo_restore(cr);
-                text(cr, pr.name, x + 14, cy0 + tch - 52, 14, true, onSurface, tcw - 28);
+                double badgeW = 0;
+                if (pr.builtin) {
+                    double bw = 0, bh = 0;
+                    measure(i18n::tr("built-in"), 9, false, 0, bw, bh);
+                    badgeW = bw + 10;
+                    rrect(cr, x + tcw - 12 - badgeW, cy0 + tch - 68, badgeW, bh + 4, (bh + 4) / 2);
+                    src(cr, g.color("surface_container_highest"));
+                    cairo_fill(cr);
+                    text(cr, i18n::tr("built-in"), x + tcw - 12 - badgeW + 5, cy0 + tch - 66, 9, false, variant);
+                }
+                textFit(cr, pr.name, x + 14, cy0 + tch - 68, tcw - 26 - (badgeW > 0 ? badgeW + 4 : 0), 13, true, onSurface, 1);
                 std::string sub = pr.desc;
                 if (sub.empty()) sub = (pr.mode == "light" ? "Light" : "Dark") + std::string(" · ") + (pr.theme.empty() ? presetSchemeName(pr.scheme) : pr.theme);
-                text(cr, sub, x + 14, cy0 + tch - 30, 12, false, variant, tcw - 28 - (hot ? 86 : 0));
-                if (hot) {
+                text(cr, sub, x + 14, cy0 + tch - 46, 12, false, variant, tcw - 28 - (hot && !pr.builtin ? 86 : 0));
+                if (hot && !pr.builtin) {
                     const struct { double bx, bw; const char* ic; const char* label; bool on, conf; bool danger; } btn[2] = {
                         {rxO, wO, "diskette", "Overwrite?", hotO, confO, false}, {rxD, wD, "trash-bin-minimalistic", "Delete?", hotD, confD, true}};
                     for (const auto& b : btn) {
@@ -5510,6 +5554,7 @@ void commitText() {
     if (r.key == "net:pass") {  // (a Wi-Fi password has at least 8 characters: less is a field left half typed)
         if (g.edit.size() >= 8) { netPassword(g_netAsk, g.edit); g.edit.clear(); g.val["net:pass"].clear(); loadNet(); }
     }
+    else if (r.key == "communitySearch") g.val[r.key] = g.edit;
     else if (r.key == "webappAdd") { createWebapp(g.edit); g.edit.clear(); }
     else if (r.key == "presetSave") {
         if (!g.edit.empty()) { runCapture(sysCmd("presets.py", "--save " + shq(g.edit))); loadPresets(); }
@@ -5894,6 +5939,12 @@ void click() {
         g.dirty = true;
         return;
     }
+    if (h.kind == CommunityList) {
+        const auto shown = communityShown();
+        commitText();
+        if (h.opt >= 0 && h.opt < static_cast<int>(shown.size())) communityRun(shown[h.opt].first);
+        return;
+    }
     if (h.kind == WCards) {
         commitText();
         const Row& wr = g.pages[g.page].rows[h.row];
@@ -5972,6 +6023,8 @@ void click() {
     else if (h.kind == Action) {
         if (r.key == "net:scan:wifi") netRun({"scan", "wifi"});
         else if (r.key == "net:scan:bt") netRun({"scan", "bt"});
+        if (r.key == "presetUndo") spawn({"python3", scriptPath("presets.py"), "--undo"});
+        if (r.key == "communityLoad") communityRun("");
         if (r.key == "avatarReset") sendSet("avatarPicture", "");
         if (r.key == "groupLooksReset") sendSet("groupLooks", "-");
         if (r.key == "fontWeightReset") { sendSet("fontWeightText", "450"); sendSet("fontWeightTitle", "550"); }
@@ -6422,7 +6475,7 @@ int main(int argc, char** argv) {
             timeout = std::clamp<long>(std::chrono::ceil<std::chrono::milliseconds>(nextFrame - before).count(), 0, 16);
         }
         else if (g.focusRow >= 0 || g.searchOpen || g.createPid > 0 || g.updChecking || collagePickBusy() || tileEditing()) timeout = 200;
-        if (g_sysBundle.valid() || g_aboutPending.valid() || g_avatarPending.valid()) timeout = std::min(timeout, 32);
+        if (g_sysBundle.valid() || g_communityJob.valid() || g_aboutPending.valid() || g_avatarPending.valid()) timeout = std::min(timeout, 32);
         if (g.repeatKey) timeout = std::min<long>(timeout, std::max<long>(1, std::chrono::duration_cast<std::chrono::milliseconds>(g.repeatAt - before).count()));
 
         pollfd pfd = {wl_display_get_fd(g.display), POLLIN, 0};
@@ -6453,6 +6506,7 @@ int main(int argc, char** argv) {
         }
         if (g_rulesRebuild) { g_rulesRebuild = false; rebuildRuleRows(); }
         if (g_sysBundle.valid()) loadSystem();
+        communityPoll();
         if (g_aboutPending.valid()) loadSysInfo();
         applyProfileAvatar();
         if (g_bubbleMoving) g.dirty = true;
@@ -6500,6 +6554,7 @@ int main(int argc, char** argv) {
         }
         if (mtimeOf(colorsPath()) != g.colorsStamp) { loadColors(); g.dirty = true; }
         if (g.pages[g.page].name == "Appearance") {
+            if (mtimeOf(configDir() + "/presets") != g_presetsStamp) loadPresets();
             if (mtimeOf(themesDir()) != g_themesStamp || g.val["colorMode"] != g_themesMode) loadThemes();
             else if (g.val["theme"] != g_accFor) loadThemeAccents();
         }

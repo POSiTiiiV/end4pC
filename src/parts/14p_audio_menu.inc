@@ -790,7 +790,7 @@ void audioJobDone(App& app) {
     A.loaded = true;
     gameAudioLoaded(app);
     if (A.open()) amRefresh(app);
-    if (again && A.open()) startAudioDevicesJob(app);
+    if (again && (A.open() || dashShows("controls"))) startAudioDevicesJob(app);
 }
 
 void audioJobReadable(App& app) {
@@ -820,9 +820,9 @@ void amRunScript(const std::vector<std::string>& args) {
     }
 }
 
-void amActivate(App& app, size_t item) {
+void amUseDevice(App& app, size_t dev) {
     AudioMenu& A = app.amenu;
-    const AudioDevice chosen = A.devs[static_cast<size_t>(A.items[item].dev)];
+    const AudioDevice chosen = A.devs[dev];
     const std::string kind = chosen.sink ? "sink" : "source";
     if (chosen.action == "set") {
         if (chosen.isDefault) return;
@@ -836,6 +836,7 @@ void amActivate(App& app, size_t item) {
         amRunScript({"connect", kind, chosen.target});
     }
 }
+void amActivate(App& app, size_t item) { amUseDevice(app, static_cast<size_t>(app.amenu.items[item].dev)); }
 
 void amToggleMute(App& app, size_t item) {
     AudioMenu& A = app.amenu;

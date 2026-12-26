@@ -1437,6 +1437,8 @@ struct HourW {
     double temp = 0;
     int code = 0;
     bool day = true;
+    int rain = -1;  // the chance of rain in % (-1: not told), and how much falls
+    double mm = 0;
 };
 struct DayW {
     int year = 0, mon = 0, mday = 0;
@@ -1457,6 +1459,8 @@ struct WeatherData {
     DayW days[7];
     int nDays = 0;
     time_t fetched = 0;
+    std::vector<HourW> next;  // this hour and the ones after it, a day long
+    int utcOffset = 0;        // the clock of the city, in seconds from UTC
 };
 bool weatherSvcGet(WeatherData& out, uint64_t* version);
 void weatherSvcWant(App& app, bool want);
