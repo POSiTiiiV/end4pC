@@ -52,6 +52,12 @@ for file in files:
 bad = {"barStyle": "round", "barOpacity": 300, "widgetStyles": "clock=pill,media=none", "_hypr": {"rounding": 99}}
 assert P.shell_refuses(bad) == ["barStyle", "barOpacity", "widgetStyles", "_hypr.rounding"]
 
+# ---- a new setup without a config.json
+assert P.cmd_apply("Nord") == 0 and config()["theme"] == "nord"
+assert P.cmd_undo() == 0 and config() == {}
+for path in (P.CONFIG, P.UNDO, P.preset_path("Before presets")):
+    os.remove(path)
+
 # ---- apply, undo, "Before presets"
 mine = {"barStyle": "hug", "barOpacity": 61, "displayName": "me", "theme": ""}
 P.write_json(P.CONFIG, mine)

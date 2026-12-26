@@ -306,8 +306,8 @@ void drawCommunity(cairo_t* cr, const RowLayout& rl, const Row& r, int row, doub
         cairo_fill(cr);
         std::string name = shown[k].first;
         for (char& c : name) if (c == '_') c = ' ';
-        text(cr, name, x + 16, y + 9, 14, true, onSurface, cw - 62);
-        text(cr, shown[k].second, x + 16, y + 30, 11.5, false, variant, cw - 62);
+        textFit(cr, name, x + 16, y + 9, cw - 62, 14, true, onSurface, 1);
+        textFit(cr, shown[k].second, x + 16, y + 30, cw - 62, 11.5, false, variant, 1);
         icon(cr, g_communityAdding == shown[k].first ? "hourglass" : have ? "check-circle" : "download-minimalistic", x + cw - 38, y + (kCommH - 22) / 2, 22, have || hot ? primary : variant, have);
     }
 }

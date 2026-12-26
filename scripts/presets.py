@@ -19,6 +19,7 @@ Presets live in ~/.local/share/end4pC/presets/NAME.json, the ones that come with
 same name wins; they can not be changed or deleted). A preset may have only some of the settings: the others stay as they are. Only the look is saved: what belongs to this machine or to the person
 (language, units, weather city, pinned apps, volume limits, the terminal, ...) is left out, so a preset never changes those.
 """
+import http.client
 import json
 import os
 import re
@@ -70,8 +71,11 @@ def clean_name(raw: str) -> str:
 
 
 def read_config() -> dict:
-    with open(CONFIG, encoding="utf-8") as f:
-        return json.load(f)
+    try:
+        with open(CONFIG, encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:  # (a new setup has none until the first change: all defaults)
+        return {}
 
 
 def current_wallpaper() -> str:
@@ -635,7 +639,7 @@ def cmd_import(what: str) -> int:
         preset, lost = convert(old)
         for key in shell_refuses(preset):
             lost.append("%s: %s" % (key, preset.pop(key, "")))
-    except (OSError, ValueError, subprocess.SubprocessError) as e:
+    except (OSError, ValueError, RecursionError, http.client.HTTPException, subprocess.SubprocessError) as e:
         print("not imported: %s" % e, file=sys.stderr)
         return 1
     preset["_preset"] = {"description": "By %s, for end4-pC" % author if author else "Made for end4-pC", "imported": what}
@@ -658,7 +662,7 @@ def cmd_community() -> int:
     try:
         for name, author in sorted(community().items(), key=lambda p: p[0].lower()):
             print(name + "\t" + author)
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, http.client.HTTPException) as e:
         print("no list: %s" % e, file=sys.stderr)
         return 1
     return 0
