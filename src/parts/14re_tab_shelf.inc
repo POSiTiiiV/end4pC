@@ -502,6 +502,7 @@ void shelfOpen(App& app, const ShelfItem& i) {
 }
 void dashShelfClick(App& app, int id, double, double, uint32_t button) {
     Shelf& S = g_shelf;
+    if (id < ShItem && button != 0x110) return;
     if (id == ShPaste) shelfPaste();
     else if (id == ShCopy) shelfCopy();
     else if (id == ShClear) shelfRemove([](const ShelfItem&) { return true; });
