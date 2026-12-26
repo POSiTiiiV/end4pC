@@ -91,7 +91,7 @@ public:
         size_t start = 0;
         for (std::string& field : f) {
             const size_t tab = line.find('\t', start);
-            if (tab == std::string::npos) { players.clear(); return {}; }  // (an empty line: no players are left)
+            if (tab == std::string::npos) { players.clear(); chosen.clear(); return {}; }  // (an empty line: no players are left)
             field = line.substr(start, tab - start);
             start = tab + 1;
         }
@@ -108,6 +108,7 @@ public:
         const bool active = f[4] == "Playing" && !p.silent;
         if (isNew) p.used = began - std::chrono::hours(1) - std::chrono::milliseconds(players.size());
         if (active && !p.active) {
+            if (chosen != f[3]) chosen.clear();
             p.before = p.used;
             // What plays when the watcher starts comes in one go, the last used first.
             p.used = p.since = isNew && now - began < std::chrono::milliseconds(500) ? began - std::chrono::milliseconds(players.size()) : now;
@@ -115,12 +116,20 @@ public:
         p.active = active;
         return pick();
     }
-    std::string gone(const std::string& instance) { players.erase(instance); return pick(); }
+    std::string gone(const std::string& instance) { players.erase(instance); if (chosen == instance) chosen.clear(); return pick(); }
+    // Picked by hand: it stays the shown one, also over the preferred player, until it is gone or another one starts to play.
+    std::string choose(const std::string& instance, Time now) { chosen = instance; use(instance, now); return pick(); }
+    std::vector<std::string> names() const {
+        std::vector<std::string> out;
+        for (const auto& [name, p] : players) if (!p.preview && !twin(name)) out.push_back(name);
+        return out;
+    }
     void use(const std::string& instance, Time now) { if (const auto it = players.find(instance); it != players.end()) it->second.used = it->second.before = now; }
 
 private:
     struct Player { std::string line, pid; bool active = false, silent = false, preview = false, stopped = false; Time used{}, before{}, since{}; };
     std::map<std::string, Player> players;
+    std::string chosen;
     Time began{};
 
     static bool bridge(const std::string& name) { return name.starts_with("plasma-browser-integration"); }
@@ -138,7 +147,7 @@ private:
         int bestRank = 0;
         for (const auto& [name, p] : players) {
             if (p.preview || twin(name)) continue;
-            const int rank = p.silent ? 1 : p.stopped ? 2 : !preferred.empty() && (name == preferred || name.starts_with(preferred + ".")) ? 4 : 3;
+            const int rank = name == chosen ? 5 : p.silent ? 1 : p.stopped ? 2 : !preferred.empty() && (name == preferred || name.starts_with(preferred + ".")) ? 4 : 3;
             if (!best || rank > bestRank || (rank == bestRank && p.used > best->used)) { best = &p; bestRank = rank; }
         }
         return best ? best->line : std::string();

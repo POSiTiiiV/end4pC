@@ -259,8 +259,36 @@ int todoCursor(const DeskWidget&, int id) {
     return id >= 0 ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER : -1;
 }
 
+// What the Tasks tab knows of a task on top of that, found again by its text: "doing<TAB>due<TAB>text", in a file of its own.
+std::string todoBoardFile(const Todo& T) { return deskFile(T).substr(0, deskFile(T).size() - 4) + "-board.txt"; }
+void todoSaveBoard(const Todo& T) {
+    const std::string path = todoBoardFile(T);
+    std::ofstream out(path + ".tmp", std::ios::trunc);
+    for (const TodoItem& it : T.items) if (it.doing || it.due) out << it.doing << '\t' << it.due << '\t' << it.text << '\n';
+    out.close();
+    std::error_code ec;
+    if (out) std::filesystem::rename(path + ".tmp", path, ec);
+    g_dash.dirty = true;
+}
+void todoLoadBoard(Todo& T) {
+    std::ifstream in(todoBoardFile(T));
+    std::vector<bool> known(T.items.size());
+    for (std::string line; std::getline(in, line);) {
+        int doing = 0, due = 0, n = 0;
+        if (std::sscanf(line.c_str(), "%1d\t%8d%n", &doing, &due, &n) != 2 || line.size() <= static_cast<size_t>(n) || line[static_cast<size_t>(n)] != '\t') continue;
+        for (size_t i = 0; i < T.items.size(); i++) {
+            if (known[i] || T.items[i].text.compare(0, std::string::npos, line, static_cast<size_t>(n) + 1) != 0) continue;
+            known[i] = true;
+            T.items[i].doing = doing != 0;
+            if (whentext::isDay(due / 10000, due / 100 % 100, due % 100)) T.items[i].due = due;
+            break;
+        }
+    }
+}
+
 void todoSaveExtra(const DeskWidget& d, std::ostream& out) {
     for (const auto& it : static_cast<const Todo&>(d).items) out << (it.done ? "d" : "p") << "\t" << it.text << "\n";
+    todoSaveBoard(static_cast<const Todo&>(d));
 }
 void todoLoadLine(DeskWidget& d, const std::string& line) {
     if (line.size() > 2 && line[1] == '\t' && (line[0] == 'd' || line[0] == 'p')) static_cast<Todo&>(d).items.push_back({line[0] == 'd', line.substr(2)});

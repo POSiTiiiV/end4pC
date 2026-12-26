@@ -1,0 +1,43 @@
+{
+  "notchWidth": 85,
+  "dynamicIsland": 0,
+  "barBackground": 1,
+  "groupStyle": "free",
+  "groupSpacing": 3,
+  "groupFree": "",
+  "groupLooks": "",
+  "barSpacing": 4,
+  "dividerStyle": "dot",
+  "dividerSpacing": 8,
+  "dividerLooks": "",
+  "workspaceStyle": "m3",
+  "barClock": "stacked",
+  "clockDate": 1,
+  "resStyle": "text",
+  "resValue": 1,
+  "barStyle": "panel",
+  "widgetStyles": "activewindow=plain,keyboard=plain,network=plain,settings=plain,aiusage=plain,quickactions=plain,power=plain,tools=plain,launcher=plain,weather=plain,updates=plain,volume=plain,bluetooth=plain,drives=plain,privacy=plain,avatar=plain,battery=plain,notifications=dot,media=plain,visualizer=reflect",
+  "layout": {
+    "left": [
+      "weather",
+      "workspaces"
+    ],
+    "center": [
+      "launcher",
+      "docktopanel"
+    ],
+    "right": [
+      "systray",
+      "network",
+      "volume",
+      "battery",
+      "clock",
+      "notifications"
+    ]
+  },
+  "_preset": {
+    "description": "Like Windows 11: your apps in the center",
+    "order": 8,
+    "positions": "bottom"
+  }
+}

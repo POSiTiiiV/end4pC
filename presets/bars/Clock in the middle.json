@@ -1,0 +1,44 @@
+{
+  "notchWidth": 85,
+  "dynamicIsland": 0,
+  "barBackground": 1,
+  "groupStyle": "free",
+  "groupSpacing": 3,
+  "groupFree": "",
+  "groupLooks": "",
+  "barSpacing": 4,
+  "dividerStyle": "dot",
+  "dividerSpacing": 8,
+  "dividerLooks": "",
+  "workspaceStyle": "gnome",
+  "barClock": "dot",
+  "clockDate": 1,
+  "resStyle": "text",
+  "resValue": 1,
+  "barStyle": "panel",
+  "widgetStyles": "activewindow=plain,keyboard=plain,network=plain,settings=plain,aiusage=plain,quickactions=plain,power=plain,tools=plain,launcher=plain,weather=plain,updates=plain,volume=plain,bluetooth=plain,drives=plain,privacy=plain,avatar=plain,battery=plain,notifications=dot,media=plain,visualizer=reflect",
+  "layout": {
+    "left": [
+      "launcher",
+      "workspaces",
+      "activewindow"
+    ],
+    "center": [
+      "clock",
+      "notifications"
+    ],
+    "right": [
+      "systray",
+      "aiusage",
+      "network",
+      "volume",
+      "battery",
+      "power"
+    ]
+  },
+  "_preset": {
+    "description": "Like GNOME: windows left, time in the center",
+    "order": 5,
+    "positions": "top bottom"
+  }
+}

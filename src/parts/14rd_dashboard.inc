@@ -79,6 +79,10 @@ bool dashFieldKey(App& app, DashField& F, uint32_t key) {
         if (ctrl) { while (!F.text.empty() && F.text.back() == ' ') F.text.pop_back(); while (!F.text.empty() && F.text.back() != ' ') F.text.pop_back(); }
         else { while (!F.text.empty() && (static_cast<unsigned char>(F.text.back()) & 0xC0) == 0x80) F.text.pop_back(); if (!F.text.empty()) F.text.pop_back(); }
     }
+    else if (ctrl && key == KEY_V) {
+        std::string clip;
+        if (clipboard::paste(clip) && clip.size() <= 4000) for (const char c : clip) if (static_cast<unsigned char>(c) >= 32) F.text += c;
+    }
     else if (ctrl) return false;
     else {
         char b[16] = {};
@@ -163,7 +167,7 @@ void dashSelect(App& app, const std::string& id, int dir = 1) {
     if (on) dashShow(app, true);
     g_dash.dir = dir;
     g_dash.changedAt = std::chrono::steady_clock::now();
-    app.ic.hover = app.ic.pressed = -1;
+    app.ic.hover = app.ic.pressed = g_dash.dragId = -1;  // (what was held belongs to the other tab)
     if (app.ic.open()) drawIslandCard(app);
 }
 void dashStep(App& app, int dir) {
@@ -247,6 +251,12 @@ void dashMotion(App& app) {
     drawIslandCard(app);
     updateCursor(app);
 }
+// Draws it, and once more if something else is under the pointer now (a row went away, the list scrolled).
+void dashRedraw(App& app) {
+    drawIslandCard(app);
+    const int hover = dashItemUnder(app);
+    if (hover != app.ic.hover) { app.ic.hover = hover; drawIslandCard(app); }
+}
 void dashButton(App& app, uint32_t button, bool pressed) {
     IslandCard& C = app.ic;
     const DashTab& T = dashTab(app);
@@ -260,10 +270,10 @@ void dashButton(App& app, uint32_t button, bool pressed) {
     const int held = C.pressed;
     C.pressed = -1;
     if (g_dash.dragId >= 0) { T.drag(app, g_dash.dragId, dashBodyX(app), dashBodyY(app), true); g_dash.dragId = -1; }
-    if (held < 0 || held != id) { drawIslandCard(app); return; }
+    if (held < 0 || held != id) { dashRedraw(app); return; }
     if (id < kDashIdTab) {
         if (T.click) T.click(app, id, dashBodyX(app), dashBodyY(app), button);
-        if (C.open()) drawIslandCard(app);
+        if (C.open()) dashRedraw(app);
         return;
     }
     if (button != 0x110) return;
@@ -281,7 +291,7 @@ void dashButton(App& app, uint32_t button, bool pressed) {
 }
 void dashScroll(App& app, int dir) {
     const DashTab& T = dashTab(app);
-    if (dashBodyY(app) >= 0 && T.scroll && T.scroll(app, dashItemUnder(app), dir)) { drawIslandCard(app); return; }
+    if (dashBodyY(app) >= 0 && T.scroll && T.scroll(app, dashItemUnder(app), dir)) { dashRedraw(app); return; }
     const auto now = std::chrono::steady_clock::now();
     if (now - g_dash.changedAt > std::chrono::milliseconds(200)) dashStep(app, dir);
 }

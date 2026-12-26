@@ -1,0 +1,42 @@
+{
+  "notchWidth": 85,
+  "dynamicIsland": 1,
+  "barBackground": 1,
+  "groupStyle": "free",
+  "groupSpacing": 3,
+  "groupFree": "",
+  "groupLooks": "",
+  "barSpacing": 6,
+  "dividerStyle": "dot",
+  "dividerSpacing": 8,
+  "dividerLooks": "",
+  "workspaceStyle": "m3",
+  "barClock": "m3",
+  "clockDate": 1,
+  "resStyle": "m3",
+  "resValue": 1,
+  "barStyle": "island",
+  "islandRounding": 50,
+  "widgetStyles": "activewindow=m3,keyboard=m3,network=m3,settings=m3,aiusage=m3,quickactions=m3,power=m3,tools=m3,launcher=m3,weather=m3,updates=m3,volume=m3,bluetooth=m3,drives=m3,privacy=m3,avatar=m3,battery=m3,notifications=m3,media=m3,visualizer=m3",
+  "layout": {
+    "left": [
+      "launcher",
+      "workspaces",
+      "resources"
+    ],
+    "center": [],
+    "right": [
+      "systray",
+      "aiusage",
+      "network",
+      "battery",
+      "clock",
+      "notifications"
+    ]
+  },
+  "_preset": {
+    "description": "Material pills around the dynamic island",
+    "order": 2,
+    "positions": "top bottom"
+  }
+}

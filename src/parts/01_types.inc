@@ -1417,6 +1417,8 @@ struct DeskWidget {
 struct TodoItem {
     bool done = false;
     std::string text;
+    bool doing = false;  // (the Tasks tab of the dashboard: the column of its board, and the day it is due as yyyymmdd; kept in todo-board.txt)
+    int due = 0;
 };
 struct Todo : DeskWidget {
     std::vector<TodoItem> items;
@@ -1514,6 +1516,9 @@ struct ClockTimer {
     bool running = false, isBreak = false;
     double left = 1500;
     std::chrono::steady_clock::time_point end{};
+    std::string task;  // what it is for ("" nothing named)
+    int day = 0;       // yyyymmdd; `done`: the seconds of focus of that day, without the round that is on
+    double done = 0;
 };
 
 struct ClockPanel {

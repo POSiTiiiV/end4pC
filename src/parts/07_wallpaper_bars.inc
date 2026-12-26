@@ -940,7 +940,8 @@ void applyConfig(App& app) {
             if (!first) { app.clockTime.clear(); updateClock(app); drawAll(app); }
         }
         static std::string lastBarClock;
-        if (widgetStyle(app, "clock") != lastBarClock) { lastBarClock = widgetStyle(app, "clock"); app.clockTime.clear(); updateClock(app); }
+        if (widgetStyle(app, "clock") != lastBarClock) { lastBarClock = widgetStyle(app, "clock"); app.clockTime.clear(); }
+        updateClock(app);  // (also when only clock24 or clockDate changed)
     }
     static std::string lastAvatar;
     if (app.cfg.avatarPicture != lastAvatar) {

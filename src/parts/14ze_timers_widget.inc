@@ -18,7 +18,7 @@ TimerItem* timersWCurrent() {
 std::array<TimersWCard, 3> timersWCards(App& app) {
     const auto down = [](TimersWCard& c, double left) { c.value = clockText(std::ceil(left - 0.001)); if (c.running) c.nextMs = static_cast<int>((left - std::floor(left)) * 1000) + 5; };
     const ClockTimer& P = app.timer;
-    TimersWCard pomodoro{"", i18n::tr(clkLongBreak(P) ? "Long break" : P.isBreak ? "Break" : "Focus"), P.isBreak ? "cup-hot" : "eye", "Flower", "tertiary", P.running, P.running || P.isBreak || P.cycle > 0 || P.left < P.focus};
+    TimersWCard pomodoro{"", !P.isBreak && !P.task.empty() ? P.task : i18n::tr(clkLongBreak(P) ? "Long break" : P.isBreak ? "Break" : "Focus"), P.isBreak ? "cup-hot" : "eye", "Flower", "tertiary", P.running, P.running || P.isBreak || P.cycle > 0 || P.left < P.focus};
     down(pomodoro, clkLeft(P, std::chrono::steady_clock::now()));
     const double elapsed = swElapsed(g_timers);
     TimersWCard stopwatch{clockText(elapsed), i18n::tr("Stopwatch"), "stopwatch", "Sunny", "secondary", g_timers.swRunning, elapsed > 0};

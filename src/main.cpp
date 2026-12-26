@@ -17,6 +17,7 @@
 #include "bubble.h"
 #include "elastic.h"
 #include "tabanim.h"
+#include "dashgrid.h"
 #include "deskplace.h"
 #include "textsel_pango.h"
 #include "settingsearch.h"
@@ -28,6 +29,7 @@
 #include "mediaplayer.h"
 #include "mediacommand.h"
 #include "tools_tabs.h"
+#include "whentext.h"
 #include <pango/pangocairo.h>
 #include "shellfont.h"
 #include <poll.h>
@@ -175,10 +177,9 @@ namespace {
 #include "parts/14q_bt_menu.inc"
 #include "parts/14r_island_card.inc"
 #include "parts/14rc_text_editor.inc"
-#include "parts/14rd_dashboard.inc"
+#include "parts/14u_timers.inc"
 #include "parts/14r_identify.inc"
 #include "parts/14t_accessibility.inc"
-#include "parts/14u_timers.inc"
 #include "parts/14ze_timers_widget.inc"
 #include "parts/14v_osk.inc"
 #include "parts/14w_qr_card.inc"
@@ -195,6 +196,7 @@ namespace {
 #include "parts/14z_desk_viz.inc"
 #include "parts/14zb_text_widget.inc"
 #include "parts/14zf_tile_edit.inc"
+#include "parts/14rd_dashboard.inc"
 #include "parts/15_input.inc"
 #include "parts/16_registry_ipc.inc"
 }
@@ -365,6 +367,11 @@ int main(int argc, char** argv) {
             applyShellFont(app.cfg.fontFamily, app.cfg.fontWeightText, app.cfg.fontWeightTitle);
             i18n::load(app.cfg.language, assetsDir(), configDir() + "/i18n");
             loadColors(app);
+            deskInit(app);
+            deskLoad(app.todo);
+            todoLoadBoard(app.todo);
+            timersLoad();
+            clkRestore(app.timer);
             return dashPng(app, argv[2], argv[3]);
         }
         std::string cmd = first;  // the whole command line: `set theme dracula` must arrive as one IPC message, not just "set"
@@ -498,6 +505,7 @@ int main(int argc, char** argv) {
     wl_display_roundtrip(app.display);
     deskInit(app);
     for (DeskWidget* d : deskList(app)) deskLoad(*d);
+    todoLoadBoard(app.todo);
     deskRestore(app);
     deskVizRestore(app);
     gameNotesGhostSync(app);
@@ -542,6 +550,7 @@ int main(int argc, char** argv) {
     syncWallpaperPalette(app);
     refreshWsApps(app);
     timersLoad();
+    clkRestore(app.timer);
     timeZoneSync(app);  // (the zone it starts with is the one to compare with)
 
     DriveEvents driveEvents;

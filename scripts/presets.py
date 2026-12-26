@@ -16,7 +16,7 @@
   presets.py --community                 the presets of that collection: name TAB author
 
 Presets live in ~/.local/share/end4pC/presets/NAME.json, the ones that come with the shell in the project's presets/ folder (a file of yours with the
-same name wins; they can not be changed or deleted). A preset may have only some of the settings: the others stay as they are. Only the look is saved: what belongs to this machine or to the person
+same name wins; they can not be changed or deleted). presets/bars/ has styles for the bar alone, one is applied with --apply bars/NAME. A preset may have only some of the settings: the others stay as they are. Only the look is saved: what belongs to this machine or to the person
 (language, units, weather city, pinned apps, volume limits, the terminal, ...) is left out, so a preset never changes those.
 """
 import http.client
@@ -378,6 +378,8 @@ def apply(preset: dict) -> None:
         if key not in EXCLUDE and not key.startswith("_"):
             cfg[key] = value
     write_config(CONFIG, cfg)
+    if "positions" in meta:  # a bar style (presets/bars): no colors, windows or wallpaper to set
+        return
     set_windows(preset.get("_hypr", {}), bool(meta.get("exact")))
     wallpaper = meta.get("wallpaper", "")
     video = meta.get("video", "")
