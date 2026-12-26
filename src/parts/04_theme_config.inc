@@ -13,7 +13,7 @@ std::string homeDir() {
 }
 std::string stateDir() {
     const char* d = std::getenv("XDG_STATE_HOME");
-    return (d ? std::string(d) : homeDir() + "/.local/state") + "/end4pC";
+    return (d && *d ? std::string(d) : homeDir() + "/.local/state") + "/end4pC";
 }
 struct CookieChoice { const char* key; const char* def; std::vector<std::string> allowed; };
 const std::vector<CookieChoice> kCookieChoices = {

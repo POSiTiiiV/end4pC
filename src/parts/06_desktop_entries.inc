@@ -997,7 +997,7 @@ void loadAvatar(App& app) {
     }
     for (const std::string& c : {app.cfg.avatarPicture, pic, homeDir() + "/.face", homeDir() + "/.face.icon"}) {
         if (c.empty() || access(c.c_str(), R_OK) != 0) continue;
-        const int size = picturePx(40);  // (painted scaled to its box: decoded at the screen's real pixels)
+        const int size = picturePx(60);  // (painted scaled to its box: decoded at the screen's real pixels)
         int iw = 0, ih = 0;
         if (!gdk_pixbuf_get_file_info(c.c_str(), &iw, &ih) || iw <= 0 || ih <= 0) continue;
         const double sc = std::max(double(size) / iw, double(size) / ih);

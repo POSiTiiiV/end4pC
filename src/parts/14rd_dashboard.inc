@@ -144,7 +144,7 @@ void dashSelect(App& app, const std::string& id, int dir = 1) {
     if (on) dashShow(app, true);
     g_dash.dir = dir;
     g_dash.changedAt = std::chrono::steady_clock::now();
-    app.ic.hover = app.ic.pressed = -1;
+    app.ic.hover = app.ic.pressed = g_dash.dragId = -1;  // (what was held belongs to the other tab)
     if (app.ic.open()) drawIslandCard(app);
 }
 void dashStep(App& app, int dir) {

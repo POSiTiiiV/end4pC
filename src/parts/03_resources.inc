@@ -22,9 +22,11 @@ bool updateResources(App& app) {
         unsigned long long u = 0, n = 0, sy = 0, idle = 0, iow = 0, irq = 0, sirq = 0, steal = 0;
         f >> cpu >> u >> n >> sy >> idle >> iow >> irq >> sirq >> steal;
         const unsigned long long tot = u + n + sy + idle + iow + irq + sirq + steal, idl = idle + iow;
-        if (R.total && tot > R.total) R.cpu = 1.0 - double(idl - R.idle) / double(tot - R.total);
-        R.idle = idl;
-        R.total = tot;
+        if (!R.total || tot - R.total >= 20ULL * std::max(1u, std::thread::hardware_concurrency())) {  // (two readers in the same 0.2 s: too few ticks to say anything)
+            if (R.total && tot > R.total) R.cpu = 1.0 - double(idl - R.idle) / double(tot - R.total);
+            R.idle = idl;
+            R.total = tot;
+        }
     }
     if (app.cfg.resRam || app.cfg.resSwap || wide) {
         std::ifstream f("/proc/meminfo");
