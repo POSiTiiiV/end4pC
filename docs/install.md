@@ -30,7 +30,7 @@ The build looks for the protocol XML files in `/usr/share/wayland-protocols` and
 | Feature | Packages |
 |---|---|
 | Palette from the wallpaper | `matugen`, `python` |
-| AI usage in the bar | `python` (reads `~/.claude` and `~/.codex`; nothing is sent anywhere, except the optional "Codex resets" switch, which asks Codex over the network every 5 minutes) |
+| AI usage in the bar | `python` (reads `~/.claude`, the limits Claude Code keeps in `~/.claude.json`, and `~/.codex`; nothing is sent anywhere, except that Claude Code is asked to run its own `/usage` when its numbers are more than 5 minutes old, and the optional "Codex resets" switch, which asks Codex over the network every 5 minutes) |
 | Screenshots, recording | `grim`, `slurp`, `wf-recorder`, `wl-clipboard`, `swappy` (optional editor), `jq` |
 | OCR, QR | `tesseract`, `zxing-cpp` or `zbar` (reading QR codes) |
 | Audio, microphone | `wireplumber` (`wpctl`), `pipewire-pulse` (`pactl`) |

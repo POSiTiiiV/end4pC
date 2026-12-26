@@ -455,7 +455,6 @@ struct Config {
     std::string aiCodexWindow = "5h";
     std::string aiCodexResetFormat = "countdown";
     std::string aiCodexDateFormat = "dmy";
-    int aiTokenLimit = 1000;
     std::string resStyle = "text";
     int weatherTheme = 1;
     int weatherInterval = 10;
@@ -1909,7 +1908,7 @@ struct App {
     double codexLiveAt = 0;
     int codexAvailableResets = -1;  // no account balance reported
     std::vector<long long> codexResetExpiries;  // 0 means no expiry, -1 means unknown
-    struct BarAi { bool seen = false; double pct = 0; int sessions = 0; long long resetsAt = 0; } barAi[2], codexWeekly;
+    struct BarAi { bool seen = false; double pct = 0; int sessions = 0; long long resetsAt = 0; } barAi[2], codexWeekly, claudeWeekly;
     int weatherBarW = 0, aiBarW = 0, netSpeedW = 64;
     double aiPillSplit = 0;
     // The bar's "keyboard" module and its popup: the layouts of the main keyboard (Hyprland's input:kb_layout) and the one in use.

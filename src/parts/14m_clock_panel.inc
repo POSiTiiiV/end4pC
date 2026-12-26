@@ -672,6 +672,7 @@ void clkWxWeek(ClkCtx& X, double x, double y, double w) {
 std::string clkDuration(long long seconds) {
     if (seconds < 0) seconds = 0;
     const long long h = seconds / 3600, m = (seconds % 3600) / 60;
+    if (h >= 24) return std::to_string(h / 24) + " d " + std::to_string(h % 24) + " h";
     return h > 0 ? std::to_string(h) + " h " + std::to_string(m) + " min" : std::to_string(std::max(1LL, m)) + " min";
 }
 
@@ -877,33 +878,34 @@ void clkAiTile(ClkCtx& X, double x, double y, double w, double h, const char* la
 void clkClaudeBody(ClkCtx& X, double x, double y, double w, double h) {
     cairo_t* cr = X.cr;
     const App::BarAi& a = X.app.barAi[0];
-    const double gap = 8, tw = (w - gap) / 2, pct = std::clamp(a.pct, 0.0, 1.0);
-    const char* accent = pct >= 0.9 ? "error" : "primary";
-    const double th = (h - gap) / 2;
-    clkAiTile(X, x, y, tw, th, "Window");
-    clkAiRing(X, x + tw / 2, y + th / 2 + 10, std::min(th / 2 - 26, 46.0), pct, accent);
-    clkAiTile(X, x + tw + gap, y, tw, th, "Resets in");
-    const long long left = a.resetsAt - static_cast<long long>(std::time(nullptr));
-    char clock[24];
-    if (a.resetsAt > 0 && left > 0) std::snprintf(clock, sizeof clock, "%lld:%02lld:%02lld", left / 3600, (left % 3600) / 60, left % 60); else std::snprintf(clock, sizeof clock, "–");
-    X.literal(clock, 30, false, x + tw + gap + 16, y + th / 2 + 8, X.app.color("on_surface"));
-    if (left > 0 && a.resetsAt > 0) X.literal(clkDuration(left) + " " + i18n::tr("left"), 12, false, x + tw + gap + 16, y + th - 22, X.app.color("on_surface_variant"), 0.9);
-    clkAiTile(X, x, y + th + gap, tw, th, "Open sessions");
-    X.literal(std::to_string(a.sessions), 34, false, x + 16, y + th + gap + th / 2 + 6, X.app.color("on_surface"));
+    const App::BarAi& weekly = X.app.claudeWeekly;
+    const double gap = 8, tw = (w - gap) / 2, th = (h - gap) / 2, right = x + tw + gap, below = y + th + gap;
+    const std::time_t now = std::time(nullptr);
+    clkAiTile(X, x, y, tw, th, "Weekly");
+    const double pct = std::clamp(weekly.pct, 0.0, 1.0);
+    clkAiRing(X, x + tw / 2, y + th / 2 + 10, std::min(th / 2 - 26, 46.0), pct, pct >= 0.9 ? "error" : "primary");
+    // When a limit starts over: how long until then, and the hour (with the day for the weekly one).
+    auto resets = [&](double tx, double ty, const std::string& title, const App::BarAi& usage, const char* format) {
+        clkAiTile(X, tx, ty, tw, th, "");
+        X.literal(title, 12, false, tx + 16, ty + 22, X.app.color("on_surface_variant"), 0.95, tw - 32);
+        const std::time_t at = usage.resetsAt;
+        std::tm local{};
+        const bool known = at > now && localtime_r(&at, &local);
+        X.literal(known ? clkDuration(at - now) : "–", 22, false, tx + 16, ty + th / 2 + 8, X.app.color("on_surface"), 1, tw - 28);
+        if (known) X.literal(clkFormat(format, local), 12, false, tx + 16, ty + th - 22, X.app.color("on_surface_variant"), 0.9, tw - 32);
+    };
+    const bool h24 = X.app.cfg.clock24;
+    const std::string resetsIn = i18n::tr("Resets in");
+    resets(right, y, std::string(i18n::tr("Weekly")) + " · " + resetsIn, weekly, h24 ? "%A %H:%M" : "%A %I:%M %p");
+    resets(x, below, std::string(i18n::tr("5 h window")) + " · " + resetsIn, a, h24 ? "%H:%M" : "%I:%M %p");
+    clkAiTile(X, right, below, tw, th, "Open sessions");
+    X.literal(std::to_string(a.sessions), 34, false, right + 16, below + th / 2 + 6, X.app.color("on_surface"));
     for (int i = 0; i < 5; i++) {
         cairo_new_path(cr);
-        cairo_arc(cr, x + 20 + i * 16, y + th + gap + th - 20, 5, 0, 2 * M_PI);
+        cairo_arc(cr, right + 20 + i * 16, below + th - 20, 5, 0, 2 * M_PI);
         setSource(cr, X.app.color(i < a.sessions ? "primary" : "surface_container_highest"));
         cairo_fill(cr);
     }
-    clkAiTile(X, x + tw + gap, y + th + gap, tw, th, "Tokens used");
-    const double tokens = a.pct * std::max(1, X.app.cfg.aiTokenLimit) * 1000.0;
-    char used[24], limit[24];
-    if (tokens >= 1e6) std::snprintf(used, sizeof used, "%.1f M", tokens / 1e6); else std::snprintf(used, sizeof used, "%.0fk", tokens / 1e3);
-    const double lim = std::max(1, X.app.cfg.aiTokenLimit) * 1000.0;
-    if (lim >= 1e6) std::snprintf(limit, sizeof limit, "%.1f M", lim / 1e6); else std::snprintf(limit, sizeof limit, "%.0fk", lim / 1e3);
-    X.literal(used, 30, false, x + tw + gap + 16, y + th + gap + th / 2 + 6, X.app.color("on_surface"));
-    X.literal(std::string(i18n::tr("of")) + " " + limit, 12, false, x + tw + gap + 16, y + th + gap + th - 22, X.app.color("on_surface_variant"), 0.9);
 }
 
 // The mounted disks of this machine: one per device (a btrfs with subvolumes counts once), local file systems only, no virtual ones.

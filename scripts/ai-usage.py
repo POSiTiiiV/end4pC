@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """What the "AI usage" bar module shows: one JSON line.
 
-claude: tokens used in the current 5 hour window (from ~/.claude), and how many sessions are open now.
+claude: the 5 hour and weekly limits of the account, as Claude Code read them (the numbers of its /usage, kept in
+        ~/.claude.json; when they are old it is asked to read them again), and how many sessions are open now.
 codex:  the account limits Codex itself reported last (from ~/.codex), already as a fraction.
 Arguments: "claude", "codex" (default: both). --refresh-codex reads current usage
 from the signed-in Codex account. --reset-credits includes the reset balance.
@@ -16,7 +17,39 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-WINDOW = 5 * 3600
+def claude_window(limits, key, now):
+    window = limits.get(key) or {}
+    reset = window.get("resets_at")
+    reset = int(datetime.fromisoformat(reset.replace("Z", "+00:00")).timestamp()) if reset else 0
+    if reset and reset <= now:  # A window that has already reset stays empty until Claude Code reports again
+        return 0, 0
+    used = window.get("utilization_precise")
+    return (window.get("utilization") or 0 if used is None else used) / 100, reset
+
+
+def claude_limits():
+    try:
+        with open(os.path.expanduser("~/.claude.json")) as f:
+            cached = json.load(f)["cachedUsageUtilization"]
+        return cached["fetchedAtMs"] / 1000, cached["utilization"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0, {}
+
+
+def claude_refresh(now):
+    """Lets Claude Code ask Anthropic itself (its /usage command, which spends no tokens), at most every 5 minutes."""
+    stamp = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "end4pC" / "claude-usage-asked"
+    try:
+        if stamp.exists() and now - stamp.stat().st_mtime < 300:
+            return False
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        stamp.touch()
+        return subprocess.run(
+            ["claude", "-p", "/usage", "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=stamp.parent, timeout=20,
+        ).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def claude():
@@ -33,37 +66,16 @@ def claude():
                 sessions += 1
         except Exception:
             continue
-    entries = {}
-    for path in glob.glob(os.path.join(home, "projects", "*", "*.jsonl")):
-        try:
-            if now - os.path.getmtime(path) > WINDOW * 2:
-                continue
-            with open(path, errors="ignore") as f:
-                for line in f:
-                    if '"usage"' not in line:
-                        continue
-                    try:
-                        data = json.loads(line)
-                        ts = datetime.fromisoformat(data["timestamp"].replace("Z", "+00:00")).timestamp()
-                        if now - ts > WINDOW * 2:
-                            continue
-                        message = data["message"]
-                        usage = message["usage"]
-                        key = (message.get("id"), data.get("requestId"))
-                        entries[key] = (ts, usage.get("input_tokens", 0) + usage.get("output_tokens", 0)
-                                        + usage.get("cache_creation_input_tokens", 0))
-                    except Exception:
-                        continue
-        except OSError:
-            continue
-    tokens, start = 0, None
-    for ts, count in sorted(entries.values()):
-        if start is None or ts >= start + WINDOW:
-            start, tokens = ts - ts % 3600, 0
-        tokens += count
-    if start is None or now >= start + WINDOW:
-        tokens, start = 0, None
-    return {"available": True, "sessions": sessions, "tokens": tokens, "resetsAt": int(start + WINDOW) if start else 0}
+    try:
+        read, limits = claude_limits()
+        if now - read > (300 if sessions else 1800) and claude_refresh(now):
+            read, limits = claude_limits()
+        percentage, reset = claude_window(limits, "five_hour", now)
+        weekly, weekly_reset = claude_window(limits, "seven_day", now)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {"available": False, "sessions": sessions}
+    return {"available": bool(limits.get("five_hour")), "sessions": sessions, "percentage": percentage, "resetsAt": reset,
+            "weeklyAvailable": bool(limits.get("seven_day")), "weeklyPercentage": weekly, "weeklyResetsAt": weekly_reset}
 
 
 def codex():

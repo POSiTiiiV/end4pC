@@ -87,13 +87,13 @@ bool barModulesRead(App& app) {
     auto avail = [](const std::string& t) { std::string s; return wsScalar(t, "available", s) && s == "true"; };
     const std::string c = wsObject(j, "claude"), x = wsObject(j, "codex");
     App::BarAi ai[2];
-    ai[0] = {avail(c), avail(c) ? num(c, "tokens") / (std::max(1, app.cfg.aiTokenLimit) * 1000.0) : 0.0, static_cast<int>(num(c, "sessions")), static_cast<long long>(num(c, "resetsAt"))};
+    ai[0] = {avail(c), avail(c) ? num(c, "percentage") : 0.0, static_cast<int>(num(c, "sessions")), static_cast<long long>(num(c, "resetsAt"))};
     ai[1] = {avail(x), avail(x) ? num(x, "percentage") : 0.0, 0, static_cast<long long>(num(x, "resetsAt"))};
-    std::string weeklyAvailable;
-    const App::BarAi weekly = {
-        wsScalar(x, "weeklyAvailable", weeklyAvailable) && weeklyAvailable == "true",
-        num(x, "weeklyPercentage"), 0, static_cast<long long>(num(x, "weeklyResetsAt"))
+    auto weeklyOf = [&](const std::string& t) {
+        std::string s;
+        return App::BarAi{wsScalar(t, "weeklyAvailable", s) && s == "true", num(t, "weeklyPercentage"), 0, static_cast<long long>(num(t, "weeklyResetsAt"))};
     };
+    const App::BarAi weekly = weeklyOf(x);
     auto updateAi = [&](App::BarAi& current, const App::BarAi& next, bool codex) {
         if (next.seen != current.seen || std::abs(next.pct - current.pct) > 0.0005 || next.sessions != current.sessions ||
             (codex && (next.resetsAt != current.resetsAt || codexAlert(next) != codexAlert(current)))) {
@@ -102,6 +102,7 @@ bool barModulesRead(App& app) {
         } else current.resetsAt = next.resetsAt;
     };
     updateAi(app.barAi[0], ai[0], false);
+    updateAi(app.claudeWeekly, weeklyOf(c), false);
     std::string live;
     const double observed = num(x, "observedAt");
     if (wsScalar(x, "live", live) && live == "true") app.codexLiveAt = observed;

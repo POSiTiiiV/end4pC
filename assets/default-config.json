@@ -102,7 +102,6 @@
   "aiCodexResets": 0,
   "aiCodexPercent": "used",
   "aiCodexWindow": "5h",
-  "aiTokenLimit": 1000,
   "clockStyle": "digital",
   "theme": "",
   "quickActions": "picker,record,screenshot,wallpaper",
