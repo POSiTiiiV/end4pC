@@ -561,7 +561,8 @@ void onPointerButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, 
     }
     if (button == 0x112) {
         const Hit mh = app->hoverBar ? hitTest(*app->hoverBar, app->pointerX, app->pointerY) : HitNone;
-        if (mh == HitNotif) setDoNotDisturb(*app, !app->cfg.doNotDisturb);
+        if (mh == HitIsland) islandToggleView(*app);
+        else if (mh == HitNotif) setDoNotDisturb(*app, !app->cfg.doNotDisturb);
         else if (mh == kHitQuick) pickAccent();
         else if (mh == HitUpdates) startUpdatesNow(*app);
         else if (mh == HitVolume) runDetached({"wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"});
@@ -663,7 +664,8 @@ void pointerAxisStep(App* app, bool down) {
     if (app->onGame) { if (app->game.open[GwNotes] && g_gn.panel.contains(app->pointerX, app->pointerY)) gameNotesScroll(*app, value > 0 ? 1 : -1); return; }
     if (app->onAmenu) { audioMenuScroll(*app, value > 0 ? 1 : -1); return; }
     if (app->onBtMenu) return;
-    if (app->onIsland) { if (g_dash.on) dashScroll(*app, value); else islandToggleView(*app); return; }
+    if (app->onIsland && g_dash.on) { dashScroll(*app, value); return; }
+    if (app->onIsland) { runDetached({"wpctl", "set-volume", "-l", volLimit(*app).c_str(), "@DEFAULT_AUDIO_SINK@", volStep(*app, value > 0).c_str()}); return; }
     if (app->onDock && app->dock.gridOpen) { dockGridScroll(*app, value > 0 ? 1 : -1); return; }
     if (app->onCc && ccWheel(*app, value > 0 ? 1 : -1)) return;
     if (app->onCc && app->cc.page != CcPageNone) { ccRadioScroll(*app, value > 0 ? 1 : -1); return; }
@@ -676,7 +678,6 @@ void pointerAxisStep(App* app, bool down) {
     if (app->onDesk) { deskScroll(*app, *app->onDesk, value > 0 ? 1 : -1); return; }
     if (!app->hoverBar) return;
     const Hit overHit = hitTest(*app->hoverBar, app->pointerX, app->pointerY);
-    if (overHit == HitIsland) { islandToggleView(*app); return; }
     if (overHit >= kHitWs && overHit < kHitQuick) { focusWorkspaceRelative(value > 0 ? 1 : -1); return; }  // (the wheel over the workspaces: the next or previous one)
     if (overHit == HitNone) {  // the empty part of the bar: its first half changes the brightness of this monitor, the second one the volume
         const Bar& bar = *app->hoverBar;
@@ -685,7 +686,7 @@ void pointerAxisStep(App* app, bool down) {
         else runDetached({"wpctl", "set-volume", "-l", volLimit(*app).c_str(), "@DEFAULT_AUDIO_SINK@", volStep(*app, value > 0).c_str()});
         return;
     }
-    if (overHit != HitVolume) return;
+    if (overHit != HitVolume && overHit != HitIsland) return;
     runDetached({"wpctl", "set-volume", "-l", volLimit(*app).c_str(), "@DEFAULT_AUDIO_SINK@", volStep(*app, value > 0).c_str()});
 }
 // A wheel notch arrives as one event of about this value; a touchpad (finger) or continuous source sends many small ones.

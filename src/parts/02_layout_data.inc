@@ -246,14 +246,25 @@ void islandSpring(double& x, double& v, double target, double dt) {
     }
     if (std::fabs(target - x) < 0.0008 && std::fabs(v) < 0.01) { x = target; v = 0; }
 }
+// What the closed island shows beside its picture and the time or the sound bars; notchTick (14rn_notch.inc) fills it.
+struct NotchRing { const char *icon, *role; double part; };
+struct Notch {
+    std::string line, old;                     // the words that are sung, and the ones before them
+    double turn = 1, lineW = 0, lineV = 0;     // turn 0..1: from the old words to the new ones; the room they take now
+    double open = 1, look = 0;                 // the eyes: how far they are open, and where they look
+    std::vector<NotchRing> rings;              // a timer, the stopwatch, a recording
+    double ringsW = 0, ringsV = 0;
+};
+Notch g_notch;
+constexpr double kNotchRing = 22, kNotchRingGap = 7, kNotchLinePad = 12;
 double islandEase(double t) { return 1 - std::pow(1 - t, 3); }
 constexpr double kIslandRecDot = 12, kIslandRecTextW = 30, kIslandRecTimeW = 60;
 double islandW(const App& app) {
     const double idle = kIslandItem + kIslandGap + app.islandTimeW + kIslandEndInset, music = kIslandItem + kIslandGap + kIslandVizW + kIslandEndInset;
     const double rec = kIslandItem + kIslandRecTextW + kIslandGap + kIslandRecTimeW + kIslandEndInset;
     const double m = std::clamp(app.islandMusicT, -0.2, 1.2), r = std::clamp(g_islandRecT, -0.2, 1.2);
-    const double base = idle + (music - idle) * m;
-    return 2 * kIslandPadIn + base + (rec - base) * r;
+    const double base = idle + (music + g_notch.lineW - idle) * m;
+    return 2 * kIslandPadIn + base + (rec - base) * r + g_notch.ringsW;
 }
 std::vector<std::string> centerModules(const App& app) {
     if (islandActive(app)) return {"island"};

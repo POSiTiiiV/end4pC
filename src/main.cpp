@@ -192,6 +192,7 @@ namespace {
 #include "parts/14zb_text_widget.inc"
 #include "parts/14zf_tile_edit.inc"
 #include "parts/14rd_dashboard.inc"
+#include "parts/14rn_notch.inc"
 #include "parts/15_input.inc"
 #include "parts/16_registry_ipc.inc"
 }
@@ -747,6 +748,7 @@ int main(int argc, char** argv) {
                 drawAll(app);
             } else app.islandLast = std::chrono::steady_clock::time_point{};
         }
+        if (const int ms = notchTick(app, before); ms >= 0) timeoutMs = timeoutMs < 0 ? ms : std::min(timeoutMs, ms);
         {
             const double target = app.trayOpen && !app.tray.empty() ? 1.0 : 0.0;
             if (app.trayT != target) {

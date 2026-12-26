@@ -2298,8 +2298,92 @@ void drawSide(Bar& bar) {
     refreshBarShadow(bar);
 }
 
+PangoLayout* notchLayout(cairo_t* cr, const std::string& text, double maxW) {
+    PangoLayout* L = pango_cairo_create_layout(cr);
+    PangoFontDescription* fd = pango_font_description_from_string("Sans Bold");
+    pango_font_description_set_absolute_size(fd, 13 * PANGO_SCALE);
+    pango_layout_set_font_description(L, fd);
+    pango_font_description_free(fd);
+    pango_layout_set_single_paragraph_mode(L, TRUE);
+    pango_layout_set_ellipsize(L, PANGO_ELLIPSIZE_END);
+    pango_layout_set_width(L, static_cast<int>(maxW * PANGO_SCALE));
+    pango_layout_set_text(L, text.c_str(), -1);
+    return L;
+}
+double notchLineMax(const App& app) { return app.bars.empty() ? 280 : std::min(280.0, app.bars[0]->width / 6.0); }
+// The words that are sung, between x0 and x1: new ones come from below while the old ones leave at the top.
+void notchLinePaint(cairo_t* cr, const App& app, double x0, double x1, double cy, double alpha) {
+    if (x1 - x0 < 8) return;
+    const double t = islandEase(std::clamp(g_notch.turn, 0.0, 1.0));
+    cairo_save(cr);
+    cairo_rectangle(cr, x0, cy - 13, x1 - x0, 26);
+    cairo_clip(cr);
+    for (const bool now : {false, true}) {
+        const std::string& s = now ? g_notch.line : g_notch.old;
+        const double a = now ? t : 1 - t;
+        if (s.empty() || a < 0.01) continue;
+        PangoLayout* L = notchLayout(cr, s, notchLineMax(app));
+        int w = 0, h = 0;
+        pango_layout_get_pixel_size(L, &w, &h);
+        setSource(cr, app.color("on_surface"), a * alpha);
+        cairo_move_to(cr, (x0 + x1 - w) / 2, cy - h / 2.0 + (now ? 14 * (1 - t) : -14 * t));
+        pango_cairo_show_layout(cr, L);
+        g_object_unref(L);
+    }
+    cairo_restore(cr);
+}
+// A light along the free edge of the island that swells with the sound.
+void notchLightPaint(cairo_t* cr, const App& app, double x0, double x1, double H, double alpha) {
+    const size_t n = std::max<size_t>(1, app.vizShown.size() / 3);  // (the low notes)
+    double level = 0;
+    for (size_t i = 0; i < n && i < app.vizShown.size(); i++) level += std::clamp(app.vizShown[i], 0.0, 1.0) / static_cast<double>(n);
+    const bool atEnd = app.cfg.barPosition == "bottom";
+    const Color a = app.color("primary"), b = app.color("tertiary");
+    const double y = atEnd ? 1 : H - 1, reach = 9;
+    for (const bool glow : {true, false}) {
+        const double k = alpha * (glow ? 0.34 * level : 0.25 + 0.75 * level);
+        cairo_pattern_t* g = cairo_pattern_create_linear(x0, 0, x1, 0);
+        cairo_pattern_add_color_stop_rgba(g, 0.04, a.r, a.g, a.b, 0);
+        cairo_pattern_add_color_stop_rgba(g, 0.3, a.r, a.g, a.b, k);
+        cairo_pattern_add_color_stop_rgba(g, 0.7, b.r, b.g, b.b, k);
+        cairo_pattern_add_color_stop_rgba(g, 0.96, b.r, b.g, b.b, 0);
+        cairo_set_source(cr, g);
+        cairo_pattern_destroy(g);
+        if (!glow) { roundedRect(cr, x0, y - 0.8, x1 - x0, 1.6, 0.8); cairo_fill(cr); continue; }
+        cairo_pattern_t* fade = cairo_pattern_create_linear(0, y, 0, atEnd ? y + reach : y - reach);
+        cairo_pattern_add_color_stop_rgba(fade, 0, 0, 0, 0, 1);
+        cairo_pattern_add_color_stop_rgba(fade, 1, 0, 0, 0, 0);
+        cairo_save(cr);
+        cairo_rectangle(cr, x0, atEnd ? y : y - reach, x1 - x0, reach);
+        cairo_clip(cr);
+        cairo_mask(cr, fade);
+        cairo_restore(cr);
+        cairo_pattern_destroy(fade);
+    }
+}
+// What runs now, at the right end: the ring is what is left of it.
+void notchRingsPaint(cairo_t* cr, const App& app, const Bar& bar) {
+    if (g_notch.ringsW < 4) return;
+    const double x1 = slotX(bar, "island") + islandW(app) - kIslandPadIn - 3, cy = bar.height / 2.0, r = kNotchRing / 2 - 1.25;
+    cairo_save(cr);
+    cairo_rectangle(cr, x1 - g_notch.ringsW + 2, 0, g_notch.ringsW + 2, bar.height);
+    cairo_clip(cr);
+    for (size_t i = 0; i < g_notch.rings.size(); i++) {
+        const NotchRing& R = g_notch.rings[i];
+        const double cx = x1 - kNotchRing / 2 - static_cast<double>(g_notch.rings.size() - 1 - i) * (kNotchRing + kNotchRingGap);
+        const Color c = app.color(R.role);
+        cairo_set_line_width(cr, 2.5);
+        cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+        cairo_new_path(cr); cairo_arc(cr, cx, cy, r, 0, 2 * M_PI); setSource(cr, c, 0.25); cairo_stroke(cr);
+        if (R.part > 0.01) { cairo_new_path(cr); cairo_arc(cr, cx, cy, r, -M_PI / 2, -M_PI / 2 + 2 * M_PI * std::min(1.0, R.part)); setSource(cr, c); cairo_stroke(cr); }
+        if (*R.icon) drawIcon(cr, R.icon, cx - 6, cy - 6, 12, c, true);
+        else { cairo_new_path(cr); cairo_arc(cr, cx, cy, 4, 0, 2 * M_PI); setSource(cr, c); cairo_fill(cr); }
+    }
+    cairo_restore(cr);
+}
+
 void islandPaintBase(cairo_t* cr, const App& app, PangoLayout* layout, const Bar& bar) {
-    const double x0 = slotX(bar, "island"), w = islandW(app), cy = bar.height / 2.0, m = std::clamp(app.islandMusicT, 0.0, 1.0);
+    const double x0 = slotX(bar, "island"), w = islandW(app) - g_notch.ringsW, cy = bar.height / 2.0, m = std::clamp(app.islandMusicT, 0.0, 1.0);
     const double idleA = 1 - islandSmooth(0.0, 0.55, m), musicA = islandSmooth(0.45, 1.0, m);
     const double idleDx = -10 * (1 - idleA), musicDx = 10 * (1 - musicA);
     const double lx = x0 + kIslandPadIn, rx = x0 + w - kIslandPadIn, iy = cy - kIslandItem / 2.0;
@@ -2359,10 +2443,14 @@ void islandPaintBase(cairo_t* cr, const App& app, PangoLayout* layout, const Bar
         cairo_move_to(cr, idleDx + rx - kIslandEndInset - tw, cy - th / 2.0);
         pango_cairo_show_layout(cr, layout);
         pango_font_description_free(tf);
+        const double ex = idleDx + lx + kIslandItem + kIslandGap / 2.0 + g_notch.look, eh = std::max(1.8, 11 * g_notch.open);  // the eyes, between the two
+        for (const double side : {-7.0, 7.0}) { roundedRect(cr, ex + side - 2.5, cy - eh / 2, 5, eh, std::min(2.5, eh / 2)); cairo_fill(cr); }
     }
     if (musicA > 0.003) {
         constexpr double step = kVizDot + kVizGap, maxLen = kIslandItem * 0.7;
         const double vx = musicDx + rx - kIslandEndInset - kIslandVizW;
+        notchLinePaint(cr, app, lx + musicDx + kIslandItem + kNotchLinePad, vx - kNotchLinePad, cy, musicA);
+        if (playing) notchLightPaint(cr, app, x0, x0 + islandW(app), bar.height, musicA);
         setSource(cr, app.color("primary"), (playing ? 0.9 : 0.35) * musicA);
         for (int i = 0; i < kIslandViz; i++) {
             double v = 0;
@@ -2378,7 +2466,7 @@ void islandPaintBase(cairo_t* cr, const App& app, PangoLayout* layout, const Bar
 }
 
 void islandPaintRec(cairo_t* cr, const App& app, PangoLayout* layout, const Bar& bar) {
-    const double x0 = slotX(bar, "island"), w = islandW(app), cy = bar.height / 2.0;
+    const double x0 = slotX(bar, "island"), w = islandW(app) - g_notch.ringsW, cy = bar.height / 2.0;
     const double lx = x0 + kIslandPadIn, rx = x0 + w - kIslandPadIn - kIslandEndInset;
     const long sec = static_cast<long>(std::chrono::duration<double>(std::chrono::steady_clock::now() - g_recStartAt).count());
     cairo_new_sub_path(cr);
@@ -2405,6 +2493,7 @@ void islandPaintRec(cairo_t* cr, const App& app, PangoLayout* layout, const Bar&
 }
 
 void islandPaint(cairo_t* cr, const App& app, PangoLayout* layout, const Bar& bar) {
+    notchRingsPaint(cr, app, bar);
     const double r = std::clamp(g_islandRecT, 0.0, 1.0);
     const double baseA = 1 - islandSmooth(0.0, 0.55, r), recA = islandSmooth(0.45, 1.0, r);
     if (baseA > 0.003) {

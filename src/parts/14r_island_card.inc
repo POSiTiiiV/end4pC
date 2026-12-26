@@ -989,6 +989,7 @@ void islandCardButton(App& app, uint32_t button, bool pressed) {
     IslandCard& C = app.ic;
     if (popIsOut(C.anim) || C.anim.reveal < 0.9) return;
     if (g_dash.on) { dashButton(app, button, pressed); return; }
+    if (button == 0x112) { if (pressed) islandToggleView(app); return; }
     if (button == 0x111) {
         if (pressed && islandIdle(app) && islandItemUnder(app) == kIcImage) userSetImage(app, "");
         return;

@@ -359,6 +359,7 @@ struct Config {
     std::string groupColor = "surface_container_high";
     std::string groupFree = "";  // comma separated modules that keep their own look and get no group cell
     std::string dashTabs;  // the tabs of the dashboard in order; "-name" hides one, one that is not named comes last
+    int islandLyrics = 1;  // the line that is sung, in the closed island
     int islandClick = 0;  // 1: the island opens on a click instead of on hover
     int barSpacing = 4;
     int sideBarSpacing = 4;
