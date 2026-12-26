@@ -71,6 +71,36 @@ void testPicker() {
     }
 }
 
+// Which player the keys control.
+void testPlayerChoice() {
+    using namespace std::chrono_literals;
+    const auto t0 = std::chrono::steady_clock::now();
+    mediaplayer::Picker p;
+    const auto feed = [&](const char* volume, const char* pid, const char* url, const std::string& rest, std::chrono::milliseconds at) {
+        const std::string line = p.feed(std::string(volume) + "\t" + pid + "\t" + url + "\t" + rest, t0 + at);
+        return line.substr(0, line.find('\t'));
+    };
+    CHECK(feed("1", "", "", "spotify\tPlaying\t\tA\tSong", 0ms) == "spotify");
+    CHECK(feed("1", "", "", "kpopping\tPlaying\t\t\tVideo", 1ms) == "spotify");  // both played already: the first one listed was used last
+    CHECK(feed("1", "", "", "spotify\tPaused\t\tA\tSong", 5s) == "spotify");  // paused by hand: the next press plays it again
+    const std::string preview = "https://www.youtube.com/results?search_query=x", bridge = "plasma-browser-integration";
+    CHECK(feed("0.0", "42", preview.c_str(), bridge + "\tPlaying\t\t\tx - YouTube", 6s) == "spotify");  // a muted preview takes nothing over
+    CHECK(feed("1.0", "42", "https://www.youtube.com/watch?v=x", bridge + "\tPlaying\t\t\tClip", 7s) == bridge);
+    CHECK(feed("1", "", "", "firefox.instance_1_8\tPlaying\t\t\tClip", 8s) == bridge);  // the same video twice
+    CHECK(feed("0.0", "42", preview.c_str(), bridge + "\tPlaying\t\t\tx - YouTube", 9s) == "firefox.instance_1_8");  // the real video still plays
+    CHECK(p.gone("firefox.instance_1_8").starts_with("spotify\t"));
+    p.use("kpopping", t0 + 10s);
+    CHECK(p.gone("nobody").starts_with("kpopping\t"));
+    CHECK(feed("1", "", "", "chromium.instance9\tPlaying\t\t\tReel", 11s) == "chromium.instance9");
+    CHECK(feed("1", "", "", "chromium.instance9\tPaused\t\t\tReel", 12s) == "kpopping");  // a second of autoplay
+    p.preferred = "spotify";
+    CHECK(p.gone("nobody").starts_with("spotify\t"));
+    p.gone("spotify"); p.gone("kpopping"); p.gone("chromium.instance9");
+    CHECK(p.gone("nobody").empty());  // only the stuck preview is left: nothing to show or control
+    CHECK(feed("0.0", "42", "https://www.youtube.com/watch?v=x", bridge + "\tPlaying\t\t\tClip", 13s) == bridge);  // a video muted by hand
+    CHECK(p.feed("", t0 + 14s).empty() && p.gone("x").empty());
+}
+
 int main(int argc, char** argv) {
     if (argc != 2 || std::string(argv[1]) != "--private-bus") {
         execlp("dbus-run-session", "dbus-run-session", "--", argv[0], "--private-bus", nullptr);
@@ -113,6 +143,7 @@ int main(int argc, char** argv) {
     FakePlayer vlc("vlc", commands), vlcPeer("vlc.instance456", commands);
 
     testPicker();
+    testPlayerChoice();
     App app;
     // The preferred name is a discovery preference, not the selected instance.
     app.cfg.preferredPlayer = "audacious";

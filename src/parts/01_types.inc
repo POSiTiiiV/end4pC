@@ -875,7 +875,7 @@ struct Osd {
     bool open() const { return surface != nullptr; }
 };
 
-struct OnlineItem { std::string id, thumb, full, dl, author, title; int w = 0, h = 0; std::string badges, flags; };  // badges, flags: scripts/kpop.py
+struct OnlineItem { std::string id, thumb, full, dl, author, title; int w = 0, h = 0; std::string badges, flags, file; };  // badges, flags, file (where it is saved): scripts/kpop.py
 struct KpChip { std::string type, label; bool on = false; };  // type "sep": a gap
 
 struct Selector {
@@ -954,6 +954,8 @@ struct Selector {
     bool previewFit = false;
     std::string previewPath;
     bool randomPanel = false;  // the choices of Shuffle are shown instead of its button
+    std::string shownNow;  // the picture of the chosen tile, or the wallpaper
+    std::string previewId;
     bool previewing = false, previewReady = false;
     std::string previewLabel, previewOld;
     std::string confirmPath;
@@ -1930,6 +1932,7 @@ struct App {
     size_t closedSpecial = 0;
     std::map<int, std::string> wsMainClass;
     std::map<std::string, cairo_surface_t*> wsIcons;
+    mediaplayer::Picker musicPick;
     std::string musicPlayer;  // exact MPRIS instance reported by the metadata watcher
     std::string musicPlaybackPlayer;  // native browser timeline paired with richer bridge metadata
     std::string musicStatus;

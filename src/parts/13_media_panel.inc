@@ -1040,6 +1040,7 @@ pid_t mediaSend(App& app, std::initializer_list<const char*> args) {
     const bool bridge = app.musicPlayer == "plasma-browser-integration";
     const std::string previousTimeline = app.musicPlaybackPlayer;
     if (seek && previousTimeline.empty()) return 0;
+    app.musicPick.use(app.musicPlayer, std::chrono::steady_clock::now());
     const pid_t pid = fork();
     if (pid == 0) {
         childSignalReset();

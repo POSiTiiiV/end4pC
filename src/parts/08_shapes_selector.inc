@@ -1153,6 +1153,7 @@ void drawSelector(App& app) {
     const std::string wallpaper = selectorWallpaper(app);
     const SelGeom G = selGeom(sel);
     const CollageSpec set = collageForOutput(app, sel.wallpaperTarget);
+    sel.shownNow = wallpaper;
     std::vector<std::string> inUse = {wallpaper};
     if (sel.multi) {
         const CollageSpec whole = wholeSet(set, wallpaperForOutput(app, sel.wallpaperTarget));
@@ -1363,6 +1364,7 @@ void drawSelector(App& app) {
         if (chipsTop > h.y + 106) text(title, sel.multi ? "Sans Bold 20" : "Sans Bold 26", tx, h.y + 72, white, 1.0, textR - tx);
         std::string detail;
         if (sel.heroW > 0) detail = std::to_string(sel.heroW) + " × " + std::to_string(sel.heroH);
+        else if (!wallpaper.empty() && access(wallpaper.c_str(), R_OK) != 0) detail = "The file was moved or deleted: choose another picture.";
         if (kpChipsShown(sel)) detail = sel.onlineProvider.empty() ? sel.kpStatus + (sel.dirKids.empty() || sel.kpStatus.empty() ? "" : "  ·  Tick folders on the left") : ytUp ? "YouTube" : detail;
         else if (!wallpaper.empty()) detail += (detail.empty() ? "" : "  ·  ") + baseName(dirName(wallpaper), false);
         if (chipsTop > h.y + 130) text(detail, "Sans 10", tx, h.y + 112, white, 0.78, textR - tx);
@@ -1712,8 +1714,9 @@ void drawSelector(App& app) {
                 double bx = t.x + 8;
                 std::istringstream badges(oit->badges);
                 for (std::string b; std::getline(badges, b, '|');) {
+                    if (b == "Saved" && std::find(inUse.begin(), inUse.end(), oit->file) != inUse.end()) b = "In use";
                     const auto [bw, bh] = textW(b, "Sans Bold 8");
-                    const bool strong = b == "Saved" || b == "My playlist" || b == "Up next";
+                    const bool strong = b == "Saved" || b == "In use" || b == "My playlist" || b == "Up next";
                     roundedRect(cr, bx, t.y + 8, bw + 14, 20, 10);
                     if (strong) setSource(cr, app.color("primary"));
                     else setSource(cr, Color{0, 0, 0}, 0.6);
@@ -1742,7 +1745,7 @@ void drawSelector(App& app) {
                 cairo_set_line_width(cr, 2.5);
                 cairo_stroke(cr);
             }
-            if (std::find(inUse.begin(), inUse.end(), sel.files[idx]) != inUse.end()) {
+            if (std::find(inUse.begin(), inUse.end(), oit && !oit->file.empty() ? oit->file : sel.files[idx]) != inUse.end()) {
                 roundedRect(cr, t.x + 1.5, t.y + 1.5, t.w - 3, t.h - 3, 17);
                 setSource(cr, app.color("primary"));
                 cairo_set_line_width(cr, 3);

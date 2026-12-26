@@ -75,7 +75,8 @@ std::vector<KpButton> kpButtons(const Selector& sel, const OnlineItem& it, const
         top.push_back({"web", "global", "Open the post in the browser", {}});
         if (flag('s')) top.push_back({"folder", "folder-open", "Show in the file manager", {}});
         bottom.push_back(flag('s') ? KpButton{"open", "eye", "Open the saved photo", {}} : KpButton{"download", "download-minimalistic", "Save to your wallpapers", {}});
-        bottom.push_back({"shift", "gallery-check", "Save and use (Shift+click)", {}});
+        if (!flag('s')) bottom.push_back({"shift", "gallery-check", "Save and use, without a preview (Shift+click)", {}});
+        else if (it.file != sel.shownNow) bottom.push_back({"shift", "gallery-check", sel.multi ? "Use in this tile (click)" : "Use as wallpaper (click)", {}});
     } else {
         const bool queueView = kpChipOn(sel, "yt:queue");
         if (queueView) top = {{"up", "alt-arrow-left", "Play earlier (Ctrl+Up)", {}}, {"down", "alt-arrow-right", "Play later (Ctrl+Down)", {}}, {"remove", "close-circle", "Remove from Up next (Delete)", {}}};
@@ -110,6 +111,7 @@ void kpStartPreview(App& app, const OnlineItem& item) {
     sel.previewReady = false;
     sel.previewOld = app.wallpaper;
     sel.previewLabel = item.title;
+    sel.previewId = item.id;
     sel.previewTile = sel.tile;
     for (const CollageTile& t : collageTiles(collageNow(app), 100, 100)) if (t.id == sel.tile) sel.previewFit = t.fit;
     stopYoutube();  // a video would cover the photo
@@ -217,7 +219,7 @@ void kpActivate(App& app, int tile, std::string verb) {
     if (tile < 0 || tile >= static_cast<int>(sel.files.size())) return;
     const OnlineItem* item = onlineItemFor(sel, sel.files[tile]);
     if (!item) return;
-    if (sel.onlineProvider == "kpopping" && verb == "ctrl") verb = "click";
+    if (sel.onlineProvider == "kpopping" && (verb == "ctrl" || verb == "click")) verb = item->flags.find('s') != std::string::npos ? "shift" : "click";  // (a saved photo needs no preview)
     selectorTileSync(app);
     // shortcut: a tile of a monitor's own layout is not previewed, it gets the photo at once; put previewPath into monitorCollages when somebody needs it
     if (sel.onlineProvider == "kpopping" && verb == "click" && sel.tile && !collageShared(app, sel.wallpaperTarget)) verb = "shift";
@@ -334,9 +336,10 @@ void kpEvent(App& app, const OnlineEvent& ev) {
         else if (what == "item" && f.size() > 5) {
             OnlineItem it;
             it.id = arg; it.thumb = f[2]; it.title = f[3]; it.badges = f[4]; it.flags = f[5];
+            if (f.size() > 6) it.file = f[6];
             items.push_back(std::move(it));
         } else if (what == "badge" && f.size() > 3) {
-            for (OnlineItem& it : sel.onlineItems) if (it.id == arg) { it.badges = f[2]; it.flags = f[3]; }
+            for (OnlineItem& it : sel.onlineItems) if (it.id == arg) { it.badges = f[2]; it.flags = f[3]; it.file = f.size() > 4 ? f[4] : ""; }
         } else if (what == "gone") {
             sel.onlineItems.erase(std::remove_if(sel.onlineItems.begin(), sel.onlineItems.end(), [&](const OnlineItem& it) { return it.id == arg; }), sel.onlineItems.end());
             onlineRebuildFiles(sel);
@@ -354,6 +357,10 @@ void kpEvent(App& app, const OnlineEvent& ev) {
         else if (what == "close") { videoPauseSync(app, false); retractSelector(app); return; }
     }
     if (!sel.open()) return;
+    if (sel.previewing && !sel.previewReady && ev.id == sel.previewId && (lines.empty() || lines[0][0] != "progress")) {  // the script ended without a photo
+        sel.onlineError = "The preview could not be loaded.";
+        kpEndPreview(app, false);
+    }
     if (here && chips && !playing) sel.kpPlaying.clear();
     if (here && ev.gen && lines.empty()) { sel.onlineState = 2; sel.onlineError = "The helper did not answer. Is python3 installed?"; }
     if (results) {

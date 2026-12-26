@@ -1,7 +1,9 @@
 #pragma once
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -76,6 +78,72 @@ inline const Snapshot* playback(const std::vector<Snapshot>& players, const Snap
     }
     return &metadata;
 }
+
+// Which player the bar shows and the keys control: the one that started playing or was used last, also while it is paused.
+// Fed with the lines of startMusicWatcher(): volume, browser pid and address in front of what parseMusicLine() reads.
+class Picker {
+public:
+    using Time = std::chrono::steady_clock::time_point;
+    std::string preferred;
+
+    std::string feed(const std::string& line, Time now) {
+        std::string f[5];
+        size_t start = 0;
+        for (std::string& field : f) {
+            const size_t tab = line.find('\t', start);
+            if (tab == std::string::npos) { players.clear(); return {}; }  // (an empty line: no players are left)
+            field = line.substr(start, tab - start);
+            start = tab + 1;
+        }
+        if (began == Time{}) began = now;
+        const auto [it, isNew] = players.try_emplace(f[3]);
+        Player& p = it->second;
+        p.line = line.substr(f[0].size() + f[1].size() + f[2].size() + 3);
+        p.pid = f[1];
+        p.stopped = f[4] == "Stopped";
+        // The browser extension offers one player for all tabs, and a muted preview under the mouse takes that place, for good if it was alone.
+        double volume = 1;
+        p.silent = bridge(f[3]) && number(f[0], volume) && volume == 0;
+        p.preview = p.silent && f[2].find("youtube.com/") != std::string::npos && f[2].find("/watch") == std::string::npos && f[2].find("/shorts/") == std::string::npos;
+        const bool active = f[4] == "Playing" && !p.silent;
+        if (isNew) p.used = began - std::chrono::hours(1) - std::chrono::milliseconds(players.size());
+        if (active && !p.active) {
+            p.before = p.used;
+            // What plays when the watcher starts comes in one go, the last used first.
+            p.used = p.since = isNew && now - began < std::chrono::milliseconds(500) ? began - std::chrono::milliseconds(players.size()) : now;
+        } else if (!active && p.active) p.used = now - p.since >= std::chrono::seconds(3) ? now : p.before;  // (a moment of autoplay does not count)
+        p.active = active;
+        return pick();
+    }
+    std::string gone(const std::string& instance) { players.erase(instance); return pick(); }
+    void use(const std::string& instance, Time now) { if (const auto it = players.find(instance); it != players.end()) it->second.used = it->second.before = now; }
+
+private:
+    struct Player { std::string line, pid; bool active = false, silent = false, preview = false, stopped = false; Time used{}, before{}, since{}; };
+    std::map<std::string, Player> players;
+    Time began{};
+
+    static bool bridge(const std::string& name) { return name.starts_with("plasma-browser-integration"); }
+    // The browser's own player of what the extension offers already, with less to show.
+    bool twin(const std::string& name) const {
+        for (const auto& [other, p] : players) {
+            if (!bridge(other) || p.silent || p.stopped || p.pid.empty()) continue;
+            if (name.ends_with(".instance" + p.pid)) return true;
+            if (name.starts_with("firefox.") && !players.count("chromium.instance" + p.pid)) return true;  // (Firefox and Zen do not name their pid)
+        }
+        return false;
+    }
+    std::string pick() const {
+        const Player* best = nullptr;
+        int bestRank = 0;
+        for (const auto& [name, p] : players) {
+            if (p.preview || twin(name)) continue;
+            const int rank = p.silent ? 1 : p.stopped ? 2 : !preferred.empty() && (name == preferred || name.starts_with(preferred + ".")) ? 4 : 3;
+            if (!best || rank > bestRank || (rank == bestRank && p.used > best->used)) { best = &p; bestRank = rank; }
+        }
+        return best ? best->line : std::string();
+    }
+};
 
 inline std::string coverUrl(const Snapshot& metadata) {
     if (!metadata.artwork.empty()) return metadata.artwork;

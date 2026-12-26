@@ -142,12 +142,15 @@ static int on_foreign_signal(sd_bus_message* m, void* ud, sd_bus_error* err) {
     return 0;
 }
 
+void (*traywatch_player_gone)(const char* player) = NULL;
 static int on_name_owner(sd_bus_message* m, void* ud, sd_bus_error* err) {
     (void)ud;
     (void)err;
     const char *name = NULL, *oldo = NULL, *newo = NULL;
     if (sd_bus_message_read(m, "sss", &name, &oldo, &newo) < 0) return 0;
     if (!newo || newo[0]) return 0;
+    static const char mpris[] = "org.mpris.MediaPlayer2.";
+    if (traywatch_player_gone && !strncmp(name, mpris, sizeof mpris - 1)) traywatch_player_gone(name + sizeof mpris - 1);
     if (g_foreign && !strcmp(name, WATCH_IFACE)) {
         if (sd_bus_request_name(g_bus, WATCH_IFACE, 0) >= 0) {
             g_foreign = 0;

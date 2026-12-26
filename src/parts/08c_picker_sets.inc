@@ -139,6 +139,10 @@ void paintSet(cairo_t* cr, double w, double h, double screenH, const CollageSpec
         collageRoundRectPath(cr, t.rect, std::min({double(set.radius), t.rect.w / 2, t.rect.h / 2}));
         setSource(cr, blank);
         cairo_fill(cr);
+        if (!t.img.empty() && access(t.img.c_str(), R_OK) != 0) {  // moved or deleted
+            const int size = static_cast<int>(std::min({30 / k, t.rect.w * 0.6, t.rect.h * 0.6}));
+            drawIcon(cr, "gallery-remove", t.rect.x + (t.rect.w - size) / 2, t.rect.y + (t.rect.h - size) / 2, size, Color{1, 1, 1});
+        }
     }
     cairo_restore(cr);
 }

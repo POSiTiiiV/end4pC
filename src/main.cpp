@@ -314,6 +314,15 @@ int runUpdate(int argc, char** argv) {
     return 1;
 }
 
+// The player that counts now (a line for parseMusicLine, empty: none).
+static void musicShow(App& app, const std::string& line) {
+    if (!parseMusicLine(app, line)) return;
+    syncCava(app);
+    drawAll(app);
+    if (app.ic.open()) drawIslandCard(app);
+    if (app.cfg.dockMedia && app.dock.open() && app.dock.configured) dockMediaChanged(app);
+}
+
 int main(int argc, char** argv) {
     mallopt(M_ARENA_MAX, 1);
     signal(SIGPIPE, SIG_IGN);
@@ -453,6 +462,8 @@ int main(int argc, char** argv) {
     }
     if (app.bus) {
         sd_bus_set_method_call_timeout(app.bus, 1500000);
+        static App* shell = &app;
+        traywatch_player_gone = [](const char* player) { musicShow(*shell, shell->musicPick.gone(player)); };
         const int tr = traywatch_start(app.bus, trayChanged, &app);
         if (tr < 0) std::fprintf(stderr, "tray: could not start the tray (%s)\n", std::strerror(-tr));
         app.trayDirty = true;
@@ -496,7 +507,8 @@ int main(int argc, char** argv) {
         int op[2];
         if (pipe2(op, O_CLOEXEC | O_NONBLOCK) == 0) { g_onlineFd = op[0]; g_onlineWrite = op[1]; }
     }
-    app.musicFd = startMusicWatcher(app.cfg.preferredPlayer, &app.musicPid);
+    app.musicFd = startMusicWatcher(&app.musicPid);
+    app.musicPick.preferred = app.cfg.preferredPlayer;
     app.watchedPlayer = app.cfg.preferredPlayer;
     std::string musicPending;
     refreshActiveWorkspace(app);
@@ -1100,16 +1112,19 @@ int main(int argc, char** argv) {
                 close(app.musicFd);
                 app.musicFd = -1;
                 fds[7].fd = -1;
-                if (parseMusicLine(app, "")) { syncCava(app); drawAll(app); if (app.ic.open()) drawIslandCard(app); }
+                app.musicPick = {};
+                musicShow(app, "");
             } else if (n > 0) {
                 musicPending.append(buf, n);
-                bool changed = false;
+                std::string shown;
+                bool some = false;
                 size_t nl;
                 while ((nl = musicPending.find('\n')) != std::string::npos) {
-                    changed |= parseMusicLine(app, musicPending.substr(0, nl));
+                    shown = app.musicPick.feed(musicPending.substr(0, nl), std::chrono::steady_clock::now());
+                    some = true;
                     musicPending.erase(0, nl + 1);
                 }
-                if (changed) { syncCava(app); drawAll(app); if (app.ic.open()) drawIslandCard(app); if (app.cfg.dockMedia && app.dock.open() && app.dock.configured) dockMediaChanged(app); }
+                if (some) musicShow(app, shown);
             }
         }
         if (fds[6].revents & POLLIN) {

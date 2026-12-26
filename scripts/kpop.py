@@ -7,7 +7,7 @@
 
 SOURCE is kpopping or youtube. The picker (src/parts/08_shapes_selector.inc) only draws what this prints, one tab separated line each:
   chip TYPE LABEL ACTIVE | status TEXT | progress DONE/TOTAL (albums, as they load) | playing TITLE | pages N | item ID THUMB LABEL BADGES FLAGS (s saved, p playlist, q queued, c autoplay)
-  query TEXT (put it in the search box and search) | search (search again) | reload (same, keep the scroll) | badge ID BADGES FLAGS | gone ID
+  query TEXT (put it in the search box and search) | search (search again) | reload (same, keep the scroll) | badge ID BADGES FLAGS FILE | gone ID
   preview PATH | wallpaper PATH (apply it) | close | note TEXT | error TEXT
 The work is done by kpopping_bridge.py. Lists, recent searches and caches are the ones end4-pC uses.
 """
@@ -130,8 +130,10 @@ def save_target(root, rel):
     return Path(root).joinpath(*parts)
 
 
-def next_filters(old, chip):
-    """Sort: one of three. Date range and category: one or none. The rest toggle."""
+def next_filters(old, chip, size=kp.DEFAULT_SCREEN):
+    """Sort: one of three. Date range and category: one or none. The rest toggle, but a photo of another shape than the screen never fills it."""
+    other = {"landscape", "portrait", "square"} - {kp.orientation(*size)}
+    old = [f for f in old if not (chip == "fills" and f in other or chip in other and f == "fills")]
     prefix = next((p for p in ("sort:", "since:", "cat:") if chip.startswith(p)), None)
     rest = [f for f in old if f != chip and not (prefix and f.startswith(prefix))]
     return rest if chip in old and prefix != "sort:" else rest + [chip]
@@ -220,17 +222,18 @@ def clock(sec):
 
 
 def describe(source, p, ctx):
-    """(label, badges, flags) of a tile."""
+    """(label, badges, flags, saved file) of a tile."""
     if source == "youtube":
         mine, queued = p["vid"] in ctx["playlist"], p["vid"] in ctx["queue"] and not p.get("coming")
         badges = ([clock(p["duration"])] if p.get("duration") else []) + (["My playlist"] if mine else [])
         badges += ["Autoplay"] if p.get("coming") else ["Up next"] if queued else []
         label = p["title"] + (" · " + p["channel"] if p.get("channel") else "")
-        return label, "|".join(badges), "p" * mine + "q" * queued + "c" * bool(p.get("coming"))
-    saved = bool(saved_path(p, ctx["saved"]))
+        return label, "|".join(badges), "p" * mine + "q" * queued + "c" * bool(p.get("coming")), ""
+    path = saved_path(p, ctx["saved"])
+    saved = bool(path)
     badges = ["Saved"] * saved + ["Fills" if p["fit"] == "fill" else "Whole", f"{p['width']}×{p['height']}"]
     label = f"{p['likes']} like{'' if p['likes'] == 1 else 's'} · {p['title']}" + (f" ({p['count']} photos)" if p.get("count", 0) > 1 else "")
-    return label, "|".join(badges), "s" * saved
+    return label, "|".join(badges), "s" * saved, path
 
 
 def context(source):
@@ -408,8 +411,7 @@ def search(source, query, page):
     ctx = context(source)
     out("pages", page + 1 if rest else page)
     for p, t in zip(batch, thumbs):
-        label, badges, flags = describe(source, p, ctx)
-        out("item", p["id"], t, label, badges, flags)
+        out("item", p["id"], t, *describe(source, p, ctx))
 
 
 def in_use():
@@ -679,13 +681,13 @@ def save_photo(p):
 
 
 def preview(p):
-    here = hypr("activeworkspace")["id"]
-    empty = empty_workspace(here, {c["workspace"]["id"] for c in hypr("clients")})
+    here = hypr("activeworkspace").get("id", 0)
+    empty = empty_workspace(here, {c["workspace"].get("id") for c in hypr("clients")})  # (special workspaces have no id)
     last = kp.load(PREVIEW, {})
     back = here if empty != here else last.get("back") if last.get("on") == here else None  # a second preview keeps the way back
     PREVIEW.write_text(json.dumps({"photo": p, "on": empty, "back": back, "path": ""}))
     for _ in range(3):  # (something may take you back: check again)
-        if not PREVIEW.exists() or hypr("activeworkspace")["id"] == empty:
+        if not PREVIEW.exists() or hypr("activeworkspace").get("id") == empty:
             break
         focus(empty)
         time.sleep(0.25)
@@ -708,7 +710,7 @@ def end_preview(keep):
         if path:
             out("wallpaper", path)
     finally:
-        if d.get("back") and hypr("activeworkspace")["id"] == d["on"]:  # only if you are still there
+        if d.get("back") and hypr("activeworkspace").get("id") == d["on"]:  # only if you are still there
             focus(d["back"])
 
 
@@ -724,14 +726,14 @@ def do_kpopping(verb, arg, query):
         if kind == "entity":
             set_view("kpopping", entity=name)
         else:
-            set_view("kpopping", filters=next_filters(view("kpopping")["filters"], arg))
+            set_view("kpopping", filters=next_filters(view("kpopping")["filters"], arg, screen()))
         print_chips("kpopping", query)
         return out("search")
     if verb in ("keep", "back"):
         return end_preview(verb == "keep")
     p = next((p for p in shown("kpopping").get("photos", []) if p["id"] == arg), None)
     if not p:
-        return None
+        return out("error", "This photo is not in the list any more: search again.")
     if verb == "click":
         return preview(p)
     if verb == "shift":
@@ -779,8 +781,8 @@ def main(a):
             search(source, rest[0], int(rest[1] or 1))
         elif cmd == "do":
             VERBS[source](rest[0], rest[1], (a[4:] + [""])[0] or view(source)["query"])
-    except (OSError, ValueError, online.ApiError, subprocess.SubprocessError) as e:
-        out("error", e)
+    except Exception as e:  # (the picker waits for an answer, whatever went wrong)
+        out("error", e if isinstance(e, (OSError, ValueError, online.ApiError)) else f"{type(e).__name__}: {e}")
         return 1
     return 0
 

@@ -2993,7 +2993,7 @@ void draw(Bar& bar) {
             pango_layout_set_width(layout, musicTextColW(app) * PANGO_SCALE);
             pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
             const Color titleInk = framed ? ink : app.color(app.musicStatus == "Playing" ? "on_surface" : "on_surface_variant");
-            if (style == "compact") {
+            if (style == "compact" || artistText.empty()) {
                 pango_layout_set_font_description(layout, titleFont);
                 pango_layout_set_text(layout, titleText.c_str(), -1);
                 pango_layout_get_pixel_size(layout, &tw, &th);

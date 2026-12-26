@@ -667,12 +667,10 @@ std::string lowerCopy(std::string v) {
     return v;
 }
 
-std::string playerSelector(const std::string& preferred) { return preferred.empty() ? "%any" : preferred + ",%any"; }
-
-int startMusicWatcher(const std::string& preferred, pid_t* pidOut) {
+// A line for each player at every change (which one counts: mediaplayer::Picker).
+int startMusicWatcher(pid_t* pidOut) {
     int p[2];
     if (pipe2(p, O_CLOEXEC | O_NONBLOCK) < 0) return -1;
-    const std::string sel = playerSelector(preferred);
     const pid_t pid = fork();
     if (pid == 0) {
         childSignalReset();
@@ -680,7 +678,7 @@ int startMusicWatcher(const std::string& preferred, pid_t* pidOut) {
         dup2(p[1], STDOUT_FILENO);
         int nul = open("/dev/null", O_WRONLY);
         dup2(nul, STDERR_FILENO);
-        execlp("playerctl", "playerctl", "-p", sel.c_str(), "-F", "metadata", "--format", "{{playerInstance}}\t{{status}}\t{{mpris:artUrl}}\t{{artist}}\t{{title}}", nullptr);
+        execlp("playerctl", "playerctl", "-a", "-F", "metadata", "--format", "{{volume}}\t{{kde:pid}}\t{{xesam:url}}\t{{playerInstance}}\t{{status}}\t{{mpris:artUrl}}\t{{artist}}\t{{title}}", nullptr);
         _exit(127);
     }
     close(p[1]);

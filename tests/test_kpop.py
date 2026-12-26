@@ -17,6 +17,9 @@ for bad in ("", "../a.jpg", "/etc/a", "G//a"):
 assert kpop.next_filters(["sort:hot", "fills"], "sort:new") == ["fills", "sort:new"]
 assert kpop.next_filters(["sort:hot"], "sort:hot") == ["sort:hot"]
 assert kpop.next_filters(["since:week"], "since:month") == ["since:month"] and kpop.next_filters(["cat:sns"], "cat:sns") == []
+assert kpop.next_filters(["sort:hot", "fills"], "portrait") == ["sort:hot", "portrait"] and kpop.next_filters(["portrait", "landscape"], "fills") == ["landscape", "fills"]
+assert kpop.next_filters(["fills"], "landscape") == ["fills", "landscape"] and kpop.next_filters(["fills"], "landscape", (1080, 1920)) == ["landscape"]
+assert kpop.empty_workspace(1, {1, None}) == 2  # (a special workspace has no id)
 assert kpop.empty_workspace(1, {1, 2, 4}) == 3 and kpop.empty_workspace(5, {1}) == 5
 assert kpop.photo_id("aespa/Karina/Karina_2026-10-26_8g362k-6.jpg") == "8g362k-6"
 

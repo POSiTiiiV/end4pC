@@ -15,6 +15,9 @@ typedef void (*TrayChanged)(void* userdata);
 // when another watcher already owns the name (the other one keeps the tray).
 int traywatch_start(sd_bus* bus, TrayChanged changed, void* userdata);
 
+// Called with the name of a media player that quits ("spotify" of org.mpris.MediaPlayer2.spotify): playerctl only tells when the last one does.
+extern void (*traywatch_player_gone)(const char* player);
+
 int traywatch_count(void);
 const char* traywatch_item(int i);
 

@@ -951,7 +951,9 @@ void applyConfig(App& app) {
     if (app.cfg.preferredPlayer != app.watchedPlayer) {
         if (app.musicPid > 0) kill(app.musicPid, SIGTERM);
         if (app.musicFd >= 0) close(app.musicFd);
-        app.musicFd = startMusicWatcher(app.cfg.preferredPlayer, &app.musicPid);
+        app.musicFd = startMusicWatcher(&app.musicPid);
+        app.musicPick = {};
+        app.musicPick.preferred = app.cfg.preferredPlayer;
         app.watchedPlayer = app.cfg.preferredPlayer;
         parseMusicLine(app, "");
     }

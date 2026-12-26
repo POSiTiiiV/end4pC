@@ -459,10 +459,12 @@ void handleClient(App& app, int listenFd) {
     }
     else if (cmd == "media" || cmd.rfind("media ", 0) == 0) {
         const std::string a = cmd.size() > 6 ? cmd.substr(6) : "toggle";
-        if (a == "open") openMediaPanel(app);
+        const bool control = a == "play-pause" || a == "next" || a == "previous" || a == "stop";  // (the media keys)
+        if (control) mediaSend(app, {a.c_str()});
+        else if (a == "open") openMediaPanel(app);
         else if (a == "close") retractMediaPanel(app);
         else toggleMediaPanel(app);
-        reply = app.media.open() && !popIsOut(app.media.anim) ? "open" : "closed";
+        reply = control ? app.musicPlayer.empty() ? "no player" : app.musicPlayer : app.media.open() && !popIsOut(app.media.anim) ? "open" : "closed";
     }
     else if ([&] { for (DeskWidget* w : deskList(app)) if (cmd == w->name || cmd.rfind(std::string(w->name) + " ", 0) == 0) return true; return false; }()) {  // the desktop widgets (todo, weather, player): show | hide | toggle
         DeskWidget* d = nullptr;
