@@ -64,6 +64,14 @@ assert len(rows(*weekly, "UID:w", "SUMMARY:moved", "RECURRENCE-ID:20261228T07000
 assert when(*weekly, "UID:w", "STATUS:CANCELLED", "RECURRENCE-ID:20261228T070000Z", "DTSTART:20261228T080000") == ["01-04 08:00", "12-21 08:00"]
 # rubbish does not take the rest along
 assert when("DTSTART:yesterday", "END:VEVENT", "BEGIN:VEVENT", "DTSTART:20261227T080000", "RRULE:FREQ=WEEKLY;BYDAY=XX", "END:VEVENT", "BEGIN:VEVENT", "DTSTART:20261228T080000") == ["12-27 08:00", "12-28 08:00"]  # (a repeat it cannot read: the first time stays)
+assert len(rows("DTSTART;VALUE=DATE:20261224", "DTEND:20261225T100000", "END:VEVENT", "BEGIN:VEVENT", "DTSTART:20261228T080000")) == 1  # (a day that ends at a time)
+# made to hang or to fill the memory
+began = time.monotonic()
+assert rows("DTSTART;X=" + "," * 5000, "DTSTART:20261228T080000") and time.monotonic() - began < 2
+assert len(cal.rows("BEGIN:VEVENT\nDTSTART:20200101T080000\nRRULE:FREQ=DAILY\nEND:VEVENT\n" * 300, "x", TODAY)) == cal.MAX_ROWS
+real, cal.limit = cal.limit, lambda _: real(1)
+assert cal.listed("BEGIN:VEVENT\nDTSTART;VALUE=DATE:00010101\nRRULE:FREQ=DAILY;BYMONTH=13;COUNT=9\nEND:VEVENT\n" * 3000, "x", TODAY) == ([], "Too big")
+cal.limit = real
 
 SECRET = "https://example.org/private-abc/basic.ics"
 with tempfile.TemporaryDirectory() as folder:
@@ -72,7 +80,8 @@ with tempfile.TemporaryDirectory() as folder:
     day = dt.date.today().strftime("%Y%m%d")
     good = f"BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART;VALUE=DATE:{day}\nSUMMARY:party\nEND:VEVENT\nEND:VCALENDAR\n"
     (here / "own.ics").write_text(good.replace("party", "mine"))
-    (here / "gone.ics").write_text(good)
+    (here / "c17.ics").write_text(good)
+    (here / "mine too.ics").write_text(good)
     (here / "file.txt").write_text(good.replace("party", "from a file"))
     (here / "sources.txt").write_text(f"a1\tprimary\tWork\t{SECRET}\nb2\ttertiary\tFile\t{here}/file.txt\nc3\tprimary\tPlain\thttp://example.org/x.ics\n")
     asked, answer = [], [good.encode()]
@@ -94,12 +103,19 @@ with tempfile.TemporaryDirectory() as folder:
     def wrong(): return [line.split("\t")[2] for line in (here / "status.txt").read_text().splitlines()]
     cal.sync(folder)
     assert titles() == ["from a file", "mine", "party"] and wrong() == ["", "", "Only https links"] and asked == [SECRET], (titles(), wrong(), asked)
-    assert not (here / "gone.ics").exists() and all(p.stat().st_mode & 0o77 == 0 for p in here.iterdir())
+    assert not (here / "c17.ics").exists() and (here / "mine too.ics").exists() and all(p.stat().st_mode & 0o77 == 0 for p in here.iterdir())  # (only the copy of a calendar that is gone)
     cal.sync(folder)
     assert len(asked) == 1  # fresh: not asked again
     for bad, text in ((urllib.error.URLError(SECRET), "No connection"), (urllib.error.HTTPError(SECRET, 404, "", {}, None), "Not found"), (b"<html>", "Not a calendar"), (b"x" * (cal.MAX_BYTES + 1), "Too big")):
         answer[0] = bad
         cal.sync(folder, True)
         assert titles() == ["from a file", "mine", "party"] and wrong()[0] == text, wrong()  # the last good copy stays
+    (here / "status.txt").write_text("a1\tx\t\n")
+    cal.sync(folder)  # (a broken status file: it is asked again)
+    assert wrong()[0] == "Too big"
+    os.mkfifo(here / "pipe")
+    (here / "sources.txt").write_text(f"p1\tprimary\tPipe\t{here}/pipe\n")
+    cal.sync(folder)
+    assert wrong() == ["File not found"] and titles() == ["mine"]
     assert "example" not in (here / "status.txt").read_text() + (here / "events.tsv").read_text()
 print("ok")

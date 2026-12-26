@@ -7,9 +7,13 @@ usage: calendar_sync.py FOLDER [--force]      (FOLDER is <state>/calendar; --for
   events.tsv   T|A TAB start TAB end TAB first day TAB last day TAB source TAB uid TAB join TAB link TAB place TAB title   (A: whole days; T: from start to end, epoch seconds;
                a day: yyyymmdd here, the last one included)
   status.txt   id TAB when it was last tried TAB what went wrong (empty: all is well)"""
+import contextlib
 import datetime as dt
+import io
 import os
 import re
+import resource
+import signal
 import sys
 import time
 import urllib.error
@@ -20,6 +24,7 @@ MAX_BYTES = 10 << 20
 FRESH = 30 * 60
 BACK, AHEAD = 400, 800  # days around today that are spelled out
 MAX_TIMES = 5000        # of one event
+MAX_ROWS = 20000        # of one calendar
 DAY = dt.timedelta(days=1)
 WEEKDAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
 # shortcut: only the common names of Outlook; another one counts as the local zone. Read VTIMEZONE if that is ever wrong for somebody.
@@ -34,7 +39,26 @@ WINDOWS_ZONES = {
     "Pacific Standard Time": "America/Los_Angeles", "E. South America Standard Time": "America/Sao_Paulo", "UTC": "UTC"}
 MEETING = re.compile(r"https://(?:[\w-]+\.)*(?:meet\.google\.com|zoom\.us|zoomgov\.com|teams\.microsoft\.com|teams\.live\.com|webex\.com|whereby\.com|meet\.jit\.si|gotomeeting\.com|bluejeans\.com|discord\.gg)/[^\s<>\"\\]+", re.I)
 LINK = re.compile(r"https?://[^\s<>\"\\]+", re.I)
-LINE = re.compile(r'([A-Za-z0-9-]+)((?:;[^=:;]+=(?:"[^"]*"|[^":;]*)(?:,(?:"[^"]*"|[^":;]*))*)*):(.*)', re.S)
+LINE = re.compile(r'([A-Za-z0-9-]+)((?:;[^=:;]+=(?:"[^"]*"|[^":;,]*)(?:,(?:"[^"]*"|[^":;,]*))*)*):(.*)', re.S)
+KEEP = {"UID", "STATUS", "DTSTART", "DTEND", "DURATION", "RRULE", "RDATE", "EXDATE", "RECURRENCE-ID", "SUMMARY", "LOCATION", "DESCRIPTION", "URL", "X-GOOGLE-CONFERENCE"}
+BROKEN = (ValueError, OverflowError, KeyError, IndexError, TypeError, OSError)  # what a made-up date or rule can raise
+
+
+class TooLong(Exception):
+    pass
+
+
+@contextlib.contextmanager
+def limit(seconds):
+    """TooLong after that time, whatever it works on or waits for."""
+    def stop(*_):
+        raise TooLong
+    signal.signal(signal.SIGALRM, stop)
+    signal.alarm(seconds)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
 
 
 def zone(name):
@@ -77,8 +101,8 @@ def plain(value):
 def events(text):
     """The VEVENTs: a dict of name -> [(params, value)], what is nested in them (alarms) left out."""
     out, now, inner = [], None, 0
-    for line in re.sub(r"\r?\n[ \t]", "", text).splitlines():
-        m = LINE.fullmatch(line)
+    for line in io.StringIO(re.sub(r"\r?\n[ \t]", "", text)):
+        m = LINE.fullmatch(line.rstrip("\r\n"))
         if not m:
             continue
         name, params, value = m[1].upper(), m[2], m[3]
@@ -93,7 +117,7 @@ def events(text):
         elif name == "END":
             out.append(now)
             now = None
-        elif not inner:
+        elif not inner and name in KEEP:
             now.setdefault(name, []).append(({k.upper(): v for k, v in re.findall(r';([^=]+)=((?:"[^"]*"|[^";])*)', params)}, value))
     return out
 
@@ -116,35 +140,35 @@ def month_days(year, month, rule, first):
     return [dt.date(year, month, d) for d in sorted(days) if 1 <= d <= length]
 
 
-def periods(first, rule, since):
-    """The days of a rule, one list for each day, week, month or year; it may start later than `first` (never when they are counted)."""
+def periods(first, rule, since, until):
+    """The days of a rule, one list for each day, week, month or year up to `until`; it may start later than `first` (never when they are counted)."""
     freq, step = rule["FREQ"], max(1, int(rule.get("INTERVAL", 1)))
     skip = "COUNT" not in rule and since > first
     months = [int(m) for m in rule["BYMONTH"].split(",")] if "BYMONTH" in rule else None
     wds = {WEEKDAYS.index(d[-2:]) for d in rule["BYDAY"].split(",")} if "BYDAY" in rule else None
     if freq == "DAILY":
         at = first + ((since - first).days // step * step if skip else 0) * DAY
-        while True:
+        while at <= until:
             yield [at] if (not months or at.month in months) and (not wds or at.weekday() in wds) else []
             at += step * DAY
     elif freq == "WEEKLY":
         week = first - ((first.weekday() - WEEKDAYS.index(rule.get("WKST", "MO"))) % 7) * DAY
         week += ((since - week).days // (7 * step) * 7 * step if skip else 0) * DAY
-        while True:
+        while week <= until:
             days = [week + i * DAY for i in range(7)]
             yield [d for d in days if d.weekday() in (wds or {first.weekday()}) and (not months or d.month in months)]
             week += 7 * step * DAY
     elif freq == "MONTHLY":
         n = first.year * 12 + first.month - 1
         n += (since.year * 12 + since.month - 1 - n) // step * step if skip else 0
-        while True:
+        while n < until.year * 12 + until.month:
             yield month_days(n // 12, n % 12 + 1, rule, first) if not months or n % 12 + 1 in months else []
             n += step
     elif freq == "YEARLY":
         year = first.year + ((since.year - first.year) // step * step if skip else 0)
         if not months:  # (a day of the month or the week alone goes through the whole year)
             months = range(1, 13) if "BYDAY" in rule or "BYMONTHDAY" in rule else [first.month]
-        while True:
+        while year <= until.year:
             if "BYDAY" in rule and "BYMONTH" not in rule and re.search(r"\d", rule["BYDAY"]):  # (20MO: the 20th Monday of the year)
                 days = []
                 for item in rule["BYDAY"].split(","):
@@ -166,11 +190,13 @@ def starts(first, rule_text, since, until):
     count, last = int(rule.get("COUNT", 0)), rule.get("UNTIL")
     last = moment(last, {}) if last else None
     out, seen = [first], 1  # (the first time counts, whether the rule names it or not)
-    turns = enumerate(periods(day, rule, since))
+    turns = periods(day, rule, since, until)
     while True:
         try:
-            turn, days = next(turns)
-        except (ValueError, OverflowError):  # (past the year 9999: a rule that never comes true)
+            days = next(turns, None)
+        except (ValueError, OverflowError):  # (a rule it cannot read, or past the year 9999)
+            return out
+        if days is None:
             return out
         if "BYSETPOS" in rule and days:
             picks = {int(p) for p in rule["BYSETPOS"].split(",")}
@@ -186,9 +212,6 @@ def starts(first, rule_text, since, until):
                 return out
             if d >= since:
                 out.append(at)
-        if turn > 40000:
-            return out
-    return out
 
 
 def field(ev, name):
@@ -205,7 +228,7 @@ def rows(text, source, today):
         if "RECURRENCE-ID" in ev:
             try:
                 changed.setdefault(field(ev, "UID"), {})[epoch(moment(ev["RECURRENCE-ID"][0][1], ev["RECURRENCE-ID"][0][0]))] = ev
-            except ValueError:
+            except BROKEN:
                 continue
         masters.append(ev)
     for ev in masters:
@@ -239,6 +262,8 @@ def rows(text, source, today):
             meeting = LINK.match(conference) or MEETING.search(place) or MEETING.search(notes) or MEETING.search(field(ev, "URL"))
             link = meeting or LINK.search(place) or LINK.match(field(ev, "URL"))
             tail = [re.sub(r"[\x00-\x1f\x7f]+", " ", s).strip()[:n] for s, n in ((uid, 300), ("1" if meeting else "", 1), (link[0] if link else "", 2000), (place, 200), (title, 300))]
+            if len(out) >= MAX_ROWS:
+                break
             for at in {epoch(t): t for t in times if (isinstance(t, dt.datetime)) != whole}.values():
                 day = at if whole else at.date()
                 if epoch(at) in gone or day in gone_days or day + length < since or day > until:
@@ -247,9 +272,18 @@ def rows(text, source, today):
                 end = epoch(at + length) if whole or length >= DAY else begin + int(length.total_seconds())  # (whole days by the clock of its zone, as calendars do)
                 span = [str(begin), str(end), *(dt.datetime.fromtimestamp(t).strftime("%Y%m%d") for t in (begin, max(begin, end - 1)))]
                 out.append("\t".join(["A" if whole else "T", *span, source, *tail]))
-        except (ValueError, OverflowError, KeyError, IndexError):  # one broken event does not take the others along
+        except BROKEN:  # one broken event does not take the others along
             continue
-    return out
+    return out[:MAX_ROWS]
+
+
+def listed(text, source, today):
+    """(its lines, "") or (none, what went wrong)."""
+    try:
+        with limit(10):
+            return rows(text, source, today), ""
+    except (TooLong, MemoryError):
+        return [], "Too big"
 
 
 class HttpsOnly(urllib.request.HTTPRedirectHandler):
@@ -265,15 +299,12 @@ def fetch(link):
     if not link.lower().startswith("https://"):
         return None, "Only https links"
     try:
-        end = time.monotonic() + 30
-        with urllib.request.build_opener(HttpsOnly).open(urllib.request.Request(link, headers={"User-Agent": "end4pC"}), timeout=15) as r:
+        with limit(20), urllib.request.build_opener(HttpsOnly).open(urllib.request.Request(link, headers={"User-Agent": "end4pC"}), timeout=15) as r:
             data = b""
             while part := r.read(65536):
                 data += part
                 if len(data) > MAX_BYTES:
                     return None, "Too big"
-                if time.monotonic() > end:
-                    return None, "Too slow"
     except urllib.error.HTTPError as e:
         return None, "Not found" if e.code in (404, 410) else "No access" if e.code in (401, 403) else f"Error {e.code}"
     except Exception:  # (whatever it says may name the link)
@@ -298,14 +329,15 @@ def read(path):
 
 def sync(folder, force=False):
     now = int(time.time())
-    status = {p[0]: p for p in (line.split("\t") for line in (read(f"{folder}/status.txt") or "").split("\n")) if len(p) == 3}
+    status = {p[0]: p for p in (line.split("\t") for line in (read(f"{folder}/status.txt") or "").split("\n")) if len(p) == 3 and p[1].isdecimal()}
     sources = [p for p in (line.split("\t") for line in (read(f"{folder}/sources.txt") or "").split("\n")) if len(p) == 4 and re.fullmatch(r"\w+", p[0])]
-    today, out, states = dt.date.today(), rows(read(f"{folder}/own.ics") or "", "own", dt.date.today()), []
+    today, states = dt.date.today(), []
+    out = listed(read(f"{folder}/own.ics") or "", "own", today)[0]
     for ident, _, _, where in sources:
         copy, tried, wrong = f"{folder}/{ident}.ics", now, ""
         if re.match(r"\w+://", where):
             old = status.get(ident)
-            if old and not force and 0 <= now - int(old[1] or 0) < FRESH:
+            if old and not force and 0 <= now - int(old[1]) < FRESH:
                 tried, wrong = int(old[1]), old[2]
             else:
                 text, wrong = fetch(where)
@@ -313,18 +345,23 @@ def sync(folder, force=False):
                     save(copy, text)
             text = read(copy)
         else:
-            text = read(os.path.expanduser(where))
+            with contextlib.suppress(TooLong), limit(5):  # (a pipe, a dead network folder)
+                text = None
+                text = read(os.path.expanduser(where))
             wrong = "File not found" if text is None else "" if "BEGIN:VCALENDAR" in text[:4096] else "Not a calendar"
-        out += rows(text or "", ident, today)
+        lines, bad = listed(text or "", ident, today)
+        out += lines
+        wrong = wrong or bad
         states.append(f"{ident}\t{tried}\t{wrong}")
     save(f"{folder}/events.tsv", "".join(line + "\n" for line in out))
     save(f"{folder}/status.txt", "".join(line + "\n" for line in states))
-    known = {p[0] for p in sources} | {"own"}
-    for name in os.listdir(folder):  # the copy of a calendar that was removed
-        if name.endswith(".ics") and name[:-4] not in known:
+    known = {f"{p[0]}.ics" for p in sources}
+    for name in os.listdir(folder):  # the copy of a calendar that was removed (c + digits: named by the shell)
+        if re.fullmatch(r"c\d+\.ics", name) and name not in known:
             os.remove(f"{folder}/{name}")
 
 
 if __name__ == "__main__":
     os.umask(0o077)
+    resource.setrlimit(resource.RLIMIT_AS, (768 << 20, 768 << 20))  # (a calendar made to fill the memory)
     sync(sys.argv[1], "--force" in sys.argv[2:])
