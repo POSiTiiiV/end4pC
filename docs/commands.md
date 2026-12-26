@@ -102,6 +102,7 @@ All take `toggle` (the default), `open` or `close` unless noted.
 
 | Command | Does |
 |---|---|
+| `translate` | Translate the text on the screen (needs the Google Cloud key of end4-pC's screen translator); again or Esc closes |
 | `screenshot [region\|screen\|window\|edit]` | Take a screenshot (default: `region`, with annotations) |
 | `screenshot ocr` | Select an area and copy its text (needs `tesseract`) |
 | `screenshot lens` | Send the selected image to Google Lens using your default browser. This uses an undocumented Google endpoint that may change |

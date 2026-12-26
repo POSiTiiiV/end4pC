@@ -600,6 +600,7 @@ bool selectorKey(App& app, uint32_t key) {
         auto changed = [&] {
             sel.keyMsg.clear();
             if (!sel.keyPanel && !online) rebuildSelectorList(app);
+            if (isKpop(sel.onlineProvider)) kpTyped(sel);
             drawSelector(app);
         };
         const xkb_keysym_t sym = xkb_state_key_get_one_sym(app.xkbState, code);

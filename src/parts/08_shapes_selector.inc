@@ -354,7 +354,7 @@ std::mutex g_onMx;
 std::vector<OnlineEvent> g_onEvents;
 int g_onlineFd = -1, g_onlineWrite = -1;
 
-std::string captureArgv(const std::vector<std::string>& argv, const std::string& input = "") {
+std::string captureArgv(const std::vector<std::string>& argv, const std::string& input = "", const std::function<void(const std::string&)>& onLine = {}) {
     int in[2], out[2];
     if (pipe2(in, O_CLOEXEC) != 0) return "";
     if (pipe2(out, O_CLOEXEC) != 0) { close(in[0]); close(in[1]); return ""; }
@@ -393,7 +393,11 @@ std::string captureArgv(const std::vector<std::string>& argv, const std::string&
         close(in[1]);
         char buf[4096];
         ssize_t n;
-        while ((n = read(out[0], buf, sizeof buf)) > 0) result.append(buf, static_cast<size_t>(n));
+        size_t seen = 0;
+        while ((n = read(out[0], buf, sizeof buf)) > 0) {
+            result.append(buf, static_cast<size_t>(n));
+            for (size_t nl; onLine && (nl = result.find('\n', seen)) != std::string::npos; seen = nl + 1) onLine(result.substr(seen, nl - seen));
+        }
         int st = 0;
         waitpid(pid, &st, 0);  // (fails with ECHILD while SIGCHLD is ignored: nothing to do)
     } else {
@@ -423,6 +427,7 @@ void onlineRebuildFiles(Selector& sel) {
 }
 
 bool isKpop(const std::string& provider);
+std::string trimmed(const std::string& s);
 void kpRun(const std::vector<std::string>& args, const std::string& provider, int gen = 0, bool append = false);
 void onlineFetch(App& app, int page, bool append) {
     Selector& sel = app.sel;
@@ -430,6 +435,8 @@ void onlineFetch(App& app, int page, bool append) {
     sel.onlineState = 1;
     sel.onlineError.clear();
     const int gen = ++sel.onlineGen;
+    sel.kpProgress.clear();
+    sel.kpTypeAt = std::chrono::steady_clock::time_point::max();
     if (isKpop(sel.onlineProvider)) {
         sel.onlineQuery = sel.query;
         kpRun({"search", sel.onlineProvider, sel.query, std::to_string(page)}, sel.onlineProvider, gen, append);
@@ -460,6 +467,8 @@ void onlineStart(App& app, const std::string& provider) {
     sel.chips.clear();
     sel.kpStatus.clear();
     sel.kpPlaying.clear();
+    sel.kpProgress.clear();
+    sel.kpTypeAt = std::chrono::steady_clock::time_point::max();
     if (isKpop(provider)) {  // (its last search comes back: "query" in kpEvent)
         sel.onlineState = 1;
         kpRun({"last", provider}, provider, ++sel.onlineGen);
@@ -477,10 +486,30 @@ void onlineSearch(App& app) {
     onlineFetch(app, 1, false);
 }
 
+// Typing in Kpopping and YouTube: the old results go, and half a second after the last letter the new search starts (Enter: at once).
+void kpTyped(Selector& sel) {
+    if (trimmed(sel.query) == trimmed(sel.onlineQuery) && sel.kpTypeAt == std::chrono::steady_clock::time_point::max()) return;
+    sel.onlineGen++;  // (whatever still loads is not for this)
+    sel.onlineItems.clear();
+    sel.files.clear();
+    sel.scrollRow = 0;
+    sel.onlinePage = sel.onlinePages = 0;
+    sel.onlineError.clear();
+    sel.kpStatus.clear();
+    sel.kpProgress.clear();
+    sel.onlineState = 1;
+    sel.kpTypeAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+}
+
 void onlineMaybeMore(App& app) {
     Selector& sel = app.sel;
     if (sel.onlineProvider.empty() || sel.keyPanel || sel.onlineState != 0 || sel.onlinePage <= 0 || sel.onlinePage >= sel.onlinePages) return;
     if (sel.scrollRow + kVisRows + 1 >= totalRowsOf(sel.files.size())) onlineFetch(app, sel.onlinePage + 1, true);
+}
+
+std::string kpSearching(const Selector& sel) {
+    if (!isKpop(sel.onlineProvider)) return "Looking for wallpapers…";
+    return "Searching " + std::string(sel.onlineProvider == "youtube" ? "YouTube" : "kpopping.com") + "…" + (sel.kpProgress.empty() ? "" : "  (" + sel.kpProgress + " albums)");
 }
 
 void onlineSaveKey(App& app) {
@@ -534,6 +563,7 @@ std::vector<std::string> splitTabs(const std::string& line) {
 }
 
 void kpEvent(App& app, const OnlineEvent& ev);
+void translateEvent(App& app, const OnlineEvent& ev);
 void onlineDrain(App& app) {
     char junk[64];
     while (g_onlineFd >= 0 && read(g_onlineFd, junk, sizeof junk) > 0) {}
@@ -544,7 +574,9 @@ void onlineDrain(App& app) {
     }
     Selector& sel = app.sel;
     for (const OnlineEvent& ev : evs) {
-        if (ev.kind == "kpop") {
+        if (ev.kind == "translate") {
+            translateEvent(app, ev);
+        } else if (ev.kind == "kpop") {
             kpEvent(app, ev);
         } else if (ev.kind == "download") {
             sel.downloading.erase(ev.provider + ":" + ev.id);
@@ -971,7 +1003,7 @@ void drawSelector(App& app) {
     cairo_fill(cr);
     drawIcon(cr, "magnifer", G.search.x + 16, G.search.y + 13, 18, app.color("on_surface_variant"));
     if (sel.query.empty()) {
-        text(sel.onlineProvider.empty() ? "Search wallpapers by name…" : "Search " + providerLabel(sel.onlineProvider) + "… and press Enter", "Sans 10", G.search.x + 46, G.search.y + 13, app.color("on_surface_variant"), 0.8);
+        text(sel.onlineProvider.empty() ? "Search wallpapers by name…" : "Search " + providerLabel(sel.onlineProvider) + (isKpop(sel.onlineProvider) ? "…" : "… and press Enter"), "Sans 10", G.search.x + 46, G.search.y + 13, app.color("on_surface_variant"), 0.8);
     } else {
         textsel::Field qf(sel.query, sel.qCur, sel.qAnc);
         const double tx0 = G.search.x + 46, maxW = G.search.w - (G.targetButton.w > 0 ? 160 + G.targetButton.w : 160);
@@ -1250,7 +1282,7 @@ void drawSelector(App& app) {
         std::string msg = !sel.query.empty() && !onlineList ? "Nothing matches “" + sel.query + "”"
                         : kind == "fav" ? "No favorites yet: the star on a wallpaper adds it here."
                         : kind == "recent" ? "Wallpapers you apply show up here."
-                        : onlineList ? (sel.onlineState == 1 ? "Looking for wallpapers…" : sel.onlineState == 2 ? sel.onlineError : isKpop(sel.onlineProvider) && !sel.kpStatus.empty() ? sel.kpStatus : "Nothing found. Try another search.")
+                        : onlineList ? (sel.onlineState == 1 ? kpSearching(sel) : sel.onlineState == 2 ? sel.onlineError : isKpop(sel.onlineProvider) && !sel.kpStatus.empty() ? sel.kpStatus : "Nothing found. Try another search.")
                         : "No wallpapers in " + app.cfg.wallpaperDir;
         text(msg, "Sans 11", kMainX + 4, sel.gridY + 24, app.color(onlineList && sel.onlineState == 2 ? "error" : "on_surface_variant"));
         if (onlineList && sel.onlineState == 2) {
@@ -1680,6 +1712,7 @@ void tickSelector(App& app, std::chrono::steady_clock::time_point now) {
     if (popTick(sel.anim, now, moving)) { closeSelector(app); return; }
     if (moving || before != sel.anim.phase) drawSelector(app);
     if (before == kPopIn && sel.anim.phase == kPopOpen) selectorMotion(app);
+    if (now >= sel.kpTypeAt && isKpop(sel.onlineProvider)) { onlineSearch(app); drawSelector(app); }
     if (sel.onlineProvider == "youtube" && !sel.previewing && now >= sel.kpPollAt) {  // what plays, and Up next as it changes
         sel.kpPollAt = now + std::chrono::seconds(2);
         if (sel.onlineState != 1) kpRun({"do", "youtube", "poll", "", sel.onlineQuery}, "youtube");
@@ -1687,7 +1720,7 @@ void tickSelector(App& app, std::chrono::steady_clock::time_point now) {
 }
 std::chrono::steady_clock::time_point selectorWake(const App& app) {
     if (!app.sel.open() || !app.sel.configured) return std::chrono::steady_clock::time_point::max();
-    const auto wake = popWake(app.sel.anim.phase, app.sel.anim.settleAt, std::chrono::steady_clock::now());
+    const auto wake = std::min(popWake(app.sel.anim.phase, app.sel.anim.settleAt, std::chrono::steady_clock::now()), app.sel.kpTypeAt);
     return app.sel.onlineProvider == "youtube" && !app.sel.previewing ? std::min(wake, app.sel.kpPollAt) : wake;
 }
 
