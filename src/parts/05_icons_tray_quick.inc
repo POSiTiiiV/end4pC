@@ -864,7 +864,7 @@ void startRecording(App& app, const std::string& geometry = "", const std::strin
         int nul = open("/dev/null", O_RDWR);
         dup2(nul, STDIN_FILENO);
         dup2(nul, STDOUT_FILENO);
-        std::vector<std::string> args = {"wf-recorder"};
+        std::vector<std::string> args = {assetsDir() + "/../scripts/record.sh"};
         if (onKde) {
             args = {"gpu-screen-recorder", "-c", "mp4", "-f", std::to_string(app.cfg.recordFps > 0 ? app.cfg.recordFps : 60)};
             int gx = 0, gy = 0, gw = 0, gh = 0;

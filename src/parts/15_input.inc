@@ -123,6 +123,7 @@ void onPointerEnter(void* d, wl_pointer*, uint32_t serial, wl_surface* surface, 
     app->onDrives = app->drivesMenu.surface && surface == app->drivesMenu.surface;
     app->onOsk = app->osk.surface && surface == app->osk.surface;
     app->onQr = app->qr.surface && surface == app->qr.surface;
+    g_cheat.over = g_cheat.surface && surface == g_cheat.surface;
     app->onConfirm = app->confirm.surface && surface == app->confirm.surface;
     app->onFq = app->fq.surface && surface == app->fq.surface;
     app->onOv = app->ov.surface && surface == app->ov.surface;
@@ -222,6 +223,7 @@ void onPointerLeave(void* d, wl_pointer*, uint32_t, wl_surface*) {
         drawAudioMenu(*app);
     }
     if (app->onIsland) { app->onIsland = false; app->ic.hover = -1; drawIslandCard(*app); }
+    g_cheat.over = false;
     if (app->onQr) { app->onQr = false; app->qr.hover = -1; drawQrCard(*app); }
     if (app->onCf) { app->onCf = false; app->cf.hover = -1; drawConflicts(*app); }
     if (app->onFq) { app->onFq = false; app->fq.hover = -1; drawForceQuit(*app); }
@@ -383,6 +385,7 @@ void onPointerMotion(void* d, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y)
         confirmMotion(*app);
         return;
     }
+    if (g_cheat.over) { app->pointerX = wl_fixed_to_double(x); app->pointerY = wl_fixed_to_double(y); return; }
     if (app->onQr) {
         app->pointerX = wl_fixed_to_double(x);
         app->pointerY = wl_fixed_to_double(y);
@@ -500,6 +503,7 @@ void onPointerButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, 
     }
     if (app->onFq) { fqButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
     if (app->onConfirm) { confirmButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
+    if (g_cheat.over) { if (state == WL_POINTER_BUTTON_STATE_PRESSED && !g_cheat.card.contains(app->pointerX, app->pointerY)) closeCheatsheet(); return; }
     if (app->onQr) { qrButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
     if (app->onOsk) { oskButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
     if (app->onDrives) { drivesMenuButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
@@ -641,6 +645,7 @@ void pointerAxisStep(App* app, bool down) {
         else if (app->hotCorner == 1) runDetached({"wpctl", "set-volume", "-l", volLimit(*app).c_str(), "@DEFAULT_AUDIO_SINK@", volStep(*app, value > 0).c_str()});
         return;
     }
+    if (g_cheat.over) { cheatScroll(*app, 90 * value); return; }
     if (app->onCap) { capWindowScroll(*app, value); return; }
     if (app->onOv) { ovScroll(*app, down ? 1 : -1); return; }
     if (app->onFq) { fqScroll(*app, down ? 1 : -1); return; }
@@ -769,6 +774,14 @@ void onKbKey(void* d, wl_keyboard*, uint32_t, uint32_t, uint32_t rawKey, uint32_
     }
     if (app->pk.open()) {
         if (polkitKey(*app, key) && app->kbRate > 0) {
+            app->repeatKey = key;
+            app->repeatAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(app->kbDelay);
+        }
+        return;
+    }
+    if (g_cheat.surface) {
+        cheatKey(*app, key);
+        if (g_cheat.surface && key != kKeyEsc && app->kbRate > 0) {
             app->repeatKey = key;
             app->repeatAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(app->kbDelay);
         }

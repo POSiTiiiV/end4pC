@@ -115,6 +115,13 @@ while ! ls /dev/dri/card* >/dev/null 2>&1 && [ $i -lt 50 ]; do
     i=$((i + 1))
 done
 
+# plymouth may still hold the panel's GPU; Hyprland then gets only the other one: a black screen
+i=0
+while pgrep -x plymouthd >/dev/null 2>&1 && [ $i -lt 50 ]; do
+    sleep 0.1
+    i=$((i + 1))
+done
+
 # Power off, reboot, greetd stopping: not a failure, the host goes with us.
 stop=0 hp=""
 trap 'stop=1; [ -n "$hp" ] && kill "$hp" 2>/dev/null' TERM INT HUP
@@ -125,6 +132,8 @@ while :; do
     if [ "$HOST" = mango ]; then hv=$("$HOSTBIN" -v 2>/dev/null | head -n1); else hv=$("$HOSTBIN" --version 2>/dev/null | head -n1); fi
     say "try $try: $hv, $("$G" --version 2>/dev/null)"
     t0=$(uptime_s)
+    rm -rf "$run/hypr"
+    looked=0 busy=0
     if [ "$HOST" = mango ]; then
         "$HOSTBIN" -c "$cfg" -s "$G" <&5 3>&- 4>&- 5<&- &
     else
@@ -138,6 +147,16 @@ while :; do
         st1=""
         if [ -f "$status" ]; then read -r st1 _ <"$status" 2>/dev/null || st1=""; fi
         if [ "$st1" = session ]; then kill "$hp" 2>/dev/null; break; fi
+        # Running, but without one of the GPUs (see plymouth above) or with nothing on screen after 15 s: start it again.
+        if [ "$looked" = 0 ] && { [ "$st1" = up ] || [ $(($(uptime_s) - t0)) -ge 15 ]; }; then
+            looked=1
+            if [ "$st1" != up ] || { [ $try -lt 3 ] && grep -qs "Couldn't open device" "$run"/hypr/*/hyprland.log; }; then
+                say "a GPU was busy, or nothing was shown"
+                busy=1
+                kill "$hp" 2>/dev/null
+                break
+            fi
+        fi
         hpst=""
         read -r _p _c hpst _r <"/proc/$hp/stat" 2>/dev/null || break
         [ "$hpst" = Z ] && break
@@ -150,6 +169,7 @@ while :; do
     lived=$(($(uptime_s) - t0))
     set -- $(cat "$status" 2>/dev/null)
     st=${1:-} ms=${2:-}
+    [ "$busy" = 1 ] && st=""
     if [ "$st" = session ]; then
         rm -f "$ST/fails"
         say "a session starts (first frame after ${ms} ms)"

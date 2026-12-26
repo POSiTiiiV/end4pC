@@ -477,11 +477,35 @@ void handleClient(App& app, int listenFd) {
     }
     else if (cmd == "widgets" || cmd.rfind("widgets ", 0) == 0) {
         const std::string a = cmd.size() > 8 ? cmd.substr(8) : "";
+        if (a == "list") {  // (for scripts/widget_places.py)
+            reply = "screen " + deskScreenKey(app) + " " + std::to_string(deskGap(app));
+            for (DeskWidget* d : deskList(app)) {
+                reply += std::string("\n") + d->name;
+                for (int v : {d->open() ? 1 : 0, d->w, d->h, d->ml, d->mt, d->minW, d->minH, d->maxW, d->maxH, d->resizable && d->keepAspect <= 0 ? 1 : 0}) reply += " " + std::to_string(v);
+            }
+        } else if (a == "rearrange") { widgetPlacesRun(app, "rearrange"); reply = "ok"; }
+        else {
         const bool now = app.cfg.widgetsLocked != 0;
         const bool to = a == "lock" ? true : a == "unlock" ? false : !now;
         const std::string err = setConfig(app, "widgetsLocked", to ? "1" : "0");
         if (err.empty()) { applyConfig(app); drawAll(app); }
         reply = err.empty() ? (app.cfg.widgetsLocked ? "locked" : "unlocked") : err;
+        }
+    }
+    else if (cmd == "cheatsheet" || cmd.rfind("cheatsheet ", 0) == 0) {
+        const std::string a = cmd.size() > 11 ? cmd.substr(11) : "toggle";
+        if (a == "close" || (a == "toggle" && g_cheat.surface)) closeCheatsheet(); else openCheatsheet(app);
+        reply = g_cheat.surface ? "open" : "closed";
+    }
+    else if (cmd == "bar" || cmd.rfind("bar ", 0) == 0) {
+        const std::string a = cmd.size() > 4 ? cmd.substr(4) : "toggle";
+        const bool hide = a == "close" ? true : a == "open" ? false : !app.barHidden;
+        if (hide != app.barHidden) {
+            app.barHidden = hide;
+            for (auto& b : app.bars) applyFrame(*b);
+            drawAll(app);
+        }
+        reply = app.barHidden ? "closed" : "open";
     }
     else if (cmd == "lock") { startLock(); reply = "ok"; }
     else if (cmd == "control" || cmd.rfind("control ", 0) == 0) {

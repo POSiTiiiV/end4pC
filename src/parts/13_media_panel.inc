@@ -73,7 +73,10 @@ MediaColors computeMediaColors(const App& app, const Color& dom) {
     return m;
 }
 
+bool g_windowArt = false;  // the picture is a frame of the player's own window (14zd_window_art.inc)
+std::string windowArtPath() { return runtimeDir() + "/end4pC-window-art.png"; }
 std::string mediaCoverPath(const App& app) {
+    if (g_windowArt) return windowArtPath();
     const std::string& url = app.musicArtUrl;
     if (url.rfind("file://", 0) == 0) return percentDecode(url.substr(7));
     if (url.rfind("http://", 0) == 0 || url.rfind("https://", 0) == 0) {

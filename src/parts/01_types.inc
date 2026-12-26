@@ -508,6 +508,8 @@ struct Config {
     std::string clockStyle = "digital";
     int calendarMonday = 1;
     int widgetGap = 12;
+    int widgetPlaces = 0;  // the widgets' places per wallpaper (scripts/widget_places.py): 0 no, 1 their spots, 2 also which ones are on
+    std::string widgetAlways = "clock, player, resources";  // (2: these are always among them)
     int widgetGrid = 0;  // desktop widgets land on multiples of this many pixels (0: no grid)
     // the desktop visualizer (14z_desk_viz.inc)
     std::string deskVizStyle = "winamp", deskVizPos = "bottom", deskVizColor = "gradient";
@@ -1855,6 +1857,7 @@ struct App {
     ext_foreign_toplevel_image_capture_source_manager_v1* ftSrcMgr = nullptr;
     ext_image_copy_capture_manager_v1* copyCapMgr = nullptr;
     std::vector<FtHandle> ftHandles;
+    bool barHidden = false;  // `bar close`: no bar and no room for it (focus mode)
     OverviewState ov;
     std::map<std::string, cairo_surface_t*> ovCache;  // a small last picture of each window, from the last time the overview was open
     bool popupKeysBound = false;  // Ctrl + Tab is bound while a popup with tabs is open
@@ -2232,6 +2235,7 @@ void deskVizReopen(App& app);
 void videoPauseSync(App& app, bool askCovered);
 bool videoWallpaperOn();
 bool youtubeUp();
+void widgetPlacesRun(App& app, const std::string& verb, const std::string& old = {});
 bool timeZoneSync(App& app);  // the computer's time zone changed: the clocks follow it at once
 void deskVizCheckCovered(App& app);
 void deskRedrawAll(App& app);

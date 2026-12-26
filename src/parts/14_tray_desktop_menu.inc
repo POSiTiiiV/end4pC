@@ -419,7 +419,7 @@ void trayMenuClick(App& app) {
 
 constexpr double kDmRoom = 20, kDmCardW = 348, kDmSubW = 324, kDmGap = 8, kDmCarH = 160, kDmRowH = 56, kDmSubH = 430;
 constexpr double kDmCardH = 8 + kDmCarH + 4 + 3 * kDmRowH + 2 * 2 + 8;
-constexpr double kDmModeH = 56, kDmTogH = 48, kDmSepH = 16, kDmWSubH = 12 + 2 * (kDmTogH + 2) + kDmSepH + 10 * (kDmTogH + 2) + 10;
+constexpr double kDmModeH = 56, kDmTogH = 48, kDmSepH = 16, kDmWSubH = 12 + 2 * (kDmTogH + 2) + kDmSepH + 11 * (kDmTogH + 2) + 10;
 void dmPlaceSubmenu(DesktopMenu& menu, double height) {
     menu.sub.h = height;
     menu.sub.y = std::max(menu.subTop, std::min(menu.card.y, menu.subBottom - height));
@@ -673,6 +673,19 @@ void drawDesktopMenu(App& app) {
         for (int i = 0; i < 12; i++) {
             const double ry = S.y + 12 + i * (kDmTogH + 2) + (i >= 2 ? kDmSepH : 0);
             toggleRow(rx, ry, rw, 400 + i, tIcons[i], names[i], states[i]);
+        }
+        {   // (a plain row: new spots for the widgets on this wallpaper)
+            const Rect r{rx, S.y + 12 + 12 * (kDmTogH + 2) + kDmSepH, rw, kDmTogH};
+            D.subHits.push_back({412, r});
+            if (D.hoverSub == 412) { roundedRect(cr, r.x, r.y, r.w, r.h, 18); setSource(cr, onSurf, 0.08); cairo_fill(cr); }
+            drawIcon(cr, "magic-stick-3", r.x + 18, r.y + (kDmTogH - 22) / 2, 22, onSurf);
+            font("Sans 11");
+            pango_layout_set_text(layout, "Rearrange", -1);
+            int tw = 0, th = 0;
+            pango_layout_get_pixel_size(layout, &tw, &th);
+            setSource(cr, onSurf);
+            cairo_move_to(cr, r.x + 52, r.y + (kDmTogH - th) / 2.0);
+            pango_cairo_show_layout(cr, layout);
         }
         setSource(cr, app.color("outline_variant"), 0.8);
         cairo_rectangle(cr, rx + 18, S.y + 12 + 2 * (kDmTogH + 2) + kDmSepH / 2 - 2, rw - 36, 1.5);
@@ -1090,6 +1103,8 @@ void dmenuClick(App& app) {
                 DeskWidget& w = i == 2 ? static_cast<DeskWidget&>(app.todo) : i == 3 ? static_cast<DeskWidget&>(app.weather) : i == 4 ? static_cast<DeskWidget&>(app.mediaW) : i == 5 ? static_cast<DeskWidget&>(app.resW) : i == 6 ? static_cast<DeskWidget&>(app.calW) : i == 7 ? static_cast<DeskWidget&>(app.deskClock) : i == 8 ? static_cast<DeskWidget&>(app.userW) : static_cast<DeskWidget&>(app.imageW);
                 if (w.open()) deskClose(app, w); else deskOpen(app, w);
             }
+        } else if (id == 412) {
+            widgetPlacesRun(app, "rearrange");
         } else if (id == 500) {
             if (setConfig(app, "centeredWallpaper", app.cfg.centeredWallpaper ? "0" : "1").empty()) { applyConfig(app); drawAll(app); }
         } else if (id == 501) {

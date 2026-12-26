@@ -30,6 +30,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import kpopping_bridge as kp  # noqa: E402
 import wallpaper_fit as fit  # noqa: E402
+import widget_places as places  # noqa: E402
 import wallpaper_online as online  # noqa: E402
 
 HOME = Path.home()
@@ -676,6 +677,7 @@ def end_preview(keep):
         cached = d.get("path", "") if d.get("path", "").startswith(str(kp.CACHE)) else ""
         path = save_photo(d["photo"]) if keep and d.get("photo") else ""
         if cached:
+            places.move(str(cached), str(path))
             fit.move(cached, path)  # the fit picked while previewing goes with the saved photo; Back forgets it
         if path:
             out("wallpaper", path)

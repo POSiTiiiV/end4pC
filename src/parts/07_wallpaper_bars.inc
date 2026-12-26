@@ -284,6 +284,7 @@ void changeWallpaper(App& app, const std::string& path) {
     app.wallpaper = path;
     if (wmKind() == Wm::Kde) kdeSyncDesktop("wallpaper", path);
     transitionWallpaper(app, old, oldCollage, wallpaperTransitionKind(app));
+    if (app.cfg.widgetPlaces && path != old) widgetPlacesRun(app, "sync", old);
 }
 
 void onConfigure(void* userData, zwlr_layer_surface_v1* layerSurface, uint32_t serial, uint32_t width, uint32_t height) {
@@ -586,6 +587,7 @@ bool nameInList(const std::string& list, const std::string& name) {
     return false;
 }
 bool barWanted(const App& app, const Bar& bar) {
+    if (app.barHidden) return false;
     if (app.cfg.barScreens.empty() || bar.connector.empty()) return true;
     if (nameInList(app.cfg.barScreens, bar.connector)) return true;
     for (const auto& o : app.outputs)

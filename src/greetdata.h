@@ -190,7 +190,7 @@ inline std::string buildNiriConfig(const std::string& layout, const std::string&
 // Hyprland counterpart: Lua config (the .conf syntax is not read since 0.57).
 inline std::string buildHyprlandConfig(const std::string& layout, const std::string& options, bool numlock, bool plain,
                                        const std::string& greeter) {
-    std::string c = "hl.monitor({ output = \"\", mode = \"preferred\", position = \"auto\", scale = \"auto\" })\n";
+    std::string c = "hl.monitor({ output = \"\", mode = \"preferred\", position = \"auto\", scale = 1 })\n";
     c += "hl.config({\n    animations = { enabled = false },\n    misc = { disable_hyprland_logo = true, disable_splash_rendering = true },\n";
     if (!plain) {
         c += "    input = {";

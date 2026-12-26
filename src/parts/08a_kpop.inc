@@ -10,6 +10,15 @@ void kpSpawn(const char* script, std::vector<std::string> args, const std::strin
 void kpRun(const std::vector<std::string>& args, const std::string& provider, int gen, bool append) { kpSpawn("kpop.py", args, provider, "", gen, append); }
 void randomRun(const std::vector<std::string>& args) { kpSpawn("wallpaper_random.py", args, "", "", 0, false); }
 
+// The desktop widgets for the wallpaper shown now (scripts/widget_places.py): "sync" after a change, "rearrange" for new spots.
+void widgetPlacesRun(App& app, const std::string& verb, const std::string& old) {
+    std::vector<std::string> args = {"python3", "-I", scriptPath("widget_places.py"), verb};
+    if (verb == "sync") args.push_back(old);
+    args.push_back(std::to_string(std::max(1, app.cfg.widgetPlaces)));
+    args.push_back(app.cfg.widgetAlways);
+    std::thread([args] { captureArgv(args); }).detach();
+}
+
 // A click, key or button on a tile.
 void kpDo(App& app, const std::string& verb, const std::string& id) {
     Selector& sel = app.sel;

@@ -207,6 +207,7 @@ def apply_kitty(p, dark, theme=""):
         f.write("\n".join(lines) + "\n")
     write_sequences(term)
     apply_nvim()
+    apply_btop(p)
     # kitty has to read the file: add the include line when kitty.conf does not have it yet (nothing else in it is touched)
     os.makedirs(os.path.dirname(KITTY_CONF), exist_ok=True)
     text = ""
@@ -231,6 +232,22 @@ def apply_kitty(p, dark, theme=""):
                 os.kill(int(pid), signal.SIGUSR1)
             except (OSError, ValueError):
                 pass
+
+
+def apply_btop(p):
+    """btop, where its theme is the one end4-pC writes (btop.conf names it): the same colours of the shell, taken by a running btop at once."""
+    path = CONFIG + "/btop/themes/end4-pC.theme"
+    if not os.path.exists(path):
+        return
+    names = {"on_surface": "main_fg selected_fg", "primary": "title hi_fg proc_misc cpu_box mem_box net_box proc_box temp_mid cpu_mid free_mid free_end "
+             "cached_mid cached_end available_mid available_end used_mid download_mid download_end upload_mid",
+             "surface_container_highest": "selected_bg", "outline": "inactive_fg", "on_surface_variant": "graph_text", "surface_container_high": "meter_bg",
+             "outline_variant": "div_line", "error": "temp_end cpu_end used_end upload_end",
+             "primary_container": "temp_start cpu_start free_start cached_start available_start used_start download_start upload_start"}
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        f.write('theme[main_bg]=""\n' + "".join('theme[%s]="%s"\n' % (n, p[k]) for k, ns in names.items() for n in ns.split()))
+    os.replace(path + ".tmp", path)
+    subprocess.run(["pkill", "-USR2", "-x", "btop"], capture_output=True)
 
 
 NVIM_INIT = os.environ.get("END4PC_NVIM_INIT") or CONFIG + "/nvim/init.lua"

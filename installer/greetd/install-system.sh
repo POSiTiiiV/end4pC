@@ -182,7 +182,7 @@ system() {
     for f in /usr/share/wayland-sessions/*.desktop; do
       [[ -e $f ]] || continue
       ses="$(basename "$f" .desktop)"
-      [[ $ses == niri ]] && break
+      [[ $ses == niri || $ses == hyprland ]] && break
     done
     printf '%s\n%s\n' "$user" "$ses" >"$tmp" && chown "$g:$gg" "$tmp" && chmod 600 "$tmp" && mv -fT "$tmp" "$STATE/last" || rm -f -- "$tmp"
   fi

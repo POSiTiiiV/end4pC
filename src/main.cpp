@@ -173,6 +173,8 @@ namespace {
 #include "parts/14wf_forcequit.inc"
 #include "parts/14wg_conflicts.inc"
 #include "parts/14wh_overview.inc"
+#include "parts/14zc_cheatsheet.inc"
+#include "parts/14zd_window_art.inc"
 #include "parts/14x_drives.inc"
 #include "parts/14xa_privacy.inc"
 #include "parts/14y_game_overlay.inc"
@@ -754,6 +756,7 @@ int main(int argc, char** argv) {
         }
         if (app.dmenu.open() && app.dmenu.configured && (dmStep(app) || app.dmenu.animating)) { drawDesktopMenu(app); timeoutMs = 16; }
         mediaWTick(app, before, timeoutMs);
+        windowArtTick(app, before, timeoutMs);
         barMediaTick(app, before, timeoutMs);
         resWTick(app, before, timeoutMs);
         calWTick(app, before, timeoutMs);
