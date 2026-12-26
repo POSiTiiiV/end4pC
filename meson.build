@@ -103,6 +103,9 @@ test('deskplace', executable('deskplace-test', 'tests/desk/test_deskplace.cpp', 
 # The Markdown formatting of the Notes editor (src/mdedit.h): `meson test -C build`, or tests/md/run.sh
 test('mdedit', executable('mdedit-test', 'tests/md/test_mdedit.cpp', install: false))
 
+# The search of the settings (src/settingsearch.h): `meson test -C build settingsearch`
+test('settingsearch', executable('settingsearch-test', 'tests/settings/test_settingsearch.cpp', install: false))
+
 # The single-line text selection of the text fields (src/textsel.h): `meson test -C build`, or tests/text/run.sh
 test('textsel', executable('textsel-test', 'tests/text/test_textsel.cpp', install: false))
 

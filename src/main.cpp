@@ -18,6 +18,7 @@
 #include "tabanim.h"
 #include "deskplace.h"
 #include "textsel_pango.h"
+#include "settingsearch.h"
 #include "clipboard.h"
 #include "mediaplayer.h"
 #include "mediacommand.h"

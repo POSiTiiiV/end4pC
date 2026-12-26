@@ -1315,17 +1315,21 @@ void tickMediaPanel(App& app, std::chrono::steady_clock::time_point now) {
     }
 }
 
-void toggleSettings() {
+std::string settingsBinary() {
+    char exe[4096];
+    const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    const std::string path = n > 0 ? std::string(exe, n) : "";
+    return path.substr(0, path.rfind('/') + 1) + "end4pC-settings";
+}
+
+void toggleSettings(const std::string& row) {
+    if (!row.empty()) { runDetached({settingsBinary().c_str(), "--row", row.c_str()}); return; }
     const std::string lockPath = runtimeDir() + "/end4pC-settings.lock";
     const int lock = open(lockPath.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
     const bool running = lock >= 0 && flock(lock, LOCK_EX | LOCK_NB) != 0;
     if (lock >= 0) close(lock);
     if (running) { runDetached({"pkill", "-x", "end4pC-settings"}); return; }
-    char exe[4096];
-    const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
-    std::string path = n > 0 ? std::string(exe, n) : "";
-    path = path.substr(0, path.rfind('/') + 1) + "end4pC-settings";
-    runDetached({path.c_str()});
+    runDetached({settingsBinary().c_str()});
 }
 
 void toggleTools() {
