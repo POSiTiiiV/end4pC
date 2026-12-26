@@ -563,6 +563,11 @@ void drawDesktopMenu(App& app) {
             if (i == nFiles) {
                 if (D.hovered == nFiles) { setSource(cr, onSurf, 0.10); cairo_paint(cr); }
                 drawIcon(cr, "gallery", x + (w - 22) / 2, iy + (ih - 22) / 2, 22, onSurf);
+            } else if (isSetTile(D.files[i])) {
+                cairo_save(cr);
+                cairo_translate(cr, x, iy);
+                paintSet(cr, w, ih, 1080, setOf(app, D.files[i]), app.wallpaper, [&](const std::string& p) { return dmThumb(D, p); }, app.color("outline"));
+                cairo_restore(cr);
             } else if (cairo_surface_t* th = dmThumb(D, D.files[i])) {
                 const double tw = cairo_image_surface_get_width(th), tH = cairo_image_surface_get_height(th);
                 const double sc = std::max(w / tw, ih / tH);
@@ -1004,11 +1009,17 @@ void openDesktopMenu(App& app, Bar* bar) {
     D = DesktopMenu{};
     D.connector = bar->connector;
     g_dmSprings.clear();
-    const auto& current = wallpaperForOutput(app, D.connector);
+    // What is used now, then what was used before it (sets of wallpapers too), then others.
+    const CollageSpec set = wholeSet(collageForOutput(app, D.connector), wallpaperForOutput(app, D.connector));
+    const std::string current = set.on ? setKey(set) : wallpaperForOutput(app, D.connector);
     D.files.push_back(current);
+    for (const std::string& old : readPathList(wpListFile("wallpaper-recent.txt"))) {
+        if (D.files.size() > 3) break;
+        if (isSetTile(old) ? !(set.on && sameSet(setOf(app, old), set)) : old != current && !isVideoPath(old) && access(old.c_str(), R_OK) == 0) D.files.push_back(old);
+    }
     std::vector<std::string> all = listWallpapers(expandHome(app.cfg.wallpaperDir));
     all.erase(std::remove_if(all.begin(), all.end(), isVideoPath), all.end());  // (the previews are pictures)
-    all.erase(std::remove(all.begin(), all.end(), current), all.end());
+    std::erase_if(all, [&](const std::string& f) { return std::find(D.files.begin(), D.files.end(), f) != D.files.end(); });
     std::mt19937 rng(std::random_device{}());
     std::shuffle(all.begin(), all.end(), rng);
     for (size_t i = 0; i < all.size() && D.files.size() < kDmCount; i++) D.files.push_back(all[i]);
@@ -1142,8 +1153,15 @@ void dmenuClick(App& app) {
     }
     if (D.hovered >= 0 && D.hovered < static_cast<int>(D.files.size())) {
         const std::string path = D.files[D.hovered], output = D.connector;
+        const bool usedNow = D.hovered == 0 && isSetTile(path);
         retractDesktopMenu(app);
-        if (path.empty()) return;
+        if (path.empty() || usedNow) return;
+        const std::string target = app.cfg.perMonitorWallpapers ? output : "";
+        if (isSetTile(path)) { applySet(app, target, setOf(app, path)); return; }
+        if (collageForOutput(app, output).on) {  // (one wallpaper again; the set it replaces stays in the list)
+            if (collageShared(app, target)) setConfig(app, "collage", "0"); else setMulti(app, target, false);
+            if (path == app.wallpaper) { applyConfig(app); return; }
+        }
         if (wallpaperTargetAvailable(app, output)) {
             if (path != wallpaperForOutput(app, output)) applyWallpaperDestination(app, path, {output});
         } else if (path != app.wallpaper) applyTheme(app, path);

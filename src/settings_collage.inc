@@ -4,26 +4,14 @@ constexpr double kCollageAspect = 1.6;
 constexpr double kCgGap = 12, kCgMinTile = 100, kCgMaxTile = 200;
 constexpr double kCgPreviewMax = 520, kCgInset = 6, kCgRadius = 6;
 constexpr double kCgBadge = 26;
-constexpr int kCgOptSub = 4, kCgOptBase = 100;
-
-const std::vector<std::string> kCollagePresets = {
-    "v500(L,L)", "h500(L,L)", "v620(L,h500(L,L))", "v380(h500(L,L),L)", "h600(L,v500(L,L))",
-    "v333(L,v500(L,L))", "v500(h500(L,L),h500(L,L))", "v600(L,h333(L,h500(L,L)))",
-    "v500(h500(L,v500(L,L)),h500(v500(L,L),L))", "v333(h500(L,L),v500(h500(L,L),h500(L,L)))",
-    "h333(L,h500(L,L))", "v250(L,v667(L,L))", "h620(v500(L,L),L)", "v300(h333(L,h500(L,L)),L)",
-    "h700(L,v333(L,v500(L,L)))", "v700(h500(L,L),h250(L,h333(L,h500(L,L))))",
-    "h500(v333(L,v500(L,L)),v500(L,L))", "v500(L,h500(v500(L,L),v500(L,L)))",
-    "v500(L,h500(v500(L,L),v333(L,v500(L,L))))", "v500(L,h500(L,v500(L,L)))", "h300(L,v500(L,L))",
-    "v500(L,h700(L,L))", "v500(h350(L,L),L)", "v350(L,h333(L,h500(L,L)))", "v500(v500(L,L),v500(L,L))",
-    "h500(h500(L,L),h500(L,L))", "v250(h500(L,L),v667(L,h500(L,L)))", "h550(L,h500(v500(L,L),v500(L,L)))",
-    "v600(h600(L,v500(L,L)),h333(L,h500(L,L)))", "v500(h333(L,h500(L,L)),h500(L,L))",
-};
+constexpr int kCgOptSub = 5, kCgOptBase = 100;
 
 struct CNode {
     bool leaf = true;
     int id = 0;
     std::string img;
     bool random = false;  // Shuffle gives it another picture
+    bool fit = false;     // the whole picture, over a blurred copy of it
     double x = 0.5, y = 0.5, z = 1;  // which part of the picture is seen, and its zoom
     char d = 'v';
     double r = 0.5;
@@ -34,7 +22,7 @@ struct CRect {
     double x = 0, y = 0, w = 0, h = 0;
     int id = 0;
     std::string img;
-    bool random = false;
+    bool random = false, fit = false;
     double px = 0.5, py = 0.5, z = 1;
 };
 
@@ -57,7 +45,7 @@ std::string treeJson(const CNode& n) {
     if (n.leaf) {
         char part[64] = "";
         if (n.x != 0.5 || n.y != 0.5 || n.z != 1) std::snprintf(part, sizeof part, ",\"x\":%.3f,\"y\":%.3f,\"z\":%.2f", n.x, n.y, n.z);
-        return "{\"t\":\"leaf\",\"id\":" + std::to_string(n.id) + ",\"img\":" + jsonQuote(n.img) + (n.random ? ",\"rnd\":1" : "") + part + "}";
+        return "{\"t\":\"leaf\",\"id\":" + std::to_string(n.id) + ",\"img\":" + jsonQuote(n.img) + (n.random ? ",\"rnd\":1" : "") + (n.fit ? ",\"fit\":1" : "") + part + "}";
     }
     char ratio[24];
     std::snprintf(ratio, sizeof ratio, "%.3f", n.r);
@@ -106,6 +94,7 @@ struct CTreeReader {
         }
         if (key == "id") { double v = 0; if (!readNumber(v)) return false; n.id = static_cast<int>(v); return true; }
         if (key == "rnd") { double v = 0; if (!readNumber(v)) return false; n.random = v != 0; return true; }
+        if (key == "fit") { double v = 0; if (!readNumber(v)) return false; n.fit = v != 0; return true; }
         if (key == "r") return readNumber(n.r);
         if (key == "x") return readNumber(n.x);
         if (key == "y") return readNumber(n.y);
@@ -170,7 +159,7 @@ std::string collageSignature(const CNode& n) {
 }
 
 void collageRects(const CNode& n, double x, double y, double w, double h, std::vector<CRect>& out) {
-    if (n.leaf) { out.push_back({x, y, w, h, n.id, n.img, n.random, n.x, n.y, n.z}); return; }
+    if (n.leaf) { out.push_back({x, y, w, h, n.id, n.img, n.random, n.fit, n.x, n.y, n.z}); return; }
     const bool vertical = n.d == 'v';
     const double a = vertical ? w * n.r : h * n.r;
     collageRects(n.kids[0], x, y, vertical ? a : w, vertical ? h : a, out);
@@ -363,8 +352,9 @@ cairo_surface_t* collageImage(const std::string& path, int w, int h) {
     g_object_unref(pb);
     return cache[key] = pic;
 }
-double coverScale(cairo_surface_t* im, double w, double h, double z) {
-    return z * std::max(w / cairo_image_surface_get_width(im), h / cairo_image_surface_get_height(im));
+double coverScale(cairo_surface_t* im, double w, double h, double z, bool fit) {
+    const double kx = w / cairo_image_surface_get_width(im), ky = h / cairo_image_surface_get_height(im);
+    return z * (fit ? std::min(kx, ky) : std::max(kx, ky));
 }
 
 // ---- moving the picture of a tile (drag) and zooming it (Ctrl+scroll): sent when it is let go, as every change of the layout plays the transition ----
@@ -393,9 +383,9 @@ void tileDragMotion() {
     editTile(d.id, [&](CNode& n) {
         cairo_surface_t* im = collageImage(n.img.empty() ? collageWallpaper() : n.img, static_cast<int>(d.w), static_cast<int>(d.h));
         if (!im) return;
-        const double k = coverScale(im, d.w, d.h, n.z), overX = cairo_image_surface_get_width(im) * k - d.w, overY = cairo_image_surface_get_height(im) * k - d.h;
-        if (overX > 1) n.x = std::clamp(d.x0 - (g.px - d.pressX) / overX, 0.0, 1.0);
-        if (overY > 1) n.y = std::clamp(d.y0 - (g.py - d.pressY) / overY, 0.0, 1.0);
+        const double k = coverScale(im, d.w, d.h, n.z, n.fit), overX = cairo_image_surface_get_width(im) * k - d.w, overY = cairo_image_surface_get_height(im) * k - d.h;
+        if (std::fabs(overX) > 1) n.x = std::clamp(d.x0 - (g.px - d.pressX) / overX, 0.0, 1.0);
+        if (std::fabs(overY) > 1) n.y = std::clamp(d.y0 - (g.py - d.pressY) / overY, 0.0, 1.0);
     });
 }
 void tileDragFinish() {
@@ -430,7 +420,7 @@ int collageColumns(double w) {
     return best;
 }
 
-constexpr const char* kCollageHint = "Click a tile to pick its picture, drag to move the picture, Ctrl+scroll to zoom. Star: blurred backdrop. Arrows: a random picture at every shuffle. ×: back to the wallpaper.";
+constexpr const char* kCollageHint = "Click a tile to pick its picture, drag to move the picture, Ctrl+scroll to zoom. Star: blurred backdrop and colours. Square: the whole picture. Arrows: a random picture at every shuffle. ×: back to the wallpaper.";
 
 // Width : height of the part of the screen the tiles are on, so the preview crops the pictures like the desktop does.
 double collageScreenAspect() {
@@ -502,7 +492,18 @@ void drawCollageTile(cairo_t* cr, const CRect& t, double oy, bool live, int rowI
     cairo_clip(cr);
     const std::string path = t.img.empty() ? collageWallpaper() : t.img;
     if (cairo_surface_t* im = collageImage(path, iw, ih)) {
-        const double k = coverScale(im, w, h, t.z);
+        if (t.fit) {  // shortcut: the desktop blurs this copy, here it is only dark
+            const double b = coverScale(im, w, h, 1, false);
+            cairo_save(cr);
+            cairo_translate(cr, ux + (w - cairo_image_surface_get_width(im) * b) / 2, dy + (h - cairo_image_surface_get_height(im) * b) / 2);
+            cairo_scale(cr, b, b);
+            cairo_set_source_surface(cr, im, 0, 0);
+            cairo_paint(cr);
+            cairo_restore(cr);
+            cairo_set_source_rgba(cr, 0, 0, 0, 0.6);
+            cairo_paint(cr);
+        }
+        const double k = coverScale(im, w, h, t.z, t.fit);
         cairo_translate(cr, ux + (w - cairo_image_surface_get_width(im) * k) * t.px, dy + (h - cairo_image_surface_get_height(im) * k) * t.py);
         cairo_scale(cr, k, k);
         cairo_set_source_surface(cr, im, 0, 0);
@@ -518,6 +519,15 @@ void drawCollageTile(cairo_t* cr, const CRect& t, double oy, bool live, int rowI
     src(cr, isPrimary ? primary : chip, isPrimary ? 1 : 0.9);
     cairo_fill(cr);
     icon(cr, "star", badgeX + 5, badgeY + 5, 16, isPrimary ? onPrimary : onSurface, isPrimary);
+    {
+        const double fY = badgeY + kCgBadge + 6;
+        if (live) g.hits.push_back({{badgeX, fY - oy, kCgBadge, kCgBadge}, rowIdx, kCgOptBase + t.id * kCgOptSub + 4, CollageLayout});
+        cairo_new_sub_path(cr);
+        cairo_arc(cr, badgeX + kCgBadge / 2, fY + kCgBadge / 2, kCgBadge / 2, 0, 2 * M_PI);
+        src(cr, t.fit ? primary : chip, t.fit ? 1 : 0.9);
+        cairo_fill(cr);
+        icon(cr, "minimize-square-minimalistic", badgeX + 5, fY + 5, 16, t.fit ? onPrimary : onSurface, t.fit);
+    }
     if (g.val["collageTarget"].empty()) {  // shortcut: only the shared layout shuffles, teach wallpaper_random.py `collage monitor` for the others
         const double sX = badgeX + kCgBadge + 6;
         if (live) g.hits.push_back({{sX, uy + 8, kCgBadge, kCgBadge}, rowIdx, kCgOptBase + t.id * kCgOptSub + 3, CollageLayout});
@@ -568,6 +578,7 @@ void clickCollage(int opt, const Rect& r) {
         for (CNode* l : leaves) if (l->id == id) g_tileDrag = {true, false, id, g.px, g.py, l->x, l->y, r.w, r.h};
     }
     else if (what == 1) sendSet("collagePrimary", std::to_string(id));
+    else if (what == 4) { editTile(id, [](CNode& n) { n.fit = !n.fit; n.x = n.y = 0.5; n.z = 1; }); sendSet("collageTree", std::string(g.val["collageTree"])); }
     else if (what == 2) setCollageImage(id, "");
     else toggleCollageRandom(id);
 }

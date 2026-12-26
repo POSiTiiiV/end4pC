@@ -57,7 +57,9 @@ assert rnd.shuffle_tiles(tree, ["/n"], 2) and tree["b"]["a"]["img"] == "/n" and 
 # a new layout: only the tiles without a picture get one; a new picture is seen from its middle again
 tree["b"]["a"].update(img="", x=0.1, y=0.2, z=2)
 assert rnd.shuffle_tiles(tree, ["/q"], "empty") and tree["b"]["a"] == leaf(2, "/q", rnd=1) and tree["b"]["b"]["img"] == was
-assert not rnd.shuffle_tiles(leaf(1, ""), ["/n"]) and not rnd.shuffle_tiles(tree, [])
+one = leaf(1, "")
+assert rnd.shuffle_tiles(one, ["/n"]) and one["img"] == "/n" and "rnd" not in one  # none is random: all of them
+assert not rnd.shuffle_tiles(tree, [])
 # while albums load only their count reaches the picker, not the bridge's other lines
 seen = io.StringIO()
 with contextlib.redirect_stdout(seen), contextlib.redirect_stdout(kpop.Progress()):

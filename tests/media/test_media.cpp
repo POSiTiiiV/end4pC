@@ -25,6 +25,52 @@ void waitCommand(pid_t pid, bool success = true) {
 }
 }
 
+// The wallpaper picker: rows of whole pictures, and the sets of several wallpapers it remembers.
+void testPicker() {
+    Grid g;
+    const std::vector<double> aspects{1.5, 0.66, 0.75, 1.78, 3.2, 0.56, 1, 1.5, 0.7, 1.33, 0.8};
+    gridLayout(aspects, 1130, g);
+    CHECK(g.cells.size() == aspects.size());
+    int next = 0;
+    for (size_t r = 0; r < g.rows.size(); r++) {
+        const GridRow& row = g.rows[r];
+        CHECK(row.first == next && row.count > 0);
+        next += row.count;
+        const Rect& last = g.cells[next - 1];
+        const double right = last.x + last.w - g.cells[row.first].x;
+        CHECK(right < 1130.5 && (r + 1 == g.rows.size() || right > 1129.5));  // every row but the last fills the width
+        for (int i = row.first; i < next; i++) CHECK(std::abs(g.cells[i].w / g.cells[i].h - aspects[i]) < 0.001);
+    }
+    CHECK(next == static_cast<int>(aspects.size()));
+    gridLayout({}, 1130, g);
+    CHECK(g.rows.empty());
+
+    const auto two = [](const std::string& a, const std::string& b, bool random = false) {
+        CollageSpec set;
+        set.on = true;
+        set.tree = R"({"t":"split","d":"v","r":0.500,"a":{"t":"leaf","id":1,"img":")" + a + R"("},"b":{"t":"leaf","id":2,"img":")" + b + (random ? R"(","rnd":1}})" : R"("}})");
+        return set;
+    };
+    App app;
+    std::vector<std::string> recents{"/one.png"};
+    putSet(app, recents, two("/a.png", "/b.png"), false);
+    putSet(app, recents, two("/a.png", "/c.png"), true);  // choosing tile by tile: one entry
+    CHECK(recents.size() == 2 && recents[1] == "/one.png" && sameSet(setOf(app, recents[0]), two("/a.png", "/c.png")));
+    putSet(app, recents, two("/a.png", "/d.png", true), true);  // a shuffled tile: the set before it stays
+    putSet(app, recents, two("/a.png", "/c.png"), false);  // used again: moved to the front
+    CHECK(recents.size() == 3 && sameSet(setOf(app, recents[0]), two("/a.png", "/c.png")));
+    CHECK(sameSet(wholeSet(two("", "/b.png"), "/w.png"), two("/w.png", "/b.png")));
+
+    CollageSpec starred = two("/a.png", "/b.png");
+    starred.primary = 2;
+    for (size_t i = 0; i < kCollagePresets.size(); i++) {  // no tile twice, and the star stays with its picture
+        const auto tiles = collageTiles(layoutSet(starred, i), 1920, 1080);
+        std::set<int> ids;
+        for (const CollageTile& t : tiles) { ids.insert(t.id); if (t.id == 2) CHECK(t.img == "/b.png"); }
+        CHECK(tiles.size() >= 2 && ids.size() == tiles.size() && ids.count(2));
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc != 2 || std::string(argv[1]) != "--private-bus") {
         execlp("dbus-run-session", "dbus-run-session", "--", argv[0], "--private-bus", nullptr);
@@ -66,6 +112,7 @@ int main(int argc, char** argv) {
     FakePlayer chromium("chromium.instance123", commands), bridge("plasma-browser-integration", commands);
     FakePlayer vlc("vlc", commands), vlcPeer("vlc.instance456", commands);
 
+    testPicker();
     App app;
     // The preferred name is a discovery preference, not the selected instance.
     app.cfg.preferredPlayer = "audacious";

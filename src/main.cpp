@@ -113,6 +113,8 @@
 #endif
 
 
+#include "collage_presets.h"
+
 extern char** environ;
 
 namespace {
@@ -129,6 +131,7 @@ namespace {
 #include "parts/07b_collage.inc"
 #include "parts/08_shapes_selector.inc"
 #include "parts/08a_kpop.inc"
+#include "parts/08c_picker_sets.inc"
 #include "parts/13c_compositor.inc"
 #include "parts/08b_capture.inc"
 #include "parts/09_launcher.inc"
@@ -382,6 +385,7 @@ int main(int argc, char** argv) {
     applyShellFont(app.cfg.fontFamily, app.cfg.fontWeightText, app.cfg.fontWeightTitle);
     loadMonitorCollages(app);
     app.collageShown = collageNow(app);
+    rememberSet(app, app.collageShown);
     i18n::load(app.cfg.language, assetsDir(), configDir() + "/i18n");
     updateClock(app);
     barModulesSync(app);
@@ -587,8 +591,8 @@ int main(int argc, char** argv) {
                     if (!favs.empty()) pool = std::move(favs);
                 }
                 pool.erase(std::remove(pool.begin(), pool.end(), app.wallpaper), pool.end());
-                if (!pool.empty()) applyTheme(app, pool[std::rand() % pool.size()]);
-                randomRun({"tiles"});  // (the random tiles of a collage)
+                if (app.cfg.collage) randomRun({"tiles"});
+                else if (!pool.empty()) applyTheme(app, pool[std::rand() % pool.size()]);
             }
             wakeIn(app.wallpaperAutoNext);
         } else {

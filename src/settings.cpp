@@ -3699,6 +3699,7 @@ cairo_surface_t* galThumb(const std::string& path) {
     return cache[path] = im;
 }
 
+#include "collage_presets.h"
 #include "settings_collage.inc"
 
 Layout layoutPage(int pi) {

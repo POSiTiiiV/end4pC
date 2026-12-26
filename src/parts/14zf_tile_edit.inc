@@ -2,7 +2,7 @@
 // surface over the wallpaper, under the windows, with buttons on every tile. A picture is moved by dragging it and zoomed with the wheel; what is
 // moved is drawn here and only sent when it is let go. The desktop widgets are away meanwhile (deskHidden).
 constexpr double kTeBtn = 36, kTeGap = 6, kTePad = 6, kTeBarH = 44;
-enum TeButton { TeBody = 0, TePicture, TeRandom, TeAgain, TeStar, TeReset };  // of tile i: i * 10 + one of these
+enum TeButton { TeBody = 0, TePicture, TeRandom, TeAgain, TeStar, TeReset, TeFit };  // of tile i: i * 10 + one of these
 constexpr int kTeShuffle = 10000000, kTeLayouts = kTeShuffle + 1, kTeDone = kTeShuffle + 2, kTeNothing = kTeShuffle + 3;  // (tile ids go up to 999999)
 
 Bar* tileEditBar(App& app) {
@@ -50,7 +50,6 @@ void drawTileEdit(App& app) {
     const std::vector<CollageTile> tiles = tileEditTiles(app, *bar);
     const bool shared = collageShared(app, S.connector);
     const Color primary = app.color("primary"), onPrimary = app.color("on_primary"), ink = app.color("on_surface"), back = app.color("surface_container_high");
-    bool anyRandom = false;
     const char* tip = nullptr;
     Rect tipAt;
     S.hits.clear();
@@ -59,7 +58,6 @@ void drawTileEdit(App& app) {
         const CollageTile& t = tiles[i];
         const CollageRect& r = t.rect;
         const int base = t.id * 10;
-        anyRandom = anyRandom || t.random;
         if (t.id == S.moving) if (const CollageImage img = tileEditImage(app, *bar, t)) paintCollageTile(cr, t, spec.radius, img.get());
         S.hits.push_back({base + TeBody, Rect{r.x, r.y, r.w, r.h}});
         const bool hot = S.hover / 10 == t.id && S.hover < kTeShuffle;
@@ -70,6 +68,7 @@ void drawTileEdit(App& app) {
 
         struct B { int id; const char* icon; const char* tip; bool on, off = false; };  // (off: nothing to do now, but it keeps its place so the others do not move)
         std::vector<B> row = {{TePicture, "gallery-edit", "Choose the picture", false}};
+        row.push_back({TeFit, "minimize-square-minimalistic", t.fit ? "The whole picture is shown: click to fill the tile" : "The picture fills the tile: click to show all of it", t.fit});
         if (shared) {
             row.push_back({TeRandom, "shuffle", t.random ? "Random at every shuffle: on" : "Random at every shuffle: off", t.random});
             row.push_back({TeAgain, "refresh", "Another random picture now", false, !t.random});
@@ -103,7 +102,7 @@ void drawTileEdit(App& app) {
     {   // the bar at the bottom
         struct B { int id; const char* text; bool filled, off = false; };
         std::vector<B> row;
-        if (shared) row.push_back({kTeShuffle, "Shuffle", false, !anyRandom});
+        if (shared) row.push_back({kTeShuffle, "Shuffle", false});
         row.push_back({kTeLayouts, "Layouts", false});
         row.push_back({kTeDone, "Done", true});
         const char* hint = "Drag a picture to move it, scroll to zoom";
@@ -238,10 +237,11 @@ void tileEditMotion(App& app) {
         if (bar) for (const CollageTile& t : tileEditTiles(app, *bar)) {
             const CollageImage img = t.id == S.moving ? tileEditImage(app, *bar, t) : nullptr;
             if (!img) continue;
-            const double iw = cairo_image_surface_get_width(img.get()), ih = cairo_image_surface_get_height(img.get()), k = std::max(t.rect.w / iw, t.rect.h / ih) * S.zoom;
+            const double iw = cairo_image_surface_get_width(img.get()), ih = cairo_image_surface_get_height(img.get()), kx = t.rect.w / iw, ky = t.rect.h / ih;
+            const double k = (t.fit ? std::min(kx, ky) : std::max(kx, ky)) * S.zoom;
             const double overX = iw * k - t.rect.w, overY = ih * k - t.rect.h;
-            if (overX > 1) S.fx = std::clamp(S.fx - (app.pointerX - S.lastX) / overX, 0.0, 1.0);
-            if (overY > 1) S.fy = std::clamp(S.fy - (app.pointerY - S.lastY) / overY, 0.0, 1.0);
+            if (std::fabs(overX) > 1) S.fx = std::clamp(S.fx - (app.pointerX - S.lastX) / overX, 0.0, 1.0);
+            if (std::fabs(overY) > 1) S.fy = std::clamp(S.fy - (app.pointerY - S.lastY) / overY, 0.0, 1.0);
         }
         S.lastX = app.pointerX;
         S.lastY = app.pointerY;
@@ -258,7 +258,7 @@ void tileEditMotion(App& app) {
 
 void tileEditButton(App& app, uint32_t button, bool pressed) {
     TileEdit& S = g_te;
-    if (button != 0x110) return;
+    if (button != 0x110 || app.sel.previewing) return;
     if (!pressed) {
         if (!S.drag) return;
         S.drag = false;
@@ -288,7 +288,6 @@ void tileEditButton(App& app, uint32_t button, bool pressed) {
         case TePicture:
             openSelector(app, app.cfg.perMonitorWallpapers ? connector : "");
             app.sel.tile = id;
-            app.sel.tileConnector = connector;
             drawSelector(app);
             break;
         case TeRandom: {
@@ -297,6 +296,7 @@ void tileEditButton(App& app, uint32_t button, bool pressed) {
             if (on) randomRun({"tile", std::to_string(id)});
             break;
         }
+        case TeFit: editCollageTile(app, connector, id, [](CollageNode& n) { n.fit = !n.fit; n.fx = n.fy = 0.5; n.zoom = 1; }); break;
         case TeAgain: randomRun({"tile", std::to_string(id)}); break;
         case TeStar:
             if (!collageShared(app, connector)) monitorCollageCommand(app, connector + " collagePrimary " + std::to_string(id));

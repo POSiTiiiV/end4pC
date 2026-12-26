@@ -81,9 +81,9 @@ void pruneCollageCache(const App& app, const std::string& oldPath, const Collage
 }
 
 // shortcut: pictures are decoded at the size of the screen, so a big tile with a lot of zoom gets soft; decode at the zoom if that is ever seen
-void paintCollageCover(cairo_t* cr, cairo_surface_t* img, double x, double y, double w, double h, double fx = 0.5, double fy = 0.5, double zoom = 1) {
+void paintCollageCover(cairo_t* cr, cairo_surface_t* img, double x, double y, double w, double h, double fx = 0.5, double fy = 0.5, double zoom = 1, bool whole = false) {
     const double iw = cairo_image_surface_get_width(img), ih = cairo_image_surface_get_height(img);
-    const double k = std::max(w / iw, h / ih) * zoom;
+    const double k = (whole ? std::min(w / iw, h / ih) : std::max(w / iw, h / ih)) * zoom;
     cairo_save(cr);
     cairo_translate(cr, x + (w - iw * k) * fx, y + (h - ih * k) * fy);
     cairo_scale(cr, k, k);
@@ -161,7 +161,13 @@ void paintCollageTile(cairo_t* cr, const CollageTile& t, double radius, cairo_su
     cairo_save(cr);
     collageRoundRectPath(cr, r, std::min({radius, r.w / 2, r.h / 2}));
     cairo_clip(cr);
-    paintCollageCover(cr, img, r.x, r.y, r.w, r.h, t.fx, t.fy, t.zoom);
+    if (t.fit) {
+        cairo_save(cr);
+        cairo_translate(cr, r.x, r.y);
+        paintCollageBackdrop(cr, static_cast<int>(std::ceil(r.w)), static_cast<int>(std::ceil(r.h)), img, 60);
+        cairo_restore(cr);
+    }
+    paintCollageCover(cr, img, r.x, r.y, r.w, r.h, t.fx, t.fy, t.zoom, t.fit);
     cairo_restore(cr);
 }
 
@@ -217,10 +223,25 @@ void collagePaintNow(cairo_t* cr, Bar& bar, App& app, const CollageSpec& spec) {
     paintCollage(cr, bar.wpW, bar.wpH, wallpaperForOutput(app, bar.connector), withBarInsets(spec, bar, app), bg.r, bg.g, bg.b, false);
 }
 
+void rememberSet(App& app, const CollageSpec& set);
+void randomRun(const std::vector<std::string>& args);
+void stopYoutube();
 void collageSync(App& app) {
-    const CollageSpec now = collageNow(app);
-    if (now == app.collageShown) return;
-    transitionWallpaper(app, app.wallpaper, app.collageShown, collageOnlyMoved(app.collageShown, now) ? "none" : wallpaperTransitionKind(app));
+    const CollageSpec now = collageNow(app), before = app.collageShown;
+    const bool trying = !app.sel.previewPath.empty();
+    // The wallpaper itself (the colours, the lock screen, what is left when the tiles are turned off) is the picture of the starred tile.
+    const std::string main = now.on && !trying ? collagePrimaryImage(now) : "";
+    const bool follow = !main.empty() && main != app.wallpaper && access(main.c_str(), R_OK) == 0;
+    if (now == before && !follow) return;
+    if (follow || (now.on && !before.on)) {
+        stopYoutube();
+        if (videoWallpaperOn()) videoWallpaper("stop", app.wallpaper);  // (it would cover the tiles)
+    }
+    if (follow) {
+        changeWallpaper(app, main);
+        runPalette(app, main, true);
+    } else transitionWallpaper(app, app.wallpaper, before, collageOnlyMoved(before, now) ? "none" : wallpaperTransitionKind(app));
+    if (!trying) rememberSet(app, now);
     tileEditChanged(app);
 }
 
@@ -294,6 +315,7 @@ std::string monitorCollageCommand(App& app, const std::string& args) {
     app.monitorCollages = std::move(next);
     const CollageSpec after = collageForOutput(app, connector);
     if (before != after) {
+        rememberSet(app, after);
         const auto& path = wallpaperForOutput(app, connector);
         pruneCollageCache(app, path, before);
         for (auto& bar : app.bars)
@@ -315,6 +337,19 @@ void editCollageTile(App& app, const std::string& connector, int id, const std::
     else if (setConfig(app, "collageTree", tree).empty()) applyConfig(app);
 }
 
+// Tiles that never got a picture would all show the same wallpaper: they get random ones.
+void collageFill(App& app) {
+    const CollageSpec spec = collageNow(app);
+    const auto root = collageTreeToDraw(spec.tree);
+    std::vector<const CollageNode*> leaves;
+    collectCollageLeaves(*root, leaves);
+    for (const CollageNode* leaf : leaves) {
+        if (leaf->id == spec.primary) continue;
+        if (!leaf->img.empty()) return;
+        const_cast<CollageNode*>(leaf)->random = true;
+    }
+    randomRun({"layout", collageTreeText(*root)});
+}
 
 std::string collageCommand(App& app, const std::string& arg) {
     if (arg.starts_with("monitor ")) return monitorCollageCommand(app, arg.substr(8));
@@ -326,5 +361,6 @@ std::string collageCommand(App& app, const std::string& arg) {
     const std::string err = setConfig(app, "collage", std::to_string(want));
     if (!err.empty()) return err;
     applyConfig(app);
+    if (want) collageFill(app);
     return app.cfg.collage ? "on" : "off";
 }

@@ -33,8 +33,10 @@ void shapePath(cairo_t* cr, const std::string& name, double x, double y, double 
 
 constexpr int kSelW = 1400, kSelH = 812, kSelRadius = 32;
 constexpr int kMainX = 252, kMainW = kSelW - kMainX - 16;
-constexpr int kTileW = 216, kTileH = 122, kTileGap = 12, kCols = 5, kVisRows = 3;
-constexpr int kSearchY = 16, kSearchH = 44, kHeroY = 72, kHeroH = 282, kHeadY = 370, kGridTop = 406;
+constexpr int kTileGap = 12;
+constexpr double kRowH = 178;  // about how high a row of the grid is: it is made to fit the pictures in it
+constexpr size_t kMaxRecents = 60;
+constexpr int kSearchY = 16, kSearchH = 44, kHeroY = 72, kHeroH = 282, kHeadY = 370, kGridTop = 406, kGridH = kSelH - kGridTop - 16;
 constexpr double kModeSeconds = 0.18;
 constexpr const char* kSelTitleFont = "Sans Bold 15";
 constexpr const char* kSelChipFont = "Sans 9";
@@ -90,7 +92,9 @@ bool isOnlineTile(const std::string& key) { return key.rfind("online:", 0) == 0;
 // A folder in the grid: "folder:<path>" opens it, "up:<path>" is the tile that goes back to the parent.
 bool isFolderTile(const std::string& key) { return key.rfind("folder:", 0) == 0 || key.rfind("up:", 0) == 0; }
 std::string folderTilePath(const std::string& key) { return key.substr(key.find(':') + 1); }
-int totalRowsOf(size_t count) { return (static_cast<int>(count) + kCols - 1) / kCols; }
+// Several wallpapers used together ("set:...") and a layout for them ("layout:N"): 08c_picker_sets.inc.
+bool isSetTile(const std::string& key) { return key.rfind("set:", 0) == 0; }
+bool isLayoutTile(const std::string& key) { return key.rfind("layout:", 0) == 0; }
 const OnlineItem* onlineItemFor(const Selector& sel, const std::string& key) {
     for (const auto& it : sel.onlineItems) if (onlineTileKey(sel.onlineProvider, it.id) == key) return &it;
     return nullptr;
@@ -176,29 +180,37 @@ std::vector<std::string> wallpaperFolders(const std::string& dir) {
     return out;
 }
 
-std::string thumbCachePath(const std::string& src) {
+std::string cachedPicture(const std::string& src, const char* ending) {
     struct stat st{};
     stat(src.c_str(), &st);
-    char name[48];
-    std::snprintf(name, sizeof name, "%016zx.png", std::hash<std::string>{}(src + "|" + std::to_string(st.st_mtim.tv_sec) + "." + std::to_string(st.st_mtim.tv_nsec) + "|" + std::to_string(st.st_size)));
+    char name[64];
+    std::snprintf(name, sizeof name, "%016zx%s", std::hash<std::string>{}(src + "|" + std::to_string(st.st_mtim.tv_sec) + "." + std::to_string(st.st_mtim.tv_nsec) + "|" + std::to_string(st.st_size)), ending);
     const char* c = std::getenv("XDG_CACHE_HOME");
     return (c ? std::string(c) : homeDir() + "/.cache") + "/end4pC/thumbs/" + name;
 }
-std::string heroCachePath(const std::string& src) {
-    std::string p = thumbCachePath(src);
-    return p.substr(0, p.size() - 4) + ".hero.png";
-}
+std::string thumbCachePath(const std::string& src) { return cachedPicture(src, ".whole.png"); }
+std::string heroCachePath(const std::string& src) { return cachedPicture(src, ".hero.png"); }
 
-cairo_surface_t* loadThumbSurface(const std::string& file) {
+cairo_surface_t* loadPicture(const std::string& file) {
+    if (file.size() > 4 && file.compare(file.size() - 4, 4, ".png") == 0) {  // (much quicker than the loaders of gdk-pixbuf)
+        cairo_surface_t* png = cairo_image_surface_create_from_png(file.c_str());
+        if (cairo_surface_status(png) == CAIRO_STATUS_SUCCESS) return png;
+        cairo_surface_destroy(png);
+    }
     GdkPixbuf* pb = gdk_pixbuf_new_from_file(file.c_str(), nullptr);
     if (!pb) return nullptr;
-    cairo_surface_t* big = surfaceFromPixbuf(pb);
-    const int bw = gdk_pixbuf_get_width(pb), bh = gdk_pixbuf_get_height(pb);
+    cairo_surface_t* img = surfaceFromPixbuf(pb);
     g_object_unref(pb);
-    cairo_surface_t* small = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, kTileW, kTileH);
+    return img;
+}
+// The whole picture, as high as the rows of the grid get.
+cairo_surface_t* loadThumbSurface(const std::string& file) {
+    cairo_surface_t* big = loadPicture(file);
+    if (!big) return nullptr;
+    const int bw = cairo_image_surface_get_width(big), bh = cairo_image_surface_get_height(big);
+    const double k = std::min(1.0, 220.0 / bh);
+    cairo_surface_t* small = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, std::max(1, static_cast<int>(bw * k + 0.5)), std::max(1, static_cast<int>(bh * k + 0.5)));
     cairo_t* cr = mkcr(small);
-    const double k = std::max(double(kTileW) / bw, double(kTileH) / bh);  // cover, never stretch
-    cairo_translate(cr, (kTileW - bw * k) / 2, (kTileH - bh * k) / 4);    // (tall photos: faces are near the top)
     cairo_scale(cr, k, k);
     cairo_set_source_surface(cr, big, 0, 0);
     cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
@@ -208,32 +220,96 @@ cairo_surface_t* loadThumbSurface(const std::string& file) {
     return small;
 }
 
+// Width and height from the first bytes of a JPEG, PNG or WebP (0, 0: neither). gdk-pixbuf takes 20 ms for each, too slow for a whole library.
+std::pair<int, int> pictureSize(const std::string& path) {
+    const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return {0, 0};
+    unsigned char b[30] = {};
+    const auto at = [&](off_t from, size_t n) { return pread(fd, b, n, from) == static_cast<ssize_t>(n); };
+    std::pair<int, int> size{0, 0};
+    if (!at(0, 30)) {}
+    else if (std::memcmp(b, "\x89PNG", 4) == 0) size = {b[16] << 24 | b[17] << 16 | b[18] << 8 | b[19], b[20] << 24 | b[21] << 16 | b[22] << 8 | b[23]};
+    else if (std::memcmp(b, "RIFF", 4) == 0 && std::memcmp(b + 8, "WEBPVP8", 7) == 0) {
+        if (b[15] == 'X') size = {1 + (b[24] | b[25] << 8 | b[26] << 16), 1 + (b[27] | b[28] << 8 | b[29] << 16)};
+        else if (b[15] == 'L') size = {1 + (b[21] | (b[22] & 0x3F) << 8), 1 + (b[22] >> 6 | b[23] << 2 | (b[24] & 0x0F) << 10)};
+        else size = {(b[26] | b[27] << 8) & 0x3FFF, (b[28] | b[29] << 8) & 0x3FFF};
+    } else if (b[0] == 0xFF && b[1] == 0xD8) {
+        off_t from = 2;
+        for (int i = 0; i < 500 && at(from, 9) && b[0] == 0xFF; i++) {
+            if (b[1] >= 0xC0 && b[1] <= 0xCF && b[1] != 0xC4 && b[1] != 0xC8 && b[1] != 0xCC) { size = {b[7] << 8 | b[8], b[5] << 8 | b[6]}; break; }
+            from += b[1] == 0xFF ? 1 : 2 + (b[2] << 8 | b[3]);
+        }
+    }
+    close(fd);
+    return size;
+}
+std::map<std::string, double> g_aspect;  // width / height of the pictures seen so far
+int g_aspectGen = 0;
+std::mutex g_aspectMx;
+std::map<std::string, double> g_aspectNew;  // (read by the thread of readAspects)
+double aspectOfFile(const std::string& path) {
+    const auto [w, h] = pictureSize(path);
+    return w > 0 && h > 0 ? double(w) / h : 16.0 / 9;
+}
+void aspectsRead();
+// The first ones now, the others in a thread: aspectsRead() takes them when it is done.
+void readAspects(const std::vector<std::string>& files) {
+    std::vector<std::string> later;
+    size_t now = 0;
+    for (const std::string& f : files) {
+        if (g_aspect.count(f)) continue;
+        if (now++ < 80) g_aspect[f] = aspectOfFile(f);
+        else later.push_back(f);
+    }
+    if (now) g_aspectGen++;
+    if (later.empty()) return;
+    std::thread([later] {
+        std::map<std::string, double> got;
+        for (const std::string& f : later) got[f] = aspectOfFile(f);
+        {
+            std::lock_guard<std::mutex> lock(g_aspectMx);
+            g_aspectNew.merge(got);
+        }
+        aspectsRead();
+    }).detach();
+}
+
+std::pair<int, int> tilesSeen(const Selector& sel);
 void startThumbJobs(App& app) {
     Selector& sel = app.sel;
+    const auto [seen, seenEnd] = sel.jobs.empty() ? std::pair{0, 0} : tilesSeen(sel);
     while (sel.inflight < 3 && !sel.jobs.empty() && g_thumbWrite >= 0) {
-        const auto job = sel.jobs.front();
-        sel.jobs.erase(sel.jobs.begin());
+        // What is on the screen goes before what was scrolled past.
+        auto next = std::find_if(sel.jobs.begin(), sel.jobs.end(), [&](const auto& j) {
+            return j.second.ends_with(".hero.png") || std::find(sel.files.begin() + seen, sel.files.begin() + seenEnd, j.first) != sel.files.begin() + seenEnd;
+        });
+        if (next == sel.jobs.end()) next = sel.jobs.begin();
+        const auto job = *next;
+        sel.jobs.erase(next);
         const bool hero = job.second.size() > 9 && job.second.compare(job.second.size() - 9, 9, ".hero.png") == 0;
-        const char* size = hero ? "1280x720" : "384x216";
         if (fork() == 0) {
             childSignalReset();
             dup2(g_thumbWrite, STDOUT_FILENO);
             int nul = open("/dev/null", O_RDWR);
             dup2(nul, STDERR_FILENO);
             execlp("sh", "sh", "-c",
-                   "mkdir -p \"$(dirname \"$2\")\" && case \"$1\" in"
-                   " *.[mM][pP]4|*.[wW][eE][bB][mM]|*.[mM][kK][vV]|*.[mM][oO][vV]) ffmpeg -nostdin -loglevel error -y -i \"$1\" -frames:v 1 -vf \"scale=${3%x*}:${3#*x}:force_original_aspect_ratio=increase,crop=${3%x*}:${3#*x}\" \"$2.tmp.png\" ;;"
-                   " *) magick \"$1[0]\" -thumbnail \"$3^\" -gravity center -extent \"$3\" \"$2.tmp.png\" ;; esac"
+                   "mkdir -p \"$(dirname \"$2\")\" && case \"$1$3\" in"
+                   " *.[mM][pP]4hero|*.[wW][eE][bB][mM]hero|*.[mM][kK][vV]hero|*.[mM][oO][vV]hero) ffmpeg -nostdin -loglevel error -y -i \"$1\" -frames:v 1 -vf scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720 \"$2.tmp.png\" ;;"
+                   " *.[mM][pP]4|*.[wW][eE][bB][mM]|*.[mM][kK][vV]|*.[mM][oO][vV]) ffmpeg -nostdin -loglevel error -y -i \"$1\" -frames:v 1 -vf scale=-2:360 \"$2.tmp.png\" ;;"
+                   " *hero) magick \"$1[0]\" -thumbnail '1280x720^' -gravity center -extent 1280x720 \"$2.tmp.png\" ;;"
+                   " *) magick -define jpeg:size=1400x1400 \"$1[0]\" -thumbnail 'x360>' \"$2.tmp.png\" ;; esac"
                    " && mv \"$2.tmp.png\" \"$2\"; echo done",
-                   "sh", job.first.c_str(), job.second.c_str(), size, nullptr);
+                   "sh", job.first.c_str(), job.second.c_str(), hero ? "hero" : "", nullptr);
             _exit(127);
         }
         sel.inflight++;
     }
 }
 
+cairo_surface_t* setCard(App& app, const std::string& key);
 cairo_surface_t* thumbFor(App& app, const std::string& path) {
     Selector& sel = app.sel;
+    if (isSetTile(path) || isLayoutTile(path)) return setCard(app, path);
     if (auto it = sel.thumbs.find(path); it != sel.thumbs.end()) return it->second;
     if (isOnlineTile(path)) {
         const OnlineItem* oi = onlineItemFor(sel, path);
@@ -254,7 +330,11 @@ cairo_surface_t* thumbFor(App& app, const std::string& path) {
     return nullptr;
 }
 
-const std::string& selectorWallpaper(const App& app) {
+// The picture the picker is about: the wallpaper, or that of the chosen tile.
+std::string selectorWallpaper(const App& app) {
+    if (app.sel.tile)
+        for (const CollageTile& t : collageTiles(collageForOutput(app, app.sel.wallpaperTarget), 100, 100))
+            if (t.id == app.sel.tile && !t.img.empty()) return t.img;
     return app.sel.wallpaperTarget.empty() ? app.wallpaper : wallpaperForOutput(app, app.sel.wallpaperTarget);
 }
 
@@ -348,9 +428,12 @@ void applyTheme(App& app, const std::string& wallpaper);
 struct WallpaperDestination {
     std::string connector;
     int tile = 0;  // of the collage (0: the wallpaper)
+    int fit = -1;  // the whole picture (1), filling the tile (0), or as the tile has it
 };
 void applyWallpaperDestination(App& app, const std::string& wallpaper, const WallpaperDestination& destination);
 struct OnlineEvent { std::string kind, provider, text, id; int gen = 0; bool append = false, apply = false; WallpaperDestination destination{}; };
+void onlinePost(OnlineEvent ev);
+void aspectsRead() { OnlineEvent ev; ev.kind = "aspects"; onlinePost(ev); }
 std::mutex g_onMx;
 std::vector<OnlineEvent> g_onEvents;
 int g_onlineFd = -1, g_onlineWrite = -1;
@@ -502,10 +585,101 @@ void kpTyped(Selector& sel) {
     sel.kpTypeAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
 }
 
+// The grid: rows as wide as the window in which every picture is whole, so their heights differ a little.
+struct GridRow { int first = 0, count = 0; double y = 0, h = 0; };
+struct Grid { std::vector<GridRow> rows; std::vector<Rect> cells; };  // (y from the top of the whole list)
+double tileAspect(const Selector& sel, const std::string& key) {
+    if (isSetTile(key) || isLayoutTile(key)) return sel.screenAspect;
+    if (isFolderTile(key)) return 16.0 / 9;
+    std::string file = key;
+    if (isOnlineTile(key)) {
+        const OnlineItem* item = onlineItemFor(sel, key);
+        if (!item) return 16.0 / 9;
+        file = item->thumb;
+        if (!g_aspect.count(file)) g_aspect[file] = aspectOfFile(file);
+    }
+    const auto it = g_aspect.find(file);
+    return it == g_aspect.end() ? 16.0 / 9 : std::clamp(it->second, 0.56, 3.2);
+}
+void gridLayout(const std::vector<double>& aspects, double width, Grid& g) {
+    g = {};
+    double y = 0;
+    for (size_t first = 0; first < aspects.size();) {
+        double sum = 0;
+        size_t n = 0;
+        const auto height = [&](double total, size_t count) { return (width - (count - 1.0) * kTileGap) / total; };
+        while (first + n < aspects.size() && (n == 0 || height(sum, n) > kRowH)) sum += aspects[first + n++];
+        double h = height(sum, n);
+        if (h < kRowH && n > 1) {  // one picture less when that is nearer to the height wanted
+            const double less = height(sum - aspects[first + n - 1], n - 1);
+            if (less - kRowH < kRowH - h) { h = less; n--; }
+        }
+        h = std::min(h, first + n >= aspects.size() ? kRowH : kRowH * 1.5);  // (the last row is not stretched)
+        g.rows.push_back({static_cast<int>(first), static_cast<int>(n), y, h});
+        double x = kMainX;
+        for (size_t i = first; i < first + n; i++) {
+            g.cells.push_back({x, y, aspects[i] * h, h});
+            x += aspects[i] * h + kTileGap;
+        }
+        y += h + kTileGap;
+        first += n;
+    }
+}
+const Grid& gridOf(const Selector& sel) {
+    static Grid grid;
+    static std::vector<std::string> files;
+    static int gen = -1;
+    static double aspect = 0;
+    if (gen == g_aspectGen && aspect == sel.screenAspect && files == sel.files) return grid;
+    files = sel.files;
+    gen = g_aspectGen;
+    aspect = sel.screenAspect;
+    std::vector<double> aspects;
+    for (const std::string& f : files) aspects.push_back(tileAspect(sel, f));
+    gridLayout(aspects, kMainW, grid);
+    return grid;
+}
+int maxScrollRow(const Selector& sel) {
+    const auto& rows = gridOf(sel).rows;
+    int row = static_cast<int>(rows.size()) - 1;
+    while (row > 0 && rows.back().y + rows.back().h - rows[row - 1].y <= kGridH) row--;
+    return std::max(0, row);
+}
+int rowOfTile(const Selector& sel, int idx) {
+    const auto& rows = gridOf(sel).rows;
+    for (size_t r = 0; r < rows.size(); r++) if (idx < rows[r].first + rows[r].count) return static_cast<int>(r);
+    return 0;
+}
+// Scrolls as little as shows the whole row of a tile.
+void showTile(Selector& sel, int idx) {
+    const auto& rows = gridOf(sel).rows;
+    if (rows.empty()) { sel.scrollRow = 0; return; }
+    const int row = rowOfTile(sel, idx);
+    sel.scrollRow = std::min(sel.scrollRow, row);
+    while (sel.scrollRow < row && rows[row].y + rows[row].h - rows[sel.scrollRow].y > kGridH) sel.scrollRow++;
+    sel.scrollRow = std::clamp(sel.scrollRow, 0, maxScrollRow(sel));
+}
+Rect tileRect(const Selector& sel, int idx) {
+    const Grid& g = gridOf(sel);
+    if (idx < 0 || idx >= static_cast<int>(g.cells.size())) return {};
+    Rect t = g.cells[idx];
+    t.y += sel.gridY - g.rows[std::clamp(sel.scrollRow, 0, static_cast<int>(g.rows.size()) - 1)].y;
+    return t;
+}
+// The tiles that can be seen, first and one past the last; the lowest row may be cut.
+std::pair<int, int> tilesSeen(const Selector& sel) {
+    const auto& rows = gridOf(sel).rows;
+    if (rows.empty()) return {0, 0};
+    const size_t top = static_cast<size_t>(std::clamp(sel.scrollRow, 0, static_cast<int>(rows.size()) - 1));
+    size_t end = top;
+    while (end < rows.size() && rows[end].y - rows[top].y < kGridH - 8) end++;
+    return {rows[top].first, rows[end - 1].first + rows[end - 1].count};
+}
+
 void onlineMaybeMore(App& app) {
     Selector& sel = app.sel;
     if (sel.onlineProvider.empty() || sel.keyPanel || sel.onlineState != 0 || sel.onlinePage <= 0 || sel.onlinePage >= sel.onlinePages) return;
-    if (sel.scrollRow + kVisRows + 1 >= totalRowsOf(sel.files.size())) onlineFetch(app, sel.onlinePage + 1, true);
+    if (sel.scrollRow + 4 >= static_cast<int>(gridOf(sel).rows.size())) onlineFetch(app, sel.onlinePage + 1, true);
 }
 
 std::string kpSearching(const Selector& sel) {
@@ -563,6 +737,7 @@ std::vector<std::string> splitTabs(const std::string& line) {
     return v;
 }
 
+int maxScrollRow(const Selector& sel);
 void kpEvent(App& app, const OnlineEvent& ev);
 void translateEvent(App& app, const OnlineEvent& ev);
 void onlineDrain(App& app) {
@@ -575,7 +750,13 @@ void onlineDrain(App& app) {
     }
     Selector& sel = app.sel;
     for (const OnlineEvent& ev : evs) {
-        if (ev.kind == "translate") {
+        if (ev.kind == "aspects") {
+            std::lock_guard<std::mutex> lock(g_aspectMx);
+            g_aspect.merge(g_aspectNew);
+            g_aspectNew.clear();
+            g_aspectGen++;
+            if (sel.open()) sel.scrollRow = std::clamp(sel.scrollRow, 0, maxScrollRow(sel));
+        } else if (ev.kind == "translate") {
             translateEvent(app, ev);
         } else if (ev.kind == "kpop") {
             kpEvent(app, ev);
@@ -658,8 +839,10 @@ void rebuildSelectorList(App& app) {
     std::vector<std::string> base;
     if (key == "all") { for (const auto& p : sel.allFiles) if (!sel.videoOnly.count(p)) base.push_back(p); }
     else if (key == "videos") { for (const auto& p : sel.allFiles) if (isVideoPath(p) && p.rfind(expandHome(app.cfg.videoDir) + "/", 0) == 0) base.push_back(p); }
-    else if (key == "fav") { for (const auto& p : sel.favs) if (have.count(p)) base.push_back(p); }
-    else if (key == "recent") { for (const auto& p : sel.recents) if (have.count(p)) base.push_back(p); }
+    else if (key == "fav") { for (const auto& p : sel.favs) if (have.count(p) || isSetTile(p)) base.push_back(p); }
+    else if (key == "recent") { for (const auto& p : sel.recents) if (have.count(p) || isSetTile(p)) base.push_back(p); }
+    else if (key == "sets") { for (const auto& p : sel.recents) if (isSetTile(p)) base.push_back(p); }
+    else if (key == "layouts") { for (size_t i = 0; i < kCollagePresets.size(); i++) base.push_back("layout:" + std::to_string(i)); }
     else if (key.rfind("dir:", 0) == 0) { const std::string d = key.substr(4); for (const auto& p : sel.allFiles) if (p.rfind(d + "/", 0) == 0) base.push_back(p); }  // (a folder shows what is in the folders under it too)
     sel.files.clear();
     const std::string q = lowerCopy(sel.query);
@@ -687,7 +870,7 @@ void rebuildSelectorList(App& app) {
         return;
     }
     for (const auto& p : base)
-        if (q.empty() || lowerCopy(baseName(p, false)).find(q) != std::string::npos) sel.files.push_back(p);
+        if (q.empty() || lowerCopy(isSetTile(p) ? p : baseName(p, false)).find(q) != std::string::npos) sel.files.push_back(p);
     sel.scrollRow = 0;
     sel.focusIdx = 0;
     sel.hoverTile = -1;
@@ -747,11 +930,12 @@ struct SelGeom {
     Rect search, hero, light, dark, shuffle, fav, folder, pick, close;
     Rect keyCard, keyInput, keyEye, keySave, keyOpen, change, retry;
     Rect dlgCard, dlgPreview, dlgCancel, dlgOk, targetButton, targetMenu;
+    Rect one, several, view, fit, edit;  // one wallpaper or several, the small screen, and the buttons for the chosen tile
     std::vector<Rect> targets;
     std::vector<Rect> nav;
     std::vector<std::pair<double, std::string>> labels;
     std::vector<Rect> sortChips, resChips, kpChips;
-    double sortLabelX = 0, resLabelX = 0, chipLabelY = 0;
+    double sortLabelX = 0, resLabelX = 0, chipLabelY = 0, resLabelY = 0;
     double navTop = 84, navBottom = 0, navMax = 0;  // the part of the sidebar that scrolls (the light/dark switch below it never moves)
 };
 SelGeom selGeom(const Selector& sel) {
@@ -759,8 +943,16 @@ SelGeom selGeom(const Selector& sel) {
     g.search = {double(kMainX), double(kSearchY), double(kMainW - 40 - 10), double(kSearchH)};
     g.close = {double(kMainX + kMainW - 40), double(kSearchY + 2), 40, 40};
     g.hero = {double(kMainX), double(kHeroY), double(kMainW), double(kHeroH)};
+    g.one = {g.hero.x + 28, g.hero.y + 26, 76, 28};
+    g.several = {g.one.x + g.one.w, g.one.y, 88, 28};
     const double by0 = g.hero.y + g.hero.h - 28 - 46, right = g.hero.x + g.hero.w - 28;
     g.pick = {right - 46, by0, 46, 46};
+    Rect left = g.hero;  // (what the small screen leaves)
+    if (sel.multi) {
+        const double w = std::min(440.0, (g.hero.h - 48) * sel.screenAspect), h = w / sel.screenAspect;
+        g.view = {g.pick.x - 16 - w, g.hero.y + (g.hero.h - h) / 2, w, h};
+        left.w -= w + 16;
+    }
     if (!sel.wallpaperTargets.empty() && !sel.keyPanel) {
         g.targetButton = {g.search.x + g.search.w - 192, g.search.y + 4, 188, 36};
         if (sel.wallpaperMenuOpen) {
@@ -785,6 +977,7 @@ SelGeom selGeom(const Selector& sel) {
     g.shuffle = {g.hero.x + 28, by, 156, 46};
     g.fav = {g.shuffle.x + g.shuffle.w + 10, by, 46, 46};
     g.folder = {g.fav.x + 56, by, 46, 46};
+    if (sel.multi && sel.onlineProvider.empty() && !sel.randomPanel) { g.fit = {g.folder.x + 56, by, 46, 46}; g.edit = {g.fit.x + 56, by, 46, 46}; }
     g.navBottom = my - 10;
     double y = 92 - sel.navScroll;
     bool seenDir = false, seenOnline = false;
@@ -798,7 +991,7 @@ SelGeom selGeom(const Selector& sel) {
     }
     g.navMax = std::max(0.0, y + sel.navScroll - g.navBottom);
     if (kpChipsShown(sel)) {
-        g.kpChips = kpLayoutChips(sel, g.hero);
+        g.kpChips = kpLayoutChips(sel, left);
     } else {
         auto chipW = [](const std::string& label) { return 28.0 + 7.4 * label.size(); };
         const double cy = g.hero.y + g.hero.h - 28 - 34;
@@ -809,8 +1002,11 @@ SelGeom selGeom(const Selector& sel) {
             for (const auto& [label, id] : kWallhavenSorts) { g.sortChips.push_back({x, cy, chipW(label), 34}); x += chipW(label) + 6; }
             x += 20;
         }
+        const double ry = sel.multi && !g.sortChips.empty() ? cy - 62 : cy;  // (no room for both beside the small screen)
+        if (ry != cy) x = g.hero.x + 28;
         g.resLabelX = x;
-        for (int i = 0; i < 3; i++) { g.resChips.push_back({x, cy, chipW(kOnlineResLabels[i]), 34}); x += chipW(kOnlineResLabels[i]) + 6; }
+        g.resLabelY = ry - 18;
+        for (int i = 0; i < 3; i++) { g.resChips.push_back({x, ry, chipW(kOnlineResLabels[i]), 34}); x += chipW(kOnlineResLabels[i]) + 6; }
     }
     g.keyCard = {kMainX + (kMainW - 620) / 2.0, double(kHeadY), 620, 428};
     g.keyInput = {g.keyCard.x + 40, g.keyCard.y + 228, g.keyCard.w - 80, 52};
@@ -833,14 +1029,9 @@ void layoutSelector(App& app) {
     sel.gridY = kGridTop;
 }
 
-Rect tileRect(const Selector& sel, int row, int col) {
-    return {double(kMainX + col * (kTileW + kTileGap)), double(sel.gridY + row * (kTileH + kTileGap)), double(kTileW), double(kTileH)};
-}
-int totalRows(const Selector& sel) { return (static_cast<int>(sel.files.size()) + kCols - 1) / kCols; }
-int maxScrollRow(const Selector& sel) { return std::max(0, totalRows(sel) - kVisRows); }
-
 Rect tileDlBtn(const Rect& t, int which) { return {t.x + t.w - 8 - 34 - (which == 0 ? 42.0 : 0.0), t.y + t.h - 8 - 34, 34, 34}; }
 
+constexpr int kOne = 100, kSeveral = 101, kTileFit = 102, kTileEdit = 103, kMiniTile = 110;  // hoverBtn of the banner's buttons and of the tiles of its small screen
 constexpr int kKpChip = 200, kKpButton = 300;  // hoverBtn of the chips and of the buttons of a Kpopping / YouTube tile
 struct SelHit { int tile = -1, chip = -1, mode = -1, nav = -1, btn = -1; };
 
@@ -859,6 +1050,12 @@ SelHit selectorHit(const Selector& sel, double x, double y) {
             if (g.targets[i].w > 0 && g.targets[i].contains(x, y)) { h.btn = 41 + static_cast<int>(i); break; }
         return h;
     }
+    if (g.one.contains(x, y)) h.btn = kOne;
+    else if (g.several.contains(x, y)) h.btn = kSeveral;
+    else if (g.fit.contains(x, y)) h.btn = kTileFit;
+    else if (g.edit.contains(x, y)) h.btn = kTileEdit;
+    else if (sel.multi) for (size_t i = 0; i < sel.miniTiles.size(); i++) if (sel.miniTiles[i].second.contains(x, y)) h.btn = kMiniTile + static_cast<int>(i);
+    if (h.btn >= 0) return h;
     if (g.light.contains(x, y)) h.mode = 0;
     else if (g.dark.contains(x, y)) h.mode = 1;
     const bool online = !sel.onlineProvider.empty();
@@ -886,14 +1083,12 @@ SelHit selectorHit(const Selector& sel, double x, double y) {
         if (g.nav[i].contains(x, y) && y >= g.navTop && y <= g.navBottom) h.nav = static_cast<int>(i);
     for (size_t i = 0; i < sel.chipRects.size(); i++)
         if (sel.chipRects[i].contains(x, y)) h.chip = static_cast<int>(i);
-    for (int r = 0; r < kVisRows; r++)
-        for (int c = 0; c < kCols; c++) {
-            const int idx = (sel.scrollRow + r) * kCols + c;
-            if (idx >= static_cast<int>(sel.files.size())) continue;
-            const Rect t = tileRect(sel, r, c);
+    if (y >= sel.gridY && y < sel.gridY + kGridH)
+        for (auto [idx, end] = tilesSeen(sel); idx < end; idx++) {
+            const Rect t = tileRect(sel, idx);
             if (!t.contains(x, y)) continue;
             h.tile = idx;
-            if (isFolderTile(sel.files[idx])) {}
+            if (isFolderTile(sel.files[idx]) || isLayoutTile(sel.files[idx])) {}
             else if (isKpop(sel.onlineProvider)) {
                 if (const OnlineItem* item = onlineItemFor(sel, sel.files[idx])) {
                     const auto buttons = kpButtons(sel, *item, t);
@@ -921,6 +1116,17 @@ void refreshWallpaperTargets(App& app) {
 }
 
 void drawPreviewStrip(App& app);
+// 08c_picker_sets.inc
+void selectorTileSync(App& app);
+std::string setKey(const CollageSpec& set);
+CollageSpec setOf(const App& app, const std::string& key);
+CollageSpec wholeSet(CollageSpec set, const std::string& wallpaper);
+CollageSpec layoutSet(const CollageSpec& now, size_t index);
+void applySet(App& app, const std::string& connector, const CollageSpec& set);
+void applyLayout(App& app, const std::string& connector, size_t index);
+void setMulti(App& app, const std::string& connector, bool on);
+cairo_surface_t* miniPicture(App& app, const std::string& path, bool& missing);
+void paintSet(cairo_t* cr, double w, double h, double screenH, const CollageSpec& set, const std::string& wallpaper, const std::function<cairo_surface_t*(const std::string&)>& picture, const Color& blank);
 void drawSelector(App& app) {
     Selector& sel = app.sel;
     if (!sel.open() || !sel.configured) return;
@@ -943,8 +1149,16 @@ void drawSelector(App& app) {
     if (!grown && sel.animPicture) { cairo_surface_destroy(sel.animPicture); sel.animPicture = nullptr; }
     if (!fromPicture) {
     refreshWallpaperTargets(app);
-    const auto& wallpaper = selectorWallpaper(app);
+    selectorTileSync(app);
+    const std::string wallpaper = selectorWallpaper(app);
     const SelGeom G = selGeom(sel);
+    const CollageSpec set = collageForOutput(app, sel.wallpaperTarget);
+    std::vector<std::string> inUse = {wallpaper};
+    if (sel.multi) {
+        const CollageSpec whole = wholeSet(set, wallpaperForOutput(app, sel.wallpaperTarget));
+        inUse = collageImagePaths(whole);
+        inUse.push_back(setKey(whole));
+    }
     const Color white{1, 1, 1};
 
     roundedRect(cr, 0, 0, W, H, kSelRadius);
@@ -1034,24 +1248,29 @@ void drawSelector(App& app) {
             cairo_fill(cr);
         }
         const Color ink = app.color(on ? "on_secondary_container" : "on_surface_variant");
-        const char* ic = kind == "all" ? "gallery" : kind == "fav" ? "star" : kind == "recent" ? "history" : kind.rfind("online:", 0) == 0 ? "global" : "folder";
+        const char* ic = kind == "all" ? "gallery" : kind == "fav" ? "star" : kind == "recent" ? "history" : kind == "sets" ? "layers" : kind == "layouts" ? "widget" : kind.rfind("online:", 0) == 0 ? "global" : "folder";
         const bool dir = isDirCat(kind), kids = dir && sel.dirKids.count(kind.substr(4));
         const int depth = dir ? dirDepth(sel, kind) : 0;
-        const double iy = r.y + (r.h - 20) / 2, tx = 46 + (depth > 0 ? 6 + 12 * (std::min(depth, 4) - 1) : 0);
+        const double iy = r.y + (r.h - 20) / 2, in = 16 * std::min(depth, 5), tx = depth ? 40 + in : 46;
+        for (int d = 0; d < std::min(depth, 5); d++) {  // (a line down from every folder it is in)
+            cairo_rectangle(cr, r.x + 23.5 + 16 * d, r.y - 2, 1, r.h + 4);
+            setSource(cr, app.color("outline"), 0.55);
+            cairo_fill(cr);
+        }
         if (dir && sel.randomPanel) {
             const bool ticked = std::find(picked.begin(), picked.end(), kind) != picked.end();
             const bool some = std::any_of(picked.begin(), picked.end(), [&](const std::string& p) { return p.rfind(kind + "/", 0) == 0; });
-            if (ticked || some) drawIcon(cr, ticked ? "check-circle" : "minus-circle", r.x + 14, iy, 20, app.color("primary"), ticked);
+            if (ticked || some) drawIcon(cr, ticked ? "check-circle" : "minus-circle", r.x + 14 + in, iy + (depth ? 1 : 0), depth ? 18 : 20, app.color("primary"), ticked);
             else {
                 cairo_new_path(cr);
-                cairo_arc(cr, r.x + 24, iy + 10, 8, 0, 2 * M_PI);
+                cairo_arc(cr, r.x + (depth ? 23 : 24) + in, iy + 10, depth ? 7 : 8, 0, 2 * M_PI);
                 setSource(cr, ink, 0.6);
                 cairo_set_line_width(cr, 1.5);
                 cairo_stroke(cr);
             }
-        } else if (depth == 0) drawIcon(cr, ic, r.x + 14, iy, 20, ink, on);
+        } else drawIcon(cr, ic, r.x + 14 + in, iy + (depth ? 2 : 0), depth ? 16 : 20, ink, on);
         if (kids) drawIcon(cr, g_openDirs.count(kind.substr(4)) ? "alt-arrow-down" : "alt-arrow-right", r.x + r.w - 28, r.y + (r.h - 16) / 2, 16, ink);
-        text(sel.cats[i].first, "Sans 10", r.x + tx, r.y + (r.h - 18) / 2, app.color(on ? "on_secondary_container" : "on_surface"), 1.0, r.w - tx - (kids ? 32 : 12));
+        text(sel.cats[i].first, "Sans 10", r.x + tx, r.y + (r.h - 18) / 2, app.color(on ? "on_secondary_container" : "on_surface"), 1.0, r.w - tx - (kids ? 28 : 8));
     }
     if (G.navMax > 0) {  // a thin bar says the list goes on
         const double trackH = G.navBottom - G.navTop, thumbH = std::max(24.0, trackH * trackH / (trackH + G.navMax));
@@ -1100,7 +1319,7 @@ void drawSelector(App& app) {
         setSource(cr, app.color("surface_container_highest"));
         cairo_paint(cr);
         cairo_surface_t* big = heroFor(app);
-        if (hasOverrides) big = blurredSelectorHero(sel, big);
+        if (hasOverrides || sel.multi) big = blurredSelectorHero(sel, big);
         else if (!big) {
             const auto it = sel.thumbs.find(wallpaper);
             big = it != sel.thumbs.end() ? it->second : nullptr;
@@ -1120,22 +1339,61 @@ void drawSelector(App& app) {
 
         const double tx = h.x + 28;
         const bool ytUp = sel.onlineProvider == "youtube" && !sel.kpPlaying.empty();
-        const std::string badge = sel.tile ? "For one tile" : ytUp ? "Playing now" : hasOverrides ? "Default wallpaper" : "Now using";
-        const double badgeW = hasOverrides || ytUp ? textW(badge, "Sans Bold 9").first + 40 : 112;
-        roundedRect(cr, tx, h.y + 26, badgeW, 28, 14);
-        setSource(cr, white, 0.16);
-        cairo_fill(cr);
-        cairo_arc(cr, tx + 16, h.y + 40, 4, 0, 2 * M_PI);
+        const double textR = sel.multi ? G.view.x - 20 : h.x + h.w - 28;
+        for (const auto& [r, label, id, on] : {std::tuple{G.one, "Single", kOne, !sel.multi}, std::tuple{G.several, "Multiple", kSeveral, sel.multi}}) {
+            if (id == kOne) { roundedRect(cr, r.x, r.y, G.several.x + G.several.w - r.x, r.h, 14); setSource(cr, white, 0.16); cairo_fill(cr); }
+            if (on || sel.hoverBtn == id) { roundedRect(cr, r.x, r.y, r.w, r.h, 14); if (on) setSource(cr, app.color("primary")); else setSource(cr, white, 0.14); cairo_fill(cr); }
+            const auto [lw, lh] = textW(label, "Sans Bold 9");
+            text(label, "Sans Bold 9", r.x + (r.w - lw) / 2.0, r.y + (r.h - lh) / 2.0, on ? app.color("on_primary") : white);
+        }
+        std::string badge = ytUp ? "Playing now" : hasOverrides ? "Default wallpaper" : "Now using";
+        if (sel.multi) {
+            const auto tiles = collageTiles(withBarInsets(set, *app.bars.front(), app), 1600, 900);
+            const auto at = std::find_if(tiles.begin(), tiles.end(), [&](const CollageTile& t) { return t.id == sel.tile; });
+            badge = "Tile " + std::to_string(at - tiles.begin() + 1) + " of " + std::to_string(tiles.size()) + (at != tiles.end() && at->random ? "  ·  random" : "");
+        }
+        const double badgeX = G.several.x + G.several.w + 14;
+        cairo_arc(cr, badgeX + 4, h.y + 40, 4, 0, 2 * M_PI);
         setSource(cr, app.color("primary"));
         cairo_fill(cr);
-        text(badge, "Sans Bold 9", tx + 28, h.y + 32, white, 0.95);
+        text(badge, "Sans Bold 9", badgeX + 16, h.y + 32, white, 0.95);
+        double chipsTop = h.y + h.h;  // (many chips push the name away)
+        if (kpChipsShown(sel)) for (const Rect& c : G.kpChips) if (c.w > 0) chipsTop = std::min(chipsTop, c.y);
         const std::string title = ytUp ? sel.kpPlaying : wallpaper.empty() ? "No wallpaper" : baseName(wallpaper, true);
-        text(title, "Sans Bold 26", tx, h.y + 72, white, 1.0, h.w - 56);
+        if (chipsTop > h.y + 106) text(title, sel.multi ? "Sans Bold 20" : "Sans Bold 26", tx, h.y + 72, white, 1.0, textR - tx);
         std::string detail;
         if (sel.heroW > 0) detail = std::to_string(sel.heroW) + " × " + std::to_string(sel.heroH);
         if (kpChipsShown(sel)) detail = sel.onlineProvider.empty() ? sel.kpStatus + (sel.dirKids.empty() || sel.kpStatus.empty() ? "" : "  ·  Tick folders on the left") : ytUp ? "YouTube" : detail;
         else if (!wallpaper.empty()) detail += (detail.empty() ? "" : "  ·  ") + baseName(dirName(wallpaper), false);
-        text(detail, "Sans 10", tx, h.y + 112, white, 0.78, h.w - 56);
+        if (chipsTop > h.y + 130) text(detail, "Sans 10", tx, h.y + 112, white, 0.78, textR - tx);
+        if (sel.multi && sel.onlineProvider.empty() && !sel.randomPanel && !hasOverrides) text("Click a tile on the small screen, then its picture below.", "Sans 10", tx, h.y + 140, white, 0.9, textR - tx);
+        if (sel.multi) {  // the small screen: what is on the desktop, tile by tile
+            const Rect& v = G.view;
+            const double screenH = 1080, k = v.h / screenH;
+            const CollageSpec shown = withBarInsets(set, *app.bars.front(), app);
+            bool missing = false;
+            cairo_save(cr);
+            roundedRect(cr, v.x, v.y, v.w, v.h, 14);
+            cairo_clip(cr);
+            cairo_translate(cr, v.x, v.y);
+            paintSet(cr, v.w, v.h, screenH, shown, wallpaperForOutput(app, sel.wallpaperTarget), [&](const std::string& p) { return miniPicture(app, p, missing); }, app.color("surface_container_highest"));
+            cairo_restore(cr);
+            roundedRect(cr, v.x + 0.5, v.y + 0.5, v.w - 1, v.h - 1, 14);
+            setSource(cr, white, 0.3);
+            cairo_set_line_width(cr, 1);
+            cairo_stroke(cr);
+            sel.miniTiles.clear();
+            for (const CollageTile& t : collageTiles(shown, static_cast<int>(std::ceil(v.w / k)), static_cast<int>(screenH))) {
+                const Rect r{v.x + t.rect.x * k, v.y + t.rect.y * k, t.rect.w * k, t.rect.h * k};
+                const bool chosen = t.id == sel.tile, hot = sel.hoverBtn == kMiniTile + static_cast<int>(sel.miniTiles.size());
+                sel.miniTiles.push_back({t.id, r});
+                if (!chosen && !hot) continue;
+                collageRoundRectPath(cr, {r.x, r.y, r.w, r.h}, std::min({set.radius * k + 1, r.w / 2, r.h / 2}));
+                if (chosen) setSource(cr, app.color("primary")); else setSource(cr, white, 0.7);
+                cairo_set_line_width(cr, chosen ? 3.5 : 2);
+                cairo_stroke(cr);
+            }
+        }
         if (hasOverrides && !kpChipsShown(sel)) {
             text("Some connected monitors use their own wallpaper.", "Sans Bold 11", tx, h.y + 145, white, 1, h.w - 56);
             text("Changing the default keeps those assignments.", "Sans 10", tx, h.y + 168, white, 0.9, h.w - 56);
@@ -1163,7 +1421,7 @@ void drawSelector(App& app) {
             } else if (!sel.keyPanel) {
                 if (!G.sortChips.empty()) text("ORDER", "Sans Bold 8", G.sortLabelX + 4, G.chipLabelY, white, 0.75);
                 for (size_t i = 0; i < G.sortChips.size(); i++) chip(G.sortChips[i], kWallhavenSorts[i].first, kWallhavenSorts[i].second == sel.onlineSort, sel.hoverBtn == 20 + static_cast<int>(i));
-                text("SIZE", "Sans Bold 8", G.resLabelX + 4, G.chipLabelY, white, 0.75);
+                text("SIZE", "Sans Bold 8", G.resLabelX + 4, G.resLabelY, white, 0.75);
                 for (int i = 0; i < 3; i++) chip(G.resChips[i], kOnlineResLabels[i], i == sel.onlineRes, sel.hoverBtn == 30 + i);
             }
         } else {
@@ -1174,12 +1432,14 @@ void drawSelector(App& app) {
         drawIcon(cr, "shuffle", G.shuffle.x + 22, G.shuffle.y + 13, 20, app.color("on_primary"), true);
         text("Shuffle", "Sans Bold 11", G.shuffle.x + 54, G.shuffle.y + 13, app.color("on_primary"));
         const bool isFav = !wallpaper.empty() && isFavourite(sel, wallpaper);
-        for (int b = 1; b <= 2; b++) {
-            const Rect& r = b == 1 ? G.fav : G.folder;
+        bool whole = false;
+        for (const CollageTile& t : collageTiles(set, 100, 100)) if (t.id == sel.tile) whole = t.fit;
+        for (const auto& [r, id, icon, on] : {std::tuple{G.fav, 1, "star", isFav}, std::tuple{G.folder, 2, "folder_open", false}, std::tuple{G.fit, kTileFit, "minimize-square-minimalistic", whole}, std::tuple{G.edit, kTileEdit, "gallery-edit", false}}) {
+            if (r.w <= 0) continue;
             cairo_arc(cr, r.x + r.w / 2, r.y + r.h / 2, r.w / 2, 0, 2 * M_PI);
-            setSource(cr, white, sel.hoverBtn == b ? 0.30 : 0.18);
+            setSource(cr, white, sel.hoverBtn == id ? 0.30 : 0.18);
             cairo_fill(cr);
-            drawIcon(cr, b == 1 ? "star" : "folder_open", r.x + 13, r.y + 13, 20, b == 1 && isFav ? app.color("primary") : white, b == 1 && isFav);
+            drawIcon(cr, icon, r.x + 13, r.y + 13, 20, on ? app.color("primary") : white, on);
         }
         }
 
@@ -1232,7 +1492,7 @@ void drawSelector(App& app) {
     const bool onlineList = !sel.onlineProvider.empty();
     {
         const std::string& kind = sel.cats[std::clamp(sel.cat, 0, static_cast<int>(sel.cats.size()) - 1)].second;
-        const std::string name = kind == "all" ? "All wallpapers" : kind == "fav" ? "Favorites" : kind == "recent" ? "Recently used" : sel.cats[sel.cat].first;
+        const std::string name = kind == "all" ? "All wallpapers" : kind == "fav" ? "Favorites" : kind == "recent" ? "Recently used" : kind == "sets" ? "Sets of wallpapers used before" : kind == "layouts" ? "Layouts for multiple wallpapers" : sel.cats[sel.cat].first;
         const std::string shown = sel.browse.empty() ? name : baseName(sel.browse, false);
         const int nameW = text(shown, "Sans Bold 13", kMainX + 4, kHeadY + 2, app.color("on_surface"));
         if (isKpop(sel.onlineProvider) && sel.hoverTile >= 0 && sel.hoverTile < static_cast<int>(sel.files.size()))  // (the tile has no room for a whole title)
@@ -1345,6 +1605,7 @@ void drawSelector(App& app) {
         std::string msg = !sel.query.empty() && !onlineList ? "Nothing matches “" + sel.query + "”"
                         : kind == "fav" ? "No favorites yet: the star on a wallpaper adds it here."
                         : kind == "recent" ? "Wallpapers you apply show up here."
+                        : kind == "sets" ? "Multiple wallpapers you use together show up here."
                         : onlineList ? (sel.onlineState == 1 ? kpSearching(sel) : sel.onlineState == 2 ? sel.onlineError : isKpop(sel.onlineProvider) && !sel.kpStatus.empty() ? sel.kpStatus : "Nothing found. Try another search.")
                         : "No wallpapers in " + app.cfg.wallpaperDir;
         text(msg, "Sans 11", kMainX + 4, sel.gridY + 24, app.color(onlineList && sel.onlineState == 2 ? "error" : "on_surface_variant"));
@@ -1356,11 +1617,11 @@ void drawSelector(App& app) {
             text("Try again", "Sans Bold 10", G.retry.x + (G.retry.w - rw) / 2.0, G.retry.y + (G.retry.h - rh) / 2.0, app.color("on_secondary_container"));
         }
     }
-    for (int r = 0; r < kVisRows; r++)
-        for (int c = 0; c < kCols; c++) {
-            const int idx = (sel.scrollRow + r) * kCols + c;
-            if (idx >= static_cast<int>(sel.files.size())) continue;
-            const Rect t = tileRect(sel, r, c);
+    cairo_save(cr);  // (the lowest row may be cut)
+    cairo_rectangle(cr, kMainX - 6, sel.gridY - 6, kMainW + 12, kGridH + 12);
+    cairo_clip(cr);
+        for (auto [idx, end] = tilesSeen(sel); idx < end; idx++) {
+            const Rect t = tileRect(sel, idx);
             cairo_save(cr);
             cairo_rectangle(cr, t.x, t.y, t.w, t.h);
             cairo_clip(cr);
@@ -1381,8 +1642,7 @@ void drawSelector(App& app) {
                     text(n, kSelSmallFont, t.x + (t.w - cw) / 2.0, t.y + 78 + nh + 4, app.color("on_surface_variant"));
                 }
             } else if (cairo_surface_t* th = thumbFor(app, sel.files[idx])) {
-                cairo_set_source_surface(cr, th, t.x, t.y);
-                cairo_paint(cr);
+                cover(th, t.x, t.y, t.w, t.h);
             } else {
                 setSource(cr, app.color("surface_container_highest"));
                 cairo_paint(cr);
@@ -1402,9 +1662,11 @@ void drawSelector(App& app) {
                 cairo_paint(cr);
                 cairo_pattern_destroy(fade);
                 const OnlineItem* oi = isOnlineTile(sel.files[idx]) ? onlineItemFor(sel, sel.files[idx]) : nullptr;
-                std::string label = oi ? (!oi->title.empty() ? oi->title : oi->author) : baseName(sel.files[idx], true);
+                const bool isSet = isSetTile(sel.files[idx]), isLayout = isLayoutTile(sel.files[idx]);
+                std::string label = isSet || isLayout ? std::to_string(collageTiles(isSet ? setOf(app, sel.files[idx]) : layoutSet(set, static_cast<size_t>(std::atoi(sel.files[idx].c_str() + 7))), 100, 100).size()) + " wallpapers"
+                                  : oi ? (!oi->title.empty() ? oi->title : oi->author) : baseName(sel.files[idx], true);
                 if (oi && !oi->author.empty() && !oi->title.empty()) label = oi->author + " · " + oi->title;
-                text(label, "Sans 9", t.x + 12, t.y + t.h - 24, white, 0.95, oi ? t.w - 24 - 92 : t.w - 24 - 46);
+                text(label, "Sans 9", t.x + 12, t.y + t.h - 24, white, 0.95, std::max(1.0, oi ? t.w - 24 - 92 : t.w - 24 - 46));
                 if (oi && isKpop(sel.onlineProvider)) {
                     const auto buttons = kpButtons(sel, *oi, t);
                     for (size_t b = 0; b < buttons.size(); b++) {
@@ -1418,7 +1680,7 @@ void drawSelector(App& app) {
                     }
                     oi = nullptr;  // (it has no download / use buttons)
                 } else
-                if (!oi) {
+                if (!oi && !isLayout) {
                     const Rect r = tileDlBtn(t, 1);
                     const bool bh = sel.hoverBtn == 13;
                     cairo_arc(cr, r.x + r.w / 2, r.y + r.h / 2, r.w / 2, 0, 2 * M_PI);
@@ -1465,8 +1727,9 @@ void drawSelector(App& app) {
             roundedRect(cr, t.x, t.y, t.w, t.h, 18);
             cairo_fill(cr);
             cairo_restore(cr);
-            const bool fav = !oit && !folderTile && isFavourite(sel, sel.files[idx]);
-            if (!oit && !folderTile && (hot || fav)) {
+            const bool plain = !oit && !folderTile && !isLayoutTile(sel.files[idx]);
+            const bool fav = plain && isFavourite(sel, sel.files[idx]);
+            if (plain && (hot || fav)) {
                 const bool starHot = hot && sel.hoverBtn == 3;
                 cairo_arc(cr, t.x + t.w - 23, t.y + 23, 15, 0, 2 * M_PI);
                 setSource(cr, Color{0, 0, 0}, starHot ? 0.62 : 0.42);
@@ -1479,7 +1742,7 @@ void drawSelector(App& app) {
                 cairo_set_line_width(cr, 2.5);
                 cairo_stroke(cr);
             }
-            if (sel.files[idx] == wallpaper) {
+            if (std::find(inUse.begin(), inUse.end(), sel.files[idx]) != inUse.end()) {
                 roundedRect(cr, t.x + 1.5, t.y + 1.5, t.w - 3, t.h - 3, 17);
                 setSource(cr, app.color("primary"));
                 cairo_set_line_width(cr, 3);
@@ -1487,10 +1750,11 @@ void drawSelector(App& app) {
             }
         }
 
-    if (totalRows(sel) > kVisRows && sel.overGrid) {
-        const double trackH = kVisRows * kTileH + (kVisRows - 1) * kTileGap;
-        const double thumbH = std::max(24.0, trackH * kVisRows / totalRows(sel));
-        const double thumbY = sel.gridY + (trackH - thumbH) * sel.scrollRow / std::max(1, maxScrollRow(sel));
+    cairo_restore(cr);
+    if (const int last = maxScrollRow(sel); last > 0 && sel.overGrid) {
+        const auto& rows = gridOf(sel).rows;
+        const double all = rows.back().y + rows.back().h, thumbH = std::max(24.0, kGridH * kGridH / all);
+        const double thumbY = sel.gridY + (kGridH - thumbH) * sel.scrollRow / last;
         roundedRect(cr, kSelW - 12, thumbY, 4, thumbH, 2);
         setSource(cr, app.color("outline"), 0.7);
         cairo_fill(cr);
@@ -1585,16 +1849,17 @@ void drawSelector(App& app) {
         std::string kpTip;
         if (sel.hoverBtn >= kKpButton && sel.hoverTile >= 0 && sel.hoverTile < static_cast<int>(sel.files.size()))
             if (const OnlineItem* item = onlineItemFor(sel, sel.files[sel.hoverTile])) {
-                const int rel = sel.hoverTile - sel.scrollRow * kCols;
-                const auto buttons = kpButtons(sel, *item, tileRect(sel, rel / kCols, rel % kCols));
+                const auto buttons = kpButtons(sel, *item, tileRect(sel, sel.hoverTile));
                 if (const size_t b = static_cast<size_t>(sel.hoverBtn - kKpButton); b < buttons.size()) { kpTip = buttons[b].tip; tileBtn = buttons[b].rect; tip = kpTip.c_str(); }
             }
-        if (sel.hoverBtn == 0) tip = "Right-click: choose folders and file types";
+        if (sel.hoverBtn == 0) tip = sel.multi ? "New pictures for the random tiles (all, if none is). Right-click: choose folders" : "Right-click: choose folders and file types";
+        if (sel.hoverBtn == 13 && sel.hoverTile >= 0 && isSetTile(sel.files[sel.hoverTile])) tip = "Remove from the list";
+        if (sel.hoverBtn == kTileFit) tip = "Whole picture or filling the tile";
+        if (sel.hoverBtn == kTileEdit) tip = "Edit the tiles on the desktop";
         if ((sel.hoverBtn == 11 || sel.hoverBtn == 12 || sel.hoverBtn == 13) && sel.hoverTile >= 0) {
-            const int rel = sel.hoverTile - sel.scrollRow * kCols;
-            tileBtn = tileDlBtn(tileRect(sel, rel / kCols, rel % kCols), sel.hoverBtn == 13 ? 1 : sel.hoverBtn - 11);
+            tileBtn = tileDlBtn(tileRect(sel, sel.hoverTile), sel.hoverBtn == 13 ? 1 : sel.hoverBtn - 11);
         }
-        const Rect* anchor = sel.hoverBtn == 5 ? &G.close : sel.hoverBtn == 4 ? &G.pick : sel.hoverBtn == 2 ? &G.folder : (sel.hoverBtn >= 11 && sel.hoverBtn <= 13) || sel.hoverBtn >= kKpButton ? &tileBtn : sel.hoverBtn == 0 ? &G.shuffle : &G.fav;
+        const Rect* anchor = sel.hoverBtn == kTileFit ? &G.fit : sel.hoverBtn == kTileEdit ? &G.edit : sel.hoverBtn == 5 ? &G.close : sel.hoverBtn == 4 ? &G.pick : sel.hoverBtn == 2 ? &G.folder : (sel.hoverBtn >= 11 && sel.hoverBtn <= 13) || sel.hoverBtn >= kKpButton ? &tileBtn : sel.hoverBtn == 0 ? &G.shuffle : &G.fav;
         if (tip) bubbleShow(sel.bubble, std::string("btn") + std::to_string(sel.hoverBtn) + tip, tip, anchor->x, anchor->y, anchor->w, anchor->h, kSelW, kSelH);
         else bubbleHide(sel.bubble);
         const Color bg = app.color("inverse_surface"), fg = app.color("inverse_on_surface");
@@ -1646,6 +1911,8 @@ void closeSelector(App& app) {
     sel.configured = false;
     sel.anim = PopAnim{};
     sel.thumbs.clear();
+    for (auto& [path, img] : sel.minis) if (img) cairo_surface_destroy(img);
+    sel.minis.clear();
     sel.requested.clear();
     sel.jobs.clear();
     sel.allFiles.clear();
@@ -1688,6 +1955,8 @@ void openSelector(App& app, const std::string& connector = {}) {
     sel.cats.push_back({"All", "all"});
     sel.cats.push_back({"Favorites", "fav"});
     sel.cats.push_back({"Recent", "recent"});
+    sel.cats.push_back({"Sets", "sets"});
+    sel.cats.push_back({"Layouts", "layouts"});
     sel.videoOnly.clear();
     const std::string videoRoot = expandHome(app.cfg.videoDir);
     {
@@ -1703,6 +1972,7 @@ void openSelector(App& app, const std::string& connector = {}) {
     if (app.cfg.selectorFolders == "sidebar") readFolderTree(sel, root);
     for (const auto& [id, name] : kOnlineProviders) sel.cats.push_back({name, "online:" + id});
     sortNewestFirst(sel.allFiles);
+    readAspects(sel.allFiles);
     sel.favs = readPathList(wpListFile("wallpaper-favorites.txt"));
     sel.recents = readPathList(wpListFile("wallpaper-recent.txt"));
     sel.cat = 0;
@@ -1711,6 +1981,8 @@ void openSelector(App& app, const std::string& connector = {}) {
     refreshWallpaperTargets(app);
     if (std::find(sel.wallpaperTargets.begin(), sel.wallpaperTargets.end(), connector) != sel.wallpaperTargets.end())
         sel.wallpaperTarget = connector;
+    if (const Bar* bar = mainBar(app); bar && bar->wpW > 0 && bar->wpH > 0) sel.screenAspect = std::clamp(double(bar->wpW) / bar->wpH, 0.5, 3.6);
+    selectorTileSync(app);
     sel.navScroll = 0;
     sel.navAnim.snap(0);
     sel.query.clear();
@@ -1725,11 +1997,10 @@ void openSelector(App& app, const std::string& connector = {}) {
     layoutFolderRows(app);
     rebuildSelectorList(app);
     sel.kbFocus = false;
-    for (size_t i = 0; i < sel.files.size(); i++)
-        if (sel.files[i] == selectorWallpaper(app)) {
-            sel.scrollRow = std::clamp(static_cast<int>(i) / kCols - 1, 0, maxScrollRow(sel));
-            sel.focusIdx = static_cast<int>(i);
-        }
+    if (const auto at = std::find(sel.files.begin(), sel.files.end(), selectorWallpaper(app)); at != sel.files.end()) {
+        sel.focusIdx = static_cast<int>(at - sel.files.begin());
+        showTile(sel, sel.focusIdx);
+    }
     sel.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, sel.scale, sel.surface, [&app] { drawSelector(app); });
     wl_output* selectedOutput = nullptr;
@@ -1795,7 +2066,7 @@ void rememberWallpaper(App& app, const std::string& wallpaper) {
     std::vector<std::string> rec = sel.open() ? sel.recents : readPathList(wpListFile("wallpaper-recent.txt"));
     rec.erase(std::remove(rec.begin(), rec.end(), wallpaper), rec.end());
     rec.insert(rec.begin(), wallpaper);
-    if (rec.size() > 30) rec.resize(30);
+    if (rec.size() > kMaxRecents) rec.resize(kMaxRecents);
     writePathList(wpListFile("wallpaper-recent.txt"), rec);
     if (sel.open()) sel.recents = rec;
 }
@@ -1803,8 +2074,8 @@ void rememberWallpaper(App& app, const std::string& wallpaper) {
 void applyWallpaperDestination(App& app, const std::string& wallpaper, const WallpaperDestination& destination) {
     if (wallpaper.empty()) return;
     if (destination.tile) {
-        if (isVideoPath(wallpaper)) app.sel.onlineError = "A tile shows a picture, not a video.";
-        else editCollageTile(app, destination.connector, destination.tile, [&](CollageNode& n) { setTilePicture(n, wallpaper); });
+        if (isVideoPath(wallpaper)) app.sel.onlineError = "A video plays over the whole screen: choose Single first.";
+        else editCollageTile(app, destination.connector, destination.tile, [&](CollageNode& n) { setTilePicture(n, wallpaper); if (destination.fit >= 0) n.fit = destination.fit; });
         return;
     }
     if (wallpaper == app.wallpaper || !destination.connector.empty()) stopYoutube();
@@ -1829,6 +2100,11 @@ void applyWallpaperDestination(App& app, const std::string& wallpaper, const Wal
 
 void applyTheme(App& app, const std::string& wallpaper) {
     if (wallpaper.empty()) return;
+    // Multiple wallpapers: the wallpaper is the picture of the starred tile (collageSync makes it that).
+    if (app.cfg.collage && wallpaper != app.wallpaper && !isVideoPath(wallpaper) && wallpaper.find("/end4pC/video-stills/") == std::string::npos) {
+        editCollageTile(app, "", app.cfg.collagePrimary, [&](CollageNode& n) { const bool random = n.random; setTilePicture(n, wallpaper); n.random = random; });
+        return;
+    }
     // The still picture of the playing video (dark/light switch and the like re-apply app.wallpaper): the palette changes, the video stays.
     if (wallpaper.find("/end4pC/video-stills/") != std::string::npos) {
         changeWallpaper(app, wallpaper);
@@ -1867,10 +2143,21 @@ void selectorMotion(App& app);
 
 void askTrash(App& app, const std::string& path) {
     Selector& sel = app.sel;
-    if (path.empty() || isOnlineTile(path)) return;
+    if (path.empty() || isOnlineTile(path) || isLayoutTile(path)) return;
+    if (isSetTile(path)) {  // (only the card goes, not the pictures)
+        std::erase(sel.recents, path);
+        std::erase(sel.favs, path);
+        writePathList(wpListFile("wallpaper-recent.txt"), sel.recents);
+        writePathList(wpListFile("wallpaper-favorites.txt"), sel.favs);
+        const int keep = sel.scrollRow;
+        rebuildSelectorList(app);
+        sel.scrollRow = std::clamp(keep, 0, maxScrollRow(sel));
+        return;
+    }
+    const std::vector<std::string> onTiles = collageImagePaths(collageNow(app));
     sel.onlineNote.clear();
     sel.onlineError.clear();
-    if (path == app.wallpaper || std::any_of(app.monitorWallpapers.begin(), app.monitorWallpapers.end(),
+    if (path == app.wallpaper || (app.cfg.collage && std::find(onTiles.begin(), onTiles.end(), path) != onTiles.end()) || std::any_of(app.monitorWallpapers.begin(), app.monitorWallpapers.end(),
         [&](const auto& assignment) { return assignment.second == path; })) { sel.onlineError = "That is the wallpaper in use: choose another one first."; return; }
     sel.confirmPath = path;
     sel.hoverBtn = -1;
@@ -1950,22 +2237,22 @@ void selectCategory(App& app, int idx) {
 void randomRun(const std::vector<std::string>& args);
 void chooseSelectorWallpaper(App& app, const std::string& path) {
     auto& sel = app.sel;
+    if (isSetTile(path)) { applySet(app, sel.wallpaperTarget, setOf(app, path)); return; }
+    if (isLayoutTile(path)) { applyLayout(app, sel.wallpaperTarget, static_cast<size_t>(std::atoi(path.c_str() + 7))); return; }
+    selectorTileSync(app);
     WallpaperDestination destination;
     if (app.cfg.perMonitorWallpapers && !isVideoPath(path)) destination.connector = sel.wallpaperTarget;
-    if (sel.tile) destination = {sel.tileConnector, sel.tile};
+    if (sel.tile) destination = {sel.wallpaperTarget, sel.tile};
     sel.wallpaperMenuOpen = false;
     if (const auto* online = onlineItemFor(sel, path)) onlineDownload(app, *online, true, std::move(destination));
     else if (!isOnlineTile(path)) applyWallpaperDestination(app, path, destination);
-    if (sel.tile && !isVideoPath(path)) retractSelector(app);
+    if (sel.tile && g_te.surface && !isVideoPath(path)) retractSelector(app);  // (back to the tiles on the desktop)
 }
 
-// Shuffle: a random wallpaper, or the tile being chosen for becomes a random one.
+// Shuffle: another wallpaper, or new pictures for the random tiles (shortcut: a monitor's own layout only gets one for the chosen tile, teach wallpaper_random.py `collage monitor`).
 void selectorShuffle(App& app) {
-    Selector& sel = app.sel;
-    if (!sel.tile || !collageShared(app, sel.tileConnector)) { randomRun({"pick"}); return; }
-    editCollageTile(app, sel.tileConnector, sel.tile, [](CollageNode& n) { n.random = true; });
-    randomRun({"tile", std::to_string(sel.tile)});
-    retractSelector(app);
+    selectorTileSync(app);
+    randomRun({app.sel.multi ? collageShared(app, app.sel.wallpaperTarget) ? "tiles" : "one" : "pick"});
 }
 
 void chooseWallpaperTarget(App& app, int option) {
@@ -2090,6 +2377,20 @@ void selectorClick(App& app) {
         sel.keyReveal = !sel.keyReveal;
     } else if (sel.hoverBtn == 10) {
         onlineFetch(app, 1, false);
+    } else if (sel.hoverBtn == kOne || sel.hoverBtn == kSeveral) {
+        if (sel.multi != (sel.hoverBtn == kSeveral)) setMulti(app, sel.wallpaperTarget, !sel.multi);
+        sel.hoverBtn = -1;
+        selectorTileSync(app);
+        selectorMotion(app);
+    } else if (sel.hoverBtn >= kMiniTile && sel.hoverBtn < kMiniTile + static_cast<int>(sel.miniTiles.size())) {
+        sel.tile = sel.miniTiles[sel.hoverBtn - kMiniTile].first;
+    } else if (sel.hoverBtn == kTileFit) {
+        editCollageTile(app, sel.wallpaperTarget, sel.tile, [](CollageNode& n) { n.fit = !n.fit; n.fx = n.fy = 0.5; n.zoom = 1; });
+    } else if (sel.hoverBtn == kTileEdit) {
+        const std::string connector = sel.wallpaperTarget;
+        retractSelector(app);
+        openTileEdit(app, connector);
+        return;
     } else if (sel.hoverBtn == 0) {
         selectorShuffle(app);
     } else if (sel.hoverBtn == 5) {
@@ -2124,8 +2425,7 @@ void selectorMotion(App& app) {
         return;
     }
     const SelHit h = selectorHit(sel, app.pointerX, app.pointerY);
-    const double gridH = kVisRows * kTileH + (kVisRows - 1) * kTileGap;
-    const bool overGrid = Rect{double(kSelW - 28), double(sel.gridY), 26.0, gridH}.contains(app.pointerX, app.pointerY);
+    const bool overGrid = Rect{double(kSelW - 28), double(sel.gridY), 26.0, double(kGridH)}.contains(app.pointerX, app.pointerY);
     if (h.tile == sel.hoverTile && h.chip == sel.hoverChip && h.mode == sel.hoverMode && h.nav == sel.hoverNav && h.btn == sel.hoverBtn && overGrid == sel.overGrid) return;
     sel.overGrid = overGrid;
     sel.hoverTile = h.tile;

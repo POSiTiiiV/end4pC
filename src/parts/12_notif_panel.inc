@@ -549,13 +549,21 @@ void focusTile(App& app, int idx) {
     Selector& sel = app.sel;
     sel.focusIdx = std::clamp(idx, 0, static_cast<int>(sel.files.size()) - 1);
     sel.kbFocus = true;
-    const int row = sel.focusIdx / kCols;
-    if (row < sel.scrollRow) sel.scrollRow = row;
-    else if (row >= sel.scrollRow + kVisRows) sel.scrollRow = row - kVisRows + 1;
-    sel.scrollRow = std::clamp(sel.scrollRow, 0, maxScrollRow(sel));
+    showTile(sel, sel.focusIdx);
     sel.hoverTile = -1;
     drawSelector(app);
     onlineMaybeMore(app);
+}
+
+// The tile that is `rows` rows further down (or up), under this one.
+int tileBelow(const Selector& sel, int idx, int rows) {
+    const Grid& g = gridOf(sel);
+    if (g.rows.empty()) return idx;
+    const GridRow& row = g.rows[std::clamp(rowOfTile(sel, idx) + rows, 0, static_cast<int>(g.rows.size()) - 1)];
+    const auto middle = [&](int i) { return g.cells[i].x + g.cells[i].w / 2; };
+    int best = row.first;
+    for (int i = row.first; i < row.first + row.count; i++) if (std::fabs(middle(i) - middle(idx)) < std::fabs(middle(best) - middle(idx))) best = i;
+    return best;
 }
 
 bool selectorKey(App& app, uint32_t key) {
@@ -666,10 +674,10 @@ bool selectorKey(App& app, uint32_t key) {
     switch (key) {
         case kKeyLeft: focusTile(app, cur - 1); return true;
         case kKeyRight: focusTile(app, cur + 1); return true;
-        case kKeyUp: focusTile(app, cur - kCols); return true;
-        case kKeyDown: focusTile(app, cur + kCols); return true;
-        case kKeyPageUp: focusTile(app, cur - kCols * kVisRows); return true;
-        case kKeyPageDown: focusTile(app, cur + kCols * kVisRows); return true;
+        case kKeyUp: focusTile(app, tileBelow(sel, cur, -1)); return true;
+        case kKeyDown: focusTile(app, tileBelow(sel, cur, 1)); return true;
+        case kKeyPageUp: focusTile(app, tileBelow(sel, cur, -2)); return true;
+        case kKeyPageDown: focusTile(app, tileBelow(sel, cur, 2)); return true;
         case kKeyHome: focusTile(app, 0); return true;
         case kKeyEnd: focusTile(app, static_cast<int>(sel.files.size()) - 1); return true;
         case kKeyEnter:

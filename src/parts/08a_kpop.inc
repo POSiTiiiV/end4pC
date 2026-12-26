@@ -44,7 +44,7 @@ void stopYoutube() {
 
 std::vector<Rect> kpLayoutChips(const Selector& sel, const Rect& hero) {
     constexpr double kH = 28, kGap = 6;
-    constexpr int kRows = 4;
+    const int kRows = sel.multi ? 6 : 4;  // (less wide beside the small screen)
     const double left = hero.x + 28, right = hero.x + hero.w - 28 - 46 - 16;  // (the pipette is at the right)
     std::vector<Rect> rects;
     double x = left;
@@ -82,7 +82,7 @@ std::vector<KpButton> kpButtons(const Selector& sel, const OnlineItem& it, const
         bottom.push_back({"playlist", "playlist-minimalistic-3", flag('p') ? "Remove from My playlist" : "Add to My playlist (Shift+click)", {}});
         if (!queueView || flag('c')) bottom.push_back({"ctrl", "list-arrow-up-minimalistic", flag('q') ? "Remove from Up next" : "Play next (Ctrl+click)", {}});
     }
-    for (size_t i = 0; i < top.size(); i++) top[i].rect = {t.x + t.w - 8 - 32.0 * (top.size() - i) + 4, t.y + 8, 28, 28};
+    for (size_t i = 0; i < top.size(); i++) top[i].rect = {t.x + t.w - 4 - std::min(32.0, (t.w - 8) / top.size()) * (top.size() - i), t.y + 8, 28, 28};
     for (size_t i = 0; i < bottom.size(); i++) bottom[i].rect = tileDlBtn(t, static_cast<int>(i + 2 - bottom.size()));
     top.insert(top.end(), bottom.begin(), bottom.end());
     return top;
@@ -110,6 +110,8 @@ void kpStartPreview(App& app, const OnlineItem& item) {
     sel.previewReady = false;
     sel.previewOld = app.wallpaper;
     sel.previewLabel = item.title;
+    sel.previewTile = sel.tile;
+    for (const CollageTile& t : collageTiles(collageNow(app), 100, 100)) if (t.id == sel.tile) sel.previewFit = t.fit;
     stopYoutube();  // a video would cover the photo
     if (videoWallpaperOn()) videoWallpaper("hide");
     kpResize(app, true);
@@ -119,6 +121,7 @@ void kpStartPreview(App& app, const OnlineItem& item) {
 void kpRestoreWallpaper(App& app) {
     Selector& sel = app.sel;
     if (sel.previewOld.empty()) return;
+    if (!sel.previewPath.empty()) { sel.previewPath.clear(); collageSync(app); }
     if (app.wallpaper != sel.previewOld) {
         changeWallpaper(app, sel.previewOld);
         runPalette(app, sel.previewOld);
@@ -191,9 +194,15 @@ void kpStripMotion(App& app) {
     drawSelector(app);
     updateCursor(app);
 }
+void kpFit(App& app) {
+    if (!app.sel.previewReady) return;
+    if (!app.sel.previewTile) { runDetached({"python3", "-I", scriptPath("wallpaper_fit.py").c_str(), "next"}); return; }
+    app.sel.previewFit = !app.sel.previewFit;
+    collageSync(app);
+}
 void kpStripClick(App& app) {
     const int hit = kpStripHit(app);
-    if (hit == 0 && app.sel.previewReady) runDetached({"python3", "-I", scriptPath("wallpaper_fit.py").c_str(), "next"});
+    if (hit == 0) kpFit(app);
     else if (hit > 0) kpEndPreview(app, hit == 1);
 }
 
@@ -209,7 +218,9 @@ void kpActivate(App& app, int tile, std::string verb) {
     const OnlineItem* item = onlineItemFor(sel, sel.files[tile]);
     if (!item) return;
     if (sel.onlineProvider == "kpopping" && verb == "ctrl") verb = "click";
-    if (sel.onlineProvider == "kpopping" && verb == "click" && sel.tile) verb = "shift";  // (for a tile: saved and used, without the preview)
+    selectorTileSync(app);
+    // shortcut: a tile of a monitor's own layout is not previewed, it gets the photo at once; put previewPath into monitorCollages when somebody needs it
+    if (sel.onlineProvider == "kpopping" && verb == "click" && sel.tile && !collageShared(app, sel.wallpaperTarget)) verb = "shift";
     if (sel.onlineProvider == "kpopping" && verb == "click") kpStartPreview(app, *item);
     else kpDo(app, verb, item->id);
 }
@@ -252,7 +263,7 @@ bool kpKey(App& app, uint32_t key) {
     Selector& sel = app.sel;
     if (sel.previewing) {
         if (key == kEnter || key == kPad) kpEndPreview(app, true);
-        else if (key == 33 && sel.previewReady) runDetached({"python3", "-I", scriptPath("wallpaper_fit.py").c_str(), "next"});  // F
+        else if (key == 33) kpFit(app);  // F
         return true;
     }
     if (!isKpop(sel.onlineProvider) || sel.query != sel.onlineQuery || sel.files.empty()) return false;
@@ -287,12 +298,15 @@ void kpEvent(App& app, const OnlineEvent& ev) {
         const std::string arg = f.size() > 1 ? f[1] : "";
         if (what == "wallpaper") {  // (also when the selector is closed by now)
             sel.previewOld.clear();
+            const bool tried = !sel.previewPath.empty();
+            sel.previewPath.clear();
             if (sel.open() && std::find(sel.allFiles.begin(), sel.allFiles.end(), arg) == sel.allFiles.end()) sel.allFiles.insert(sel.allFiles.begin(), arg);
             WallpaperDestination to;
             if (sel.open() && app.cfg.perMonitorWallpapers && !isVideoPath(arg)) to.connector = sel.wallpaperTarget;
-            if (sel.tile) to = {sel.tileConnector, sel.tile};
+            selectorTileSync(app);
+            if (sel.tile) to = {sel.wallpaperTarget, tried ? sel.previewTile : sel.tile, tried ? sel.previewFit : -1};
             applyWallpaperDestination(app, arg, to);
-            if (sel.tile && sel.open()) { retractSelector(app); return; }
+            if (sel.tile && g_te.surface && sel.open()) { retractSelector(app); return; }
             continue;
         }
         if (what == "error" && !sel.previewOld.empty() && ev.gen == 0) {  // the photo could not be loaded or saved
@@ -302,6 +316,7 @@ void kpEvent(App& app, const OnlineEvent& ev) {
         }
         if (what == "preview" && sel.previewing) {
             sel.previewReady = true;
+            if (sel.previewTile) { sel.previewPath = arg; collageSync(app); continue; }
             changeWallpaper(app, arg);
             runPalette(app, arg);
             continue;
@@ -356,7 +371,7 @@ void kpEvent(App& app, const OnlineEvent& ev) {
         }
         sel.hoverTile = -1;
         if (!sel.kbFocus && !sel.previewing) selectorMotion(app);
-        if (sel.files.size() < static_cast<size_t>(kCols * kVisRows) && sel.onlinePage < 4) onlineMaybeMore(app);  // a strict filter: fill the screen
+        if (maxScrollRow(sel) == 0 && sel.onlinePage < 4) onlineMaybeMore(app);  // a strict filter: fill the screen
     }
     if (again && !sel.previewing) {
         sel.kpKeepScroll = keep;

@@ -944,8 +944,15 @@ struct Selector {
     std::string kpStatus, kpPlaying, kpProgress;  // (kpProgress: "12/30" while albums load)
     std::chrono::steady_clock::time_point kpPollAt{}, kpTypeAt = std::chrono::steady_clock::time_point::max();  // (kpTypeAt: when what was typed is searched)
     bool kpKeepScroll = false;
-    int tile = 0;  // choosing the picture of this tile of the collage, not the wallpaper (0), on this monitor
-    std::string tileConnector;
+    // Multiple wallpapers: what is picked goes to `tile` (0: there is one wallpaper), a tile of the small screen in the banner.
+    bool multi = false;
+    int tile = 0;
+    double screenAspect = 16.0 / 9;
+    std::vector<std::pair<int, Rect>> miniTiles;
+    std::map<std::string, cairo_surface_t*> minis;  // whole pictures for the small screens (sharper than `thumbs`)
+    int previewTile = 0;  // the photo tried out is in this tile
+    bool previewFit = false;
+    std::string previewPath;
     bool randomPanel = false;  // the choices of Shuffle are shown instead of its button
     bool previewing = false, previewReady = false;
     std::string previewLabel, previewOld;

@@ -6,7 +6,8 @@
   wallpaper_random.py chips [OPEN_DIR]   the choices, for the picker's panel; OPEN_DIR can be added
   wallpaper_random.py chip TYPE [OPEN_DIR]  toggle one: type:image, dir:/path, type: or dir: alone = all
   wallpaper_random.py folders DIR...     set the folders
-  wallpaper_random.py tiles              only the tiles of the collage that are set to random (the other picks do these too)
+  wallpaper_random.py one                like pick, whatever the collage has
+  wallpaper_random.py tiles              the tiles of the collage that are set to random, all of them when none is (the picks do this when the collage is on)
   wallpaper_random.py tile ID            only that tile
   wallpaper_random.py layout TREE        set this layout, with pictures on its random tiles that have none
 """
@@ -69,7 +70,7 @@ def chips(saved, top, open_dir):
 
 def shuffle_tiles(node, files, only=None):
     """Gives the random tiles ("rnd") pictures from `files`, all different while they last. True when something changed.
-    only: None = all of them, an id = that tile, "empty" = those without a picture."""
+    only: None = all of them (every tile when none is random), an id = that tile, "empty" = those without a picture."""
     leaves, todo = [], [node]
     while todo:
         n = todo.pop()
@@ -78,6 +79,7 @@ def shuffle_tiles(node, files, only=None):
         else:
             todo += [n["a"], n["b"]]
     turn = [n for n in leaves if n.get("rnd") and (not n.get("img") if only == "empty" else only in (None, n["id"]))]
+    turn = turn or (leaves if only is None else [])
     fresh = [f for f in files if f not in {n.get("img") for n in leaves}] or files
     if not turn or not files:
         return False
@@ -129,16 +131,18 @@ def main(a):
             print("chip", kind, label, int(on), sep="\t")
         print("status", f"{len(files)} wallpapers for Shuffle and Super+Shift+W", sep="\t")
         return
-    if a[:1] in ([], ["pick"], ["tiles"], ["tile"], ["layout"]):
+    now, on_tiles = "", set()
+    if a[:1] in ([], ["pick"], ["one"], ["tiles"], ["tile"], ["layout"]):
         now = subprocess.run([SHELL, "wallpaper"], capture_output=True, text=True).stdout.strip()
         images = [f for f in pool(saved.get("folders") or [top], ["image"]) if f != now]
+    if a[:1] in ([], ["pick"], ["tiles"], ["tile"], ["layout"]):
         on_tiles = shuffle_collage(images, int(a[1]) if a[:1] == ["tile"] else "empty" if a[:1] == ["layout"] else None, a[1] if a[:1] == ["layout"] else None)
-    if a[:1] in (["tiles"], ["tile"], ["layout"]):
+    if on_tiles or a[:1] in (["tiles"], ["tile"], ["layout"]):  # (with a collage on, the starred tile is the wallpaper)
         return
     files = [f for f in files if f != now and f not in on_tiles] or [f for f in files if f != now]
     if not files:
         subprocess.run(["notify-send", "-a", "Wallpaper", "No wallpapers to pick from", "Nothing matches the Shuffle choices in the wallpaper picker (right-click Shuffle)."])
-    elif a[:1] == ["pick"]:
+    elif a[:1] in (["pick"], ["one"]):
         print("wallpaper", random.choice(files), sep="\t")
     else:
         subprocess.run([SHELL, "applytheme " + random.choice(files)])
