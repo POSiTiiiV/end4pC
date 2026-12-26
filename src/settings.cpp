@@ -1598,7 +1598,7 @@ void loadThemeAccents();
 std::vector<ThemeInfo> g_themes;
 std::string g_themesMode;
 time_t g_themesStamp = 0;
-struct PresetInfo { std::string name, desc, wall, mode, scheme, theme, imported, text; bool builtin = false; };
+struct PresetInfo { std::string name, desc, wall, mode, scheme, theme, imported, text; bool builtin = false, inUse = false; };
 std::vector<PresetInfo> g_presets, g_barPresets;
 std::string g_presetConfirm;
 std::map<std::string, cairo_surface_t*> g_presetThumbs;
@@ -1642,12 +1642,33 @@ void loadPresets() {
     g.dirty = true;
 }
 
+// Whether the config has every setting of a preset just as the preset has it. (Both without blanks: each `"key":value` of the preset is looked up.)
+bool presetInUse(const std::string& preset, const std::string& config) {
+    int depth = 0;
+    bool any = false;
+    for (size_t i = 0, from = 1; i < preset.size(); i++) {
+        const char c = preset[i];
+        if (c == '"') { i = preset.find('"', i + 1); if (i == std::string::npos) return false; continue; }
+        if (c == '{' || c == '[') depth++;
+        if (c == '}' || c == ']') depth--;
+        if (depth > 1 || (c != ',' && depth > 0) || (c == ']')) continue;
+        const std::string part = preset.substr(from, i - from);
+        from = i + 1;
+        if (part.starts_with("\"_")) continue;
+        const size_t at = config.find(part), end = at + part.size();
+        if (part.empty() || at == std::string::npos || (config[end] != ',' && config[end] != '}')) return false;
+        any = true;
+    }
+    return any;
+}
+std::string noBlanks(std::string s) { std::erase_if(s, [](unsigned char c) { return std::isspace(c); }); return s; }
 // The styles of presets/bars that fit the edge the bar is on.
 void loadBarPresets() {
     Row* r = hyprRow("barPresets");
     if (!r) return;
     std::vector<std::pair<int, PresetInfo>> found;
     std::error_code ec;
+    const std::string config = noBlanks(readFile(configPath()));
     for (const auto& entry : std::filesystem::directory_iterator(projectDir() + "/presets/bars", ec)) {
         if (entry.path().extension() != ".json") continue;
         PresetInfo p;
@@ -1656,6 +1677,7 @@ void loadBarPresets() {
         p.name = entry.path().stem().string();
         p.desc = jsonString(p.text, "description", "");
         p.builtin = true;
+        p.inUse = presetInUse(noBlanks(p.text), config);
         std::string order;
         jsonValue(p.text, "order", order);
         found.emplace_back(std::atoi(order.c_str()), std::move(p));
@@ -4243,6 +4265,12 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                 rrect(cr, x, cy0, tcw, tch, 24);
                 src(cr, hot ? mix(primary, chip, 0.12) : chip);
                 cairo_fill(cr);
+                if (pr.inUse) {
+                    rrect(cr, x + 1.5, cy0 + 1.5, tcw - 3, tch - 3, 22.5);
+                    src(cr, primary);
+                    cairo_set_line_width(cr, 3);
+                    cairo_stroke(cr);
+                }
                 const double px = x + 10, py = cy0 + 10, pw = tcw - 20, ph = tch - 20 - 68;
                 cairo_save(cr);
                 rrect(cr, px, py, pw, ph, 16);
@@ -4265,12 +4293,13 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                 double badgeW = 0;
                 if (pr.builtin) {
                     double bw = 0, bh = 0;
-                    measure(i18n::tr("built-in"), 9, false, 0, bw, bh);
+                    const std::string tag = i18n::tr(pr.inUse ? "In use" : "built-in");
+                    measure(tag, 9, pr.inUse, 0, bw, bh);
                     badgeW = bw + 10;
                     rrect(cr, x + tcw - 12 - badgeW, cy0 + tch - 68, badgeW, bh + 4, (bh + 4) / 2);
-                    src(cr, g.color("surface_container_highest"));
+                    src(cr, pr.inUse ? primary : g.color("surface_container_highest"));
                     cairo_fill(cr);
-                    text(cr, i18n::tr("built-in"), x + tcw - 12 - badgeW + 5, cy0 + tch - 66, 9, false, variant);
+                    text(cr, tag, x + tcw - 12 - badgeW + 5, cy0 + tch - 66, 9, pr.inUse, pr.inUse ? g.color("on_primary") : variant);
                 }
                 textFit(cr, pr.name, x + 14, cy0 + tch - 68, tcw - 26 - (badgeW > 0 ? badgeW + 4 : 0), 13, true, onSurface, 1);
                 std::string sub = pr.desc;
@@ -6262,7 +6291,20 @@ void onTopConfigure(void*, xdg_toplevel*, int32_t w, int32_t h, wl_array* states
     if (w > 0 && h > 0) { g.width = std::max(720, w); g.height = std::max(480, h); }
     g.dirty = true;
 }
-void onTopClose(void*, xdg_toplevel*) { g.running = false; }
+const char* g_closedBy = "its own button or key";  // (noted in settings-closed.txt)
+void onTopClose(void*, xdg_toplevel*) { g_closedBy = "the compositor asked"; g.running = false; }
+volatile sig_atomic_t g_term = 0;
+char g_termBy[160] = "";
+void onTerm(int, siginfo_t* info, void*) {
+    char path[40];
+    std::snprintf(path, sizeof path, "/proc/%d/cmdline", static_cast<int>(info->si_pid));
+    if (const int fd = open(path, O_RDONLY | O_CLOEXEC); fd >= 0) {  // (now: a pkill is gone a moment later)
+        const ssize_t n = read(fd, g_termBy, sizeof g_termBy - 1);
+        for (ssize_t i = 0; i < n; i++) if (!g_termBy[i]) g_termBy[i] = ' ';
+        close(fd);
+    }
+    g_term = 1;
+}
 const xdg_toplevel_listener kToplevelListener = {onTopConfigure, onTopClose, nullptr, nullptr};
 
 void onPEnter(void*, wl_pointer*, uint32_t serial, wl_surface*, wl_fixed_t x, wl_fixed_t y) {
@@ -6490,7 +6532,11 @@ int main(int argc, char** argv) {
     xdg_toplevel_set_min_size(g.toplevel, 720, 480);
     wl_surface_commit(g.surface);
 
-    while (g.running) {
+    struct sigaction term = {};
+    term.sa_sigaction = onTerm;
+    term.sa_flags = SA_SIGINFO;
+    sigaction(SIGTERM, &term, nullptr);
+    while (g.running && !g_term) {
         while (wl_display_prepare_read(g.display) != 0) wl_display_dispatch_pending(g.display);
         wl_display_flush(g.display);
 
@@ -6622,6 +6668,16 @@ int main(int argc, char** argv) {
 
     if (g.focusRow >= 0) commitText();
     for (auto& frame : g_settingsMenuFrames) frame.clear();
+    if (FILE* f = std::fopen((stateDir() + "/settings-closed.txt").c_str(), "a")) {
+        const long long at = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+        if (const int e = wl_display_get_error(g.display)) {
+            const wl_interface* what = nullptr;
+            uint32_t id = 0;
+            const uint32_t code = e == EPROTO ? wl_display_get_protocol_error(g.display, &what, &id) : 0;
+            std::fprintf(f, "%lld thrown out by the compositor: %s, %s error %u\n", at, std::strerror(e), what ? what->name : "no", code);
+        } else std::fprintf(f, "%lld closed: %s%s\n", at, g_term ? "a program stopped it: " : g_closedBy, g_term ? g_termBy : "");
+        std::fclose(f);
+    }
     wl_display_disconnect(g.display);
     return 0;
 }
