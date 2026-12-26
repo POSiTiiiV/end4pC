@@ -252,12 +252,15 @@ void drawHeader(cairo_t* cr, int W) {
     winctl::buttons(rx, h, BtnMinimize, BtnMaximize, [&](double bx, int id, const char* ic) { discButton(cr, {bx, y, h, h}, id, ic); });
     const double settingsX = rx, sortX = settingsX - 6 - h;
     const double splitX = sortX - 6 - h;
+    const bool addTab = !g.pick.on && g.tabs.size() == 1 && W >= 900;  // (with several tabs the button is in their strip)
     const bool repo = !g.pick.on && isRepoRoot(pane().cwd);
     const double gitX = splitX - 6 - h;
-    const double leftEdge = g.pick.on ? sortX : repo ? gitX : splitX;
+    const double tabX = (repo ? gitX : splitX) - 6 - h;
+    const double leftEdge = g.pick.on ? sortX : addTab ? tabX : repo ? gitX : splitX;
     const double searchW = g.split ? leftEdge - 12 - x : std::clamp(W * 0.2, 150.0, 260.0);
     const double searchX = leftEdge - 12 - searchW;
     if (!g.split) drawCrumbs(cr, {x, y, searchX - 12 - x, h});
+    if (addTab) discButton(cr, {tabX, y, h, h}, BtnNewTab, "add-circle");
     if (repo) discButton(cr, {gitX, y, h, h}, BtnGit, "branching-paths-up", dashboardOpen());
     if (!g.pick.on) discButton(cr, {splitX, y, h, h}, BtnSplit, "mirror-left", g.split);
     drawField(cr, {searchX, y, searchW, h}, SearchField, pane().search, 1, i18n::tr("Search"), true);
@@ -1185,6 +1188,41 @@ void drawScrollbar(cairo_t* cr, const Rect& area) {
     cairo_fill(cr);
 }
 
+// ---- the tabs --------------------------------------------------------------------------------------------------------------------------
+const std::string& tabFolder(int i) {
+    if (i == g.tab) return g.panes[g.activePane].cwd;
+    const Tab& t = g.tabs[static_cast<size_t>(i)];
+    return t.panes[t.activePane].cwd;
+}
+
+// shortcut: many tabs shrink to fit instead of scrolling, add a scroll if more than about 20 are ever open.
+void drawTabs(cairo_t* cr, const Rect& strip) {
+    const int n = static_cast<int>(g.tabs.size());
+    const double gap = 6, w = std::clamp((strip.w - strip.h - n * gap) / n, 24.0, 220.0);
+    for (int i = 0; i < n; ++i) {
+        const Rect r{strip.x + i * (w + gap), strip.y, w, strip.h};
+        const Rect x{r.x + r.w - 30, r.y + (r.h - 24) / 2, 24, 24};
+        const bool current = i == g.tab, closable = w >= 90;
+        const bool over = hot(r, TabRow, i), overX = closable && hot(x, TabClose, i);
+        const Color fg = color(current ? "on_secondary_container" : "on_surface"), bg = color(current ? "secondary_container" : "surface_container");
+        src(cr, over || overX ? mix(fg, bg, 0.08) : bg);
+        rrect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+        cairo_fill(cr);
+        const std::string& path = tabFolder(i);
+        const bool home = path == homeDir(), trash = path == trashFiles();
+        const std::string label = home ? i18n::tr("Home") : trash ? i18n::tr("Trash") : path == "/" ? path : fs::path(path).filename().string();
+        const double lead = w >= 60 ? 36 : 8;
+        if (w >= 60) icon(cr, home ? "home-smile" : trash ? "trash-bin-minimalistic" : "folder", r.x + 12, r.y + (r.h - 18) / 2, 18, fg, current ? 1 : 0.75);
+        text(cr, label, r.x + lead, r.y + (r.h - textHeight(label, 14, current)) / 2, 14, current, fg, current ? 1 : 0.85, w - lead - (closable ? 34 : 8));
+        if (closable) {
+            if (overX) { src(cr, fg, 0.14); cairo_arc(cr, x.x + 12, x.y + 12, 12, 0, 2 * M_PI); cairo_fill(cr); }
+            icon(cr, "close-circle", x.x + 3, x.y + 3, 18, fg, overX ? 1 : 0.6);
+        }
+        if (g.dndActive && g.dndOk && g.dndTab == i) dndRing(cr, r, r.h / 2);
+    }
+    discButton(cr, {strip.x + n * (w + gap), strip.y, strip.h, strip.h}, BtnNewTab, "add-circle");
+}
+
 void drawContent(cairo_t* cr, const Rect& card) {
     Pane& p = pane();
     p.card = card;
@@ -1556,7 +1594,8 @@ void drawWindow(cairo_t* cr, int W, int H) {
     cairo_fill(cr);
     drawHeader(cr, W);
     double x = kPad;
-    const double top = kPad + 44 + 12, bottom = H - kPad;
+    double top = kPad + 44 + 12;
+    const double bottom = H - kPad;
     if (g.placesOpen) {
         const double sidebarW = g.compactPlaces ? 200 : kSideW;
         g.sidebar = {x, top, sidebarW, bottom - top};
@@ -1567,6 +1606,10 @@ void drawWindow(cairo_t* cr, int W, int H) {
         g_sideRows.clear();
     }
     const double width = W - kPad - x;
+    if (g.tabs.size() > 1) {
+        drawTabs(cr, {x, top, width, 36});
+        top += 36 + 8;
+    }
     if (g.split) {
         const double half = (width - 12) / 2;
         g.hitPane = 0;

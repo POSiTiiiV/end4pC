@@ -150,6 +150,74 @@ void focusPane(int index) {
     g.dirty = true;
 }
 
+// ---- the tabs --------------------------------------------------------------------------------------------------------------------------
+// The panes on screen trade places with the ones of the tab. The inotify descriptors belong to the window, so they stay.
+void switchTab(int to) {
+    if (to == g.tab || to < 0 || to >= static_cast<int>(g.tabs.size())) return;
+    int fds[2];
+    for (int i = 0; i < 2; ++i) {
+        Pane& p = g.panes[i];
+        if (p.watch >= 0) inotify_rm_watch(p.inotifyFd, p.watch);
+        p.watch = -1;
+        p.reloadAt = {};
+        p.lasso = p.dragScroll = false;
+        p.band.reset();
+        fds[i] = p.inotifyFd;
+    }
+    const auto trade = [](Tab& t) { std::swap(g.panes, t.panes); std::swap(g.activePane, t.activePane); std::swap(g.split, t.split); };
+    trade(g.tabs[static_cast<size_t>(g.tab)]);
+    trade(g.tabs[static_cast<size_t>(to)]);
+    g.tab = to;
+    g.focus = g.fieldDragging = 0;
+    g.dragPending = g.placeDrag = false;
+    g.collapseOn = g.pressedPlace = -1;
+    g.hits.clear();
+    g.thumbs.forgetPending();
+    for (int i = 0; i < 2; ++i) {
+        Pane& p = g.panes[i];
+        p.inotifyFd = fds[i];
+        if (!g.split && i != g.activePane) continue;
+        // What changed for every folder, and on disk, while the tab was away.
+        if (!p.directoryView.showHidden) p.showHidden = g.defaultView.showHidden;
+        if (applyInheritedSort(p)) sortPaneEntries(p);
+        p.viewDirty = true;
+        p.lastClickIndex = -1;
+        p.waitingThumbs.clear();
+        p.fadingThumbs.clear();
+        g.hitPane = i;
+        watchFolder();
+        reload(true);
+    }
+    g.hitPane = -1;
+}
+
+// A new tab goes to the end. In the background it reads its folder when it is first shown.
+void openTab(const std::string& path, bool show) {
+    if (g.pick.on) return;
+    std::error_code ec;
+    const std::string target = fs::weakly_canonical(path, ec).string();
+    if (ec || !fs::is_directory(target, ec)) { say(i18n::tr("That folder cannot be opened")); return; }
+    Tab& t = g.tabs.emplace_back();
+    for (Pane& p : t.panes) {
+        static_cast<FolderView&>(p) = g.defaultView;
+        p.lister->wakeFd = p.statusProbe->wakeFd = g_wakeFd;
+    }
+    t.panes[0].cwd = target;
+    if (show) switchTab(static_cast<int>(g.tabs.size()) - 1);
+    g.dirty = true;
+}
+
+// Closing the last tab closes the window.
+void closeTab(int i) {
+    const int n = static_cast<int>(g.tabs.size());
+    if (i < 0 || i >= n) return;
+    if (n == 1) { g.running = false; return; }
+    if (i == g.tab) switchTab(i + 1 < n ? i + 1 : i - 1);
+    g.tabs.erase(g.tabs.begin() + i);
+    if (g.tab > i) --g.tab;
+    g.dirty = true;
+}
+
 // Sort has its own file so saving other preferences from another window can't overwrite it.
 constexpr const char* sortNames[] = {"name", "size", "date", "type", "extension", "accessed", "created"};
 std::string sortPrefsFile() { return dataDir() + "/fil3s-sort.txt"; }
@@ -720,6 +788,7 @@ MenuItem separatorItem() { MenuItem m; m.separator = true; return m; }
 
 void addFolderActions(std::vector<MenuItem>& menu, bool selectedFolder) {
     const int arg = selectedFolder ? 1 : 0;
+    if (!selectedFolder) menu.push_back(item(i18n::tr("Open in New Tab"), "add-circle", Act::NewTab));  // (a selected folder has it at the top of its menu)
     menu.push_back(item(i18n::tr("Open in New Window"), "window-frame", Act::NewWindow, arg));
     menu.push_back(item(i18n::tr("Open in Terminal"), "code-file", Act::Terminal, arg, haveTool(g.terminal)));
 }
@@ -936,6 +1005,7 @@ void buildMenu(bool onItem) {
         if (one) {
             addOpenActions(*sel.front());
             if (sel.front()->dir) {
+                g.menu.push_back(item(i18n::tr("Open in New Tab"), "add-circle", Act::NewTab, 1));
                 g.menu.push_back(item(i18n::tr(sel.front()->favorite ? "Remove from favorites" : "Add to favorites"), "star", Act::ToggleFavorite));
             }
             g.menu.push_back(separatorItem());
@@ -1035,6 +1105,10 @@ void buildSideMenu(int side) {
         return;
     }
     g.menu.push_back(item(i18n::tr("Open"), "folder-open", Act::OpenPlace, side));
+    if (!g.pick.on) {
+        g.menu.push_back(item(i18n::tr("Open in New Tab"), "add-circle", Act::NewTab));
+        g.menu.back().target = g_sideRows[static_cast<size_t>(side)].path;
+    }
     g.menu.push_back(item(i18n::tr("Copy Full Path"), "link", Act::CopyPlacePath, side));
     if (side < static_cast<int>(g.places.size())) {
         const Place& place = g.places[static_cast<size_t>(side)];
@@ -1156,6 +1230,11 @@ void runAct(const MenuItem& m) {
         case Act::Duplicate: {
             auto paths = selectedPaths();
             if (!paths.empty()) g.worker.submit({Op::Duplicate, std::move(paths), pane().cwd, {}});
+            break;
+        }
+        case Act::NewTab: {
+            const std::string path = m.target.empty() ? actionFolder(m.arg != 0) : m.target;
+            if (!path.empty()) openTab(path, false);
             break;
         }
         case Act::NewWindow: {
@@ -1363,7 +1442,13 @@ bool handleKey(uint32_t key) {
     }
     if (g.menuOpen) { if (sym == XKB_KEY_Escape) closeMenu(); return false; }
     if (g.previewOpen) { previewKey(sym); return sym == XKB_KEY_Up || sym == XKB_KEY_Down; }
-    if (ctrl && (sym == XKB_KEY_q || sym == XKB_KEY_w)) { g.running = false; return false; }
+    if (ctrl && (sym == XKB_KEY_q || (sym == XKB_KEY_w && g.tabs.size() == 1))) { g.running = false; return false; }
+    if (g.dialog == Dlg::None && ctrl && !alt && !g.pick.on) {
+        const int n = static_cast<int>(g.tabs.size());
+        if (sym == XKB_KEY_t) { openTab(homeDir(), true); return false; }
+        if (sym == XKB_KEY_w) { closeTab(g.tab); return false; }
+        if (sym == XKB_KEY_Tab || sym == XKB_KEY_ISO_Left_Tab) { switchTab((g.tab + (shift ? n - 1 : 1)) % n); return false; }
+    }
     if (g.pick.on && g.focus == 0 && sym == XKB_KEY_Escape) { g.running = false; return false; }
     if (g.dialog == Dlg::None && ctrl && !shift && !alt && xkb_keysym_to_lower(sym) == XKB_KEY_b) {
         togglePlacesSidebar();
@@ -1634,6 +1719,13 @@ void onClick(uint32_t button) {
         else if (g.hoverId == Empty || g.hoverId == None) { pane().selected.clear(); pane().selectionDirty = true; openMenu(false); }
         return;
     }
+    if (button == 0x112 && !g.pick.on) {  // the middle button: folders open in a new tab, a tab closes
+        if (g.hoverId == TabRow || g.hoverId == TabClose) closeTab(g.hoverArg);
+        else if (g.hoverId == Item && entryAt(g.hoverArg).dir && !inTrash()) openTab(entryAt(g.hoverArg).path, false);
+        else if (g.hoverId == PlaceRow && g.hoverArg >= 0 && g.hoverArg < static_cast<int>(g_sideRows.size())) openTab(g_sideRows[static_cast<size_t>(g.hoverArg)].path, false);
+        else if (g.hoverId == Crumb && g.hoverArg >= 0 && g.hoverArg < static_cast<int>(pane().crumbPaths.size())) openTab(pane().crumbPaths[static_cast<size_t>(g.hoverArg)], false);
+        return;
+    }
     if (button != 0x110) return;
     switch (g.hoverId) {
         case BtnBack: goBack(); break;
@@ -1650,6 +1742,9 @@ void onClick(uint32_t button) {
         case BtnSettings: openSettingsMenu(); break;
         case BtnSidebar: togglePlacesSidebar(); break;
         case BtnSplit: toggleSplit(); break;
+        case BtnNewTab: openTab(homeDir(), true); break;
+        case TabRow: switchTab(g.hoverArg); break;
+        case TabClose: closeTab(g.hoverArg); break;
         case BtnGit: setGitDashboard(pane().cwd, !gitDashboardPreferred(pane().cwd)); pane().scroll = 0; break;
         case GitBtn: gitDo(static_cast<GitAct>(g.hoverArg)); break;
         case GitCommit: copyCommit(g.hoverArg); break;
@@ -2161,12 +2256,6 @@ int run(int argc, char** argv) {
     g.drives = driveList();
 
     std::string first = homeDir();
-    {
-        std::string last = readFile(lastDirFile());
-        while (!last.empty() && (last.back() == '\n' || last.back() == '\r')) last.pop_back();
-        std::error_code ec;
-        if (!last.empty() && fs::is_directory(last, ec)) first = last;
-    }
     std::string revealed;  // a file that was asked for: its folder opens with it selected ("Show in folder" of other programs)
     if (argc > folderArg) {
         std::error_code ec;
@@ -2208,11 +2297,6 @@ int run(int argc, char** argv) {
         if (g.dndReadFd >= 0 && (fds[4].revents & (POLLIN | POLLHUP | POLLERR))) dndReadReady();
         tick();
         if (g.dirty) render();
-    }
-    if (!g.pick.on && !inTrash() && !pane().cwd.empty()) {
-        std::error_code ec;
-        fs::create_directories(dataDir(), ec);
-        std::ofstream(lastDirFile(), std::ios::trunc) << pane().cwd << '\n';
     }
     teardown();
     g_object_unref(g_measure);

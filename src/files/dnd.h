@@ -158,7 +158,7 @@ bool isDragged(const std::string& path) { return std::find(g.dragPaths.begin(), 
 // What is under the pointer: a folder of the list, a place of the sidebar, or the folder the pane shows. Fills g.dndPane / dndItem / dndPlace / dndDest.
 void dndLocate(double x, double y) {
     g.px = x; g.py = y;
-    g.dndPane = -1; g.dndItem = -1; g.dndPlace = -1;
+    g.dndPane = -1; g.dndItem = -1; g.dndPlace = -1; g.dndTab = -1;
     g.dndDest.clear();
     for (auto it = g.hits.rbegin(); it != g.hits.rend(); ++it) {
         if (!it->r.contains(x, y)) continue;
@@ -178,6 +178,7 @@ void dndLocate(double x, double y) {
             g.dndDest = g_sideRows[static_cast<size_t>(it->arg)].path;
             return;
         }
+        if (it->id == TabRow) { g.dndTab = it->arg; g.dndDest = tabFolder(it->arg); return; }
         if (it->pane >= 0) { g.dndPane = it->pane; g.dndDest = g.panes[it->pane].cwd; return; }
     }
     if (!g.split) { g.dndPane = g.activePane; g.dndDest = g.panes[g.activePane].cwd; }
@@ -201,7 +202,7 @@ void dndForget(bool destroyOffer) {
     if (destroyOffer && g.dndOffer) { g.offers.erase(g.dndOffer); wl_data_offer_destroy(g.dndOffer); }
     g.dndOffer = nullptr;
     g.dndActive = g.dndOk = false;
-    g.dndPane = g.dndItem = g.dndPlace = -1;
+    g.dndPane = g.dndItem = g.dndPlace = g.dndTab = -1;
     g.dndDest.clear();
     g.dirty = true;
 }

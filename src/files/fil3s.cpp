@@ -2,7 +2,7 @@
 // Fil3s: the file manager of the shell. A window of its own (a separate program, like Play3r) that is light on purpose: one process, folders read in
 // a thread, thumbnails decoded in workers, no toolkit. It looks like the rest of the shell and does the everyday things: browse, search, copy, move,
 // rename, trash, convert images / video / audio with one click, make and extract archives.
-//   end4pC-fil3s [folder]     without arguments it reopens the last closed folder, falling back to home
+//   end4pC-fil3s [folder]     without arguments it opens the home folder
 //   end4pC-fil3s --pick [--dir] [--save NAME] [--multiple] [--title T] [--filter "*.md;*.txt"] [folder]     the file chooser of other programs: writes the choice to stdout
 //   end4pC-fil3s --pick-markdown [folder]     the same, for Markdown files
 #include <cairo.h>
@@ -78,7 +78,7 @@ struct Field {
 constexpr int kDefaultW = 1180, kDefaultH = 720, kMinW = 760, kMinH = 480;
 constexpr double kPad = 16, kHeaderH = 56, kSideW = 248, kRadius = 28;
 
-enum Id { None, PreviewClose, PreviewOpen, PreviewPrev, PreviewNext, BtnBack, BtnForward, BtnUp, BtnClose, BtnMinimize, BtnMaximize, BtnSettings, BtnSort, BtnSplit, BtnSidebar, BtnNew, AddressBar, AddressField, AddressHint, BtnGo, BtnCopyPath, Crumb, SideEmpty, ScrollThumb, ScrollTrack, PlaceRow, Item, SearchField, SearchClear, MenuRow, DialogOk, DialogCancel, DialogField, Scrim, StatusCancel, PickOpen, DiskSpace, EmptyNewFile, EmptyNewFolder, BtnGit, GitBtn, GitCommit, Empty };
+enum Id { None, PreviewClose, PreviewOpen, PreviewPrev, PreviewNext, BtnBack, BtnForward, BtnUp, BtnClose, BtnMinimize, BtnMaximize, BtnSettings, BtnSort, BtnSplit, BtnSidebar, BtnNew, BtnNewTab, TabRow, TabClose, AddressBar, AddressField, AddressHint, BtnGo, BtnCopyPath, Crumb, SideEmpty, ScrollThumb, ScrollTrack, PlaceRow, Item, SearchField, SearchClear, MenuRow, DialogOk, DialogCancel, DialogField, Scrim, StatusCancel, PickOpen, DiskSpace, EmptyNewFile, EmptyNewFolder, BtnGit, GitBtn, GitCommit, Empty };
 struct Hit { Rect r; int id, arg, pane; };
 
 struct AddressHintQuery {
@@ -104,7 +104,7 @@ struct AddressHints {
 enum class IconStyle { Classic, Manila, Tonal, Stack, Squircle, Expressive };  // how folders and files are drawn
 
 // One entry of the right-click menu; an entry with `children` opens a second panel beside it.
-enum class Act { AddPlace, RemovePlace, ResetPlaces, TogglePlacesView, OpenPlace, Open, OpenWith, OtherApplications, RunExecutable, SetView, SetIconSize, SetSort, SortOrder, SetDefaultSort, DefaultSortOrder, FoldersFirst, HiddenLast, CopyToPane, MoveToPane, Cut, Copy, CopyPath, CopyFolderPath, EditLocation, CopyPlacePath, CopyNames, Duplicate, NewWindow, Terminal, Paste, Rename, Trash, Delete, Restore, EmptyTrash, NewFolder, NewFile, Convert, Compress, Extract, ExtractHere, SelectAll, Refresh, Hidden, ToggleFavorite, FavoritesFirst, SetIconStyle, SetFolderColor, MenuBack, SaveFolderView, None };
+enum class Act { AddPlace, RemovePlace, ResetPlaces, TogglePlacesView, OpenPlace, Open, OpenWith, OtherApplications, RunExecutable, SetView, SetIconSize, SetSort, SortOrder, SetDefaultSort, DefaultSortOrder, FoldersFirst, HiddenLast, CopyToPane, MoveToPane, Cut, Copy, CopyPath, CopyFolderPath, EditLocation, CopyPlacePath, CopyNames, Duplicate, NewWindow, Terminal, Paste, Rename, Trash, Delete, Restore, EmptyTrash, NewTab, NewFolder, NewFile, Convert, Compress, Extract, ExtractHere, SelectAll, Refresh, Hidden, ToggleFavorite, FavoritesFirst, SetIconStyle, SetFolderColor, MenuBack, SaveFolderView, None };
 struct MenuItem {
     std::string label;
     const char* icon = "";
@@ -186,6 +186,13 @@ struct Pane : FolderView {
     std::map<std::string, Clock::time_point> fadingThumbs;
 };
 
+// A tab keeps everything its panes know: folder, history, selection, scroll and view.
+struct Tab {
+    Pane panes[2];
+    int activePane = 0;
+    bool split = false;
+};
+
 struct App {
     wl_display* display = nullptr;
     wl_registry* registry = nullptr;
@@ -226,6 +233,8 @@ struct App {
     Pane panes[2];
     int activePane = 0, hitPane = -1, hoverPane = -1;
     bool split = false;
+    std::vector<Tab> tabs = std::vector<Tab>(1);
+    int tab = 0;  // the tab on screen: its state is in panes / activePane / split above, its slot in `tabs` is only a placeholder
     FolderView defaultView;
     bool clock24 = true;
     bool placesOpen = true, compactPlaces = false, spaceAsPercent = true, favoritesFirst = true;
@@ -277,7 +286,7 @@ struct App {
     wl_data_offer* dndOffer = nullptr;
     uint32_t dndSerial = 0, dndAction = 0;
     bool dndActive = false, dndOk = false;
-    int dndPane = -1, dndItem = -1, dndPlace = -1;
+    int dndPane = -1, dndItem = -1, dndPlace = -1, dndTab = -1;
     std::string dndDest;
     int dndReadFd = -1;
     std::string dndBuf, dndReadDest;
