@@ -20,6 +20,10 @@
 #include "textsel_pango.h"
 #include "settingsearch.h"
 #include "clipboard.h"
+#include "clipkind.h"
+#include "fileutil.h"
+#include "mdedit.h"
+#include "uri.h"
 #include "mediaplayer.h"
 #include "mediacommand.h"
 #include "tools_tabs.h"
@@ -168,6 +172,7 @@ namespace {
 #include "parts/14p_audio_menu.inc"
 #include "parts/14q_bt_menu.inc"
 #include "parts/14r_island_card.inc"
+#include "parts/14rc_text_editor.inc"
 #include "parts/14rd_dashboard.inc"
 #include "parts/14r_identify.inc"
 #include "parts/14t_accessibility.inc"
@@ -937,6 +942,7 @@ int main(int argc, char** argv) {
             char junk[256];
             while (read(g_clipFd, junk, sizeof junk) > 0) {}
             drawLauncher(app);
+            dashMail(app);
         }
         if (fds[25].revents & (POLLIN | POLLHUP)) {  // `fd` has files for the launcher
             Launcher& L = app.launcher;
@@ -1190,6 +1196,7 @@ int main(int argc, char** argv) {
     closeDock(app);
     closeControlCenter(app);
     closeLauncher(app);
+    closeIslandCard(app);  // (a note that is being written is saved)
     privacyStop(app.privacy);
     if (netFd >= 0) close(netFd);
     if (powerFd >= 0) close(powerFd);

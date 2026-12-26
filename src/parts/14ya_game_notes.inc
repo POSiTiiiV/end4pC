@@ -1,16 +1,6 @@
 // The notes card of the game overlay: a text box to write on the screen, kept in a file. The editor is the one of the Notes page of Tools
-// (a Pango layout that is the truth of where every character is). A line that starts with "- " gets a button that copies it. Pinned, the
+// (14rc_text_editor.inc). A line that starts with "- " gets a button that copies it. Pinned, the
 // card stays on the screen after the overlay closes, translucent and letting the clicks through. Included by 14y_game_overlay.inc.
-using Clock = std::chrono::steady_clock;  // (what the editor of Tools expects)
-PangoLayout* g_measure = nullptr;
-void setFont(PangoLayout* l, double px, bool bold) {
-    PangoFontDescription* d = pango_font_description_from_string(bold ? "Sans Bold" : "Sans");
-    pango_font_description_set_absolute_size(d, px * PANGO_SCALE);
-    pango_layout_set_font_description(l, d);
-    pango_font_description_free(d);
-}
-#include "../tools/notes_editor.inc"
-
 constexpr double kGnPadX = 16, kGnPadY = 12, kGnGutter = 30, kGnPx = 15, kGnMinW = 300, kGnMinH = 200, kGnGhostAlpha = 0.72, kGnEdge = 8;
 constexpr int kGnSaveMs = 500;
 
@@ -25,15 +15,6 @@ struct GameNotes {
     std::vector<std::string> copies;
 };
 GameNotes g_gn;
-
-void gnInitMeasure() {  // the layouts of the editors take their context from this one
-    if (g_measure) return;
-    cairo_surface_t* s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
-    cairo_t* c = cairo_create(s);
-    g_measure = pango_cairo_create_layout(c);
-    cairo_destroy(c);
-    cairo_surface_destroy(s);
-}
 
 void drawGameCard(App& app, cairo_t* cr, PangoLayout* L, int w, std::vector<GameHit>& hits);
 void drawGame(App& app);
@@ -238,16 +219,7 @@ void gnClick(App& app, bool shift) {
     notes_ui::TextEditor& ed = g_gn.ed;
     g_gn.focus = true;
     const int idx = static_cast<int>(gnIndexAtPointer(app));
-    const int n = g_gn.clicks.press(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(), app.pointerX, app.pointerY);
-    if (n >= 3) {  // the whole line
-        const size_t ls = idx > 0 ? ed.s.rfind('\n', static_cast<size_t>(idx - 1)) : std::string::npos;
-        const int a = ls == std::string::npos ? 0 : static_cast<int>(ls) + 1;
-        const size_t e = ed.s.find('\n', static_cast<size_t>(idx));
-        ed.anc = a;
-        ed.cur = e == std::string::npos ? static_cast<int>(ed.s.size()) : static_cast<int>(e);
-    } else if (n == 2) ed.selectWordAt(idx);
-    else ed.moveTo(idx, shift);
-    g_gn.selDrag = n == 1;
+    g_gn.selDrag = editorPress(ed, g_gn.clicks, idx, app.pointerX, app.pointerY, shift);
 }
 
 void gnDragSelect(App& app) {
@@ -262,60 +234,6 @@ void gameNotesScroll(App& app, int dir) {
     const double content = g_gn.ed.contentHeight() + 2 * kGnPadY;
     elasticWheel(g_gn.band, g_gn.scroll, std::max(0.0, content - g_gn.panel.h), dir * 48.0);
     drawGame(app);
-}
-
-std::string gnClipboard() {
-    std::string clip;
-    if (!clipboard::paste(clip)) return "";
-    if (clip.size() > 20000) {
-        clip.resize(20000);
-        while (!clip.empty() && textsel::isContinuation(clip.back())) clip.pop_back();
-    }
-    return clip;
-}
-
-// The keys of a multi-line editor: arrows, Home/End, Backspace/Delete, Enter, Tab, undo, the clipboard and typing. False: not a key it uses.
-bool editorKey(App& app, notes_ui::TextEditor& ed, uint32_t key, double lines) {
-    const xkb_keycode_t code = key + 8;
-    const xkb_keysym_t sym = xkb_state_key_get_one_sym(app.xkbState, code), low = xkb_keysym_to_lower(sym);
-    const bool ctrl = xkb_state_mod_name_is_active(app.xkbState, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0;
-    const bool shift = xkb_state_mod_name_is_active(app.xkbState, XKB_MOD_NAME_SHIFT, XKB_STATE_MODS_EFFECTIVE) > 0;
-    const int n = static_cast<int>(ed.s.size());
-    if (ctrl) {
-        if (low == XKB_KEY_a) { ed.anc = 0; ed.cur = n; }
-        else if (low == XKB_KEY_c) { if (ed.hasSel()) clipboard::copy(ed.selected()); }
-        else if (low == XKB_KEY_x) { if (ed.hasSel()) { clipboard::copy(ed.selected()); ed.insert(""); } }
-        else if (low == XKB_KEY_v) { const std::string clip = gnClipboard(); if (!clip.empty()) ed.insert(clip); }
-        else if (low == XKB_KEY_z && !shift) ed.restoreFrom(ed.undo, ed.redo);
-        else if (low == XKB_KEY_y || low == XKB_KEY_z) ed.restoreFrom(ed.redo, ed.undo);
-        else if (sym == XKB_KEY_BackSpace) ed.backspace(true);
-        else if (sym == XKB_KEY_Delete) ed.del(true);
-        else if (sym == XKB_KEY_Home) ed.moveTo(0, shift);
-        else if (sym == XKB_KEY_End) ed.moveTo(n, shift);
-        else if (sym == XKB_KEY_Left) ed.moveTo(ed.wordLeft(ed.cur), shift);
-        else if (sym == XKB_KEY_Right) ed.moveTo(ed.wordRight(ed.cur), shift);
-        else return false;
-        return true;
-    }
-    if (sym == XKB_KEY_BackSpace) ed.backspace(false);
-    else if (sym == XKB_KEY_Delete) ed.del(false);
-    else if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) ed.insert("\n");
-    else if (sym == XKB_KEY_Tab) ed.insert("  ");
-    else if (sym == XKB_KEY_Left) { if (ed.hasSel() && !shift) ed.moveTo(ed.lo(), false); else ed.moveTo(ed.prev(ed.cur), shift); }
-    else if (sym == XKB_KEY_Right) { if (ed.hasSel() && !shift) ed.moveTo(ed.hi(), false); else ed.moveTo(ed.next(ed.cur), shift); }
-    else if (sym == XKB_KEY_Up) ed.vertical(-1, shift);
-    else if (sym == XKB_KEY_Down) ed.vertical(1, shift);
-    else if (sym == XKB_KEY_Page_Up) ed.vertical(-lines, shift);
-    else if (sym == XKB_KEY_Page_Down) ed.vertical(lines, shift);
-    else if (sym == XKB_KEY_Home) ed.moveTo(ed.lineEdge(false), shift);
-    else if (sym == XKB_KEY_End) ed.moveTo(ed.lineEdge(true), shift);
-    else {
-        char buf[16];
-        const int len = xkb_state_key_get_utf8(app.xkbState, code, buf, sizeof buf);
-        if (len > 0 && static_cast<unsigned char>(buf[0]) >= 0x20 && buf[0] != 0x7f) ed.insert(std::string(buf, static_cast<size_t>(len)));
-        else return false;
-    }
-    return true;
 }
 
 bool gameNotesKey(App& app, uint32_t key) {

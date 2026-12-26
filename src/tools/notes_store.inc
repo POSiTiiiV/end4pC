@@ -13,7 +13,7 @@ namespace notes_ui {
 constexpr size_t kMaxPaste = 512 * 1024;
 
 struct Note {
-    std::string id, content;
+    std::string id, content, base;  // base: what the file held when it was last read or written here
     time_t mtime = 0;
     bool pinned = false;
     std::string file, etag;
@@ -226,7 +226,8 @@ struct NoteStore {
                 if (n.size() < 4 || n[0] == '.' || n.compare(n.size() - 3, 3, ".md") != 0) continue;
                 Note note;
                 note.id = n.substr(0, n.size() - 3);
-                note.content = validUtf8(readFile(pathOf(note.id)));
+                note.base = readFile(pathOf(note.id));
+                note.content = validUtf8(note.base);
                 note.mtime = mtimeOf(pathOf(note.id));
                 note.pinned = pins.count(note.id) > 0;
                 notes.push_back(std::move(note));
@@ -280,12 +281,15 @@ struct NoteStore {
         return makeDirs(notesDir()) && writeFileAtomic(notesDir() + "/.pinned", data);
     }
 
-    int create() {
+    std::string freeId() const {
         const std::string base = utcStamp();
         std::string id = base;
         for (int n = 2; exists(id); n++) id = base + "-" + std::to_string(n);
+        return id;
+    }
+    int create() {
         Note note;
-        note.id = id;
+        note.id = freeId();
         note.mtime = time(nullptr);
         notes.push_back(std::move(note));
         return static_cast<int>(notes.size()) - 1;
@@ -295,9 +299,34 @@ struct NoteStore {
         return access(pathOf(id).c_str(), F_OK) == 0 || access((trashDir() + "/" + id + ".md").c_str(), F_OK) == 0;
     }
 
-    bool save(Note& n) {
-        if (!makeDirs(notesDir()) || !writeFileAtomic(pathOf(n.id), n.content)) return false;
+    // Takes over what another program (Tools > Notes, the dashboard) wrote since. False: nothing new.
+    bool refresh(Note& n) {
+        if (n.linked() || mtimeOf(pathOf(n.id)) == n.mtime) return false;
         n.mtime = mtimeOf(pathOf(n.id));
+        const std::string now = readFile(pathOf(n.id));
+        if (now.empty() || now == n.base) return false;
+        n.base = now;
+        n.content = validUtf8(now);
+        return true;
+    }
+
+    // When another program changed the file since it was read here, its version is kept as a note of its own (n may be a note of the list: it is not
+    // valid any more after that).
+    bool save(Note& n) {
+        if (!makeDirs(notesDir())) return false;
+        const std::string now = readFile(pathOf(n.id));
+        Note theirs;
+        if (!now.empty() && now != n.base && now != n.content) {
+            theirs.id = freeId();
+            theirs.base = now;
+            theirs.content = validUtf8(now);
+            if (!writeFileAtomic(pathOf(theirs.id), now)) return false;
+            theirs.mtime = mtimeOf(pathOf(theirs.id));
+        }
+        if (!writeFileAtomic(pathOf(n.id), n.content)) return false;
+        n.base = n.content;
+        n.mtime = mtimeOf(pathOf(n.id));
+        if (!theirs.id.empty()) notes.push_back(std::move(theirs));
         return true;
     }
 
@@ -319,7 +348,8 @@ struct NoteStore {
         if (rename(from.c_str(), pathOf(id).c_str()) != 0) return -1;
         Note n;
         n.id = id;
-        n.content = validUtf8(readFile(pathOf(id)));
+        n.base = readFile(pathOf(id));
+        n.content = validUtf8(n.base);
         n.mtime = mtimeOf(pathOf(id));
         n.pinned = pinned;
         notes.push_back(std::move(n));
