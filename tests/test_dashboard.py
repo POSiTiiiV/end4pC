@@ -10,5 +10,5 @@ with tempfile.TemporaryDirectory() as home:
     run = subprocess.run([str(exe), "dashboard-png", "all", str(out)], env={**env, "HOME": home, "XDG_RUNTIME_DIR": home}, capture_output=True, text=True, timeout=60)
     assert run.returncode == 0, run.stderr
     names = {p.stem for p in out.glob("*.png")}
-    assert {"home", "calendar", "weather", "system"} <= names and all(p.stat().st_size > 1500 for p in out.glob("*.png")), names
+    assert {"home", "calendar", "weather", "system", "ai"} <= names and all(p.stat().st_size > 1500 for p in out.glob("*.png")), names
 print("ok")

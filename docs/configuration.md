@@ -44,6 +44,10 @@ python3 ~/.config/end4pC/scripts/presets.py --import my-old-preset.json
 
 A preset is a small JSON file with settings of `config.json`; the ones it leaves out stay as they are.
 
+### Dynamic island and dashboard
+
+**Settings > Bar** has **Dynamic island**, **Expand island on click** (`islandClick`: open the card with a click instead of by resting on it) and **Lyrics in the island** (`islandLyrics`, on at first; songs are looked up at the lyrics source of Services). `dashTabs` is the order of the dashboard's tabs, `-name` hides one: `end4pC set dashTabs home,calendar,-weather`; `-` alone is the default order.
+
 ### Wallpaper collages
 
 The arrows on a tile (Settings → Desktop, the current layout) make it **random**: it gets another picture at every shuffle (Super+Shift+W, Pick random, Change automatically), from the folders of Shuffle. Drag a tile's picture to choose the part that is seen, Ctrl+scroll zooms it (`x`, `y` and `z` of the tile in `collageTree`). A new layout keeps the pictures; tiles it adds are random.

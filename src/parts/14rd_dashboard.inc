@@ -106,9 +106,10 @@ bool dashFieldKey(App& app, DashField& F, uint32_t key) {
 #include "14re_tab_notifications.inc"
 #include "14re_tab_controls.inc"
 #include "14re_tab_wallpapers.inc"
+#include "14re_tab_ai.inc"
 
 const std::vector<DashTab>& dashAllTabs() {
-    static const std::vector<DashTab> all = {kDashHome, kDashMedia, kDashCalendar, kDashTasks, kDashFocus, kDashWeather, kDashSystem, kDashNotes, kDashShelf, kDashClipboard, kDashNotifications, kDashControls, kDashWallpapers};
+    static const std::vector<DashTab> all = {kDashHome, kDashMedia, kDashCalendar, kDashTasks, kDashFocus, kDashWeather, kDashSystem, kDashNotes, kDashShelf, kDashClipboard, kDashNotifications, kDashControls, kDashWallpapers, kDashAi};
     return all;
 }
 

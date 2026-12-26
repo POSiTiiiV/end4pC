@@ -48,6 +48,7 @@ All take `toggle` (the default), `open` or `close` unless noted.
 | `selector` | Wallpaper selector |
 | `control [toggle\|open\|close\|wifi\|bt]` | Control center (`wifi` / `bt` jump to that page) |
 | `media` | Media player card |
+| `dashboard [toggle\|open\|close\|TAB]` | The dashboard of the dynamic island; TAB is `home`, `media`, `calendar`, `tasks`, `focus`, `weather`, `system`, `notes`, `shelf`, `clipboard`, `notifications`, `controls`, `wallpapers` or `ai` (closes it when that tab is open) |
 | `panel` | Notification panel |
 | `power` | Power menu |
 | `switcher [open\|next\|prev\|commit\|close]` | Alt+Tab window switcher |
