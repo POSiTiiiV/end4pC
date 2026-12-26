@@ -97,6 +97,23 @@ inline Sample readSysfs(const std::filesystem::path& root = "/sys/class/drm") {
     return best;
 }
 
+// A laptop's NVIDIA card switches itself off when nothing uses it, and nvidia-smi would switch it on again. `root` is /sys/bus/pci/drivers/nvidia.
+struct Power { bool asleep = false, canSleep = false; };
+inline Power nvidiaPower(const std::filesystem::path& root = "/sys/bus/pci/drivers/nvidia") {
+    Power p;
+    std::error_code ec;
+    for (const auto& e : std::filesystem::directory_iterator(root, ec)) {
+        std::ifstream status(e.path() / "power/runtime_status"), control(e.path() / "power/control");
+        std::string state, mode;
+        if (!(status >> state)) continue;  // (bind, module...: not a card)
+        control >> mode;
+        p.asleep = state == "suspended" || state == "suspending";
+        p.canSleep = mode == "auto";
+        break;
+    }
+    return p;
+}
+
 // "37, 2100, 8192, 54" (utilization %, memory used MiB, memory total MiB, temperature C). "[N/A]" fields stay unknown.
 inline bool parseNvidia(const std::string& csv, Sample& s) {
     double v[4] = {-1, -1, -1, -1};

@@ -167,6 +167,7 @@ namespace {
 #include "parts/14r_identify.inc"
 #include "parts/14t_accessibility.inc"
 #include "parts/14u_timers.inc"
+#include "parts/14ze_timers_widget.inc"
 #include "parts/14v_osk.inc"
 #include "parts/14w_qr_card.inc"
 #include "parts/14wc_confirm_card.inc"
@@ -254,7 +255,7 @@ void printUsage() {
         "  osd brightness <0..100> [label]  show a custom brightness display without changing the screen\n"
         "\n"
         "Desktop widgets:\n"
-        "  weather|player|calendar|resources|image|clock|todo|usercard|text|visualizer [toggle|show|hide]\n"
+        "  weather|player|calendar|resources|image|clock|todo|usercard|text|timercards|visualizer [toggle|show|hide]\n"
         "  widget <name> on|off [W H LEFT TOP]   show or hide one, in that size and place\n"
         "  widgets lock|unlock              lock or unlock their edit mode\n"
         "  usercard image [path]            the user card's picture (no path: back to the wallpaper)\n"
@@ -764,6 +765,7 @@ int main(int argc, char** argv) {
         dockWTick(app, before, timeoutMs);
         deskGlideTick(app, before, timeoutMs);
         userWTick(app, before, timeoutMs);
+        timersWTick(app, before, timeoutMs);
         identifyTick(before, timeoutMs);
         if (app.launcher.sliding) timeoutMs = 16;
         if ((app.sel.open() && (app.sel.modeT != app.sel.modeTarget || app.sel.navAnim.moving())) || (app.osd.open() && std::abs(app.osd.shown - app.osd.target) > 0.003)) timeoutMs = 16;

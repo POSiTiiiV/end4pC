@@ -88,12 +88,27 @@ static void nvidia() {
     CHECK(gpuinfo::parseNvidia("250, 1, 1, 1", s) && s.usage == 1.0);      // never above 100 %
 }
 
+static void nvidiaSleep() {
+    const fs::path root = fs::temp_directory_path() / "end4pC-nvidia-power";
+    fs::remove_all(root);
+    CHECK(!gpuinfo::nvidiaPower(root).asleep && !gpuinfo::nvidiaPower(root).canSleep);  // no driver
+    put(root / "bind", "");
+    put(root / "0000:01:00.0/power/runtime_status", "suspended");
+    put(root / "0000:01:00.0/power/control", "auto");
+    CHECK(gpuinfo::nvidiaPower(root).asleep && gpuinfo::nvidiaPower(root).canSleep);
+    put(root / "0000:01:00.0/power/runtime_status", "active");
+    put(root / "0000:01:00.0/power/control", "on");
+    CHECK(!gpuinfo::nvidiaPower(root).asleep && !gpuinfo::nvidiaPower(root).canSleep);
+    fs::remove_all(root);
+}
+
 int main() {
     amd();
     intel();
     choosing();
     sleeping();
     nvidia();
+    nvidiaSleep();
     std::printf("%d checks, %d failed\n", g_run, g_fail);
     return g_fail ? 1 : 0;
 }

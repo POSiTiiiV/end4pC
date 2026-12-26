@@ -65,13 +65,17 @@ bool updateResources(App& app) {
     }
     if (wide) {  // the graphics card: files of the kernel, or nvidia-smi (a program, so at most every two seconds)
         gpuinfo::Sample card = gpuinfo::readSysfs();
-        if (!card.present && std::filesystem::exists("/proc/driver/nvidia/version")) {
+        if ((!card.present || (app.resW.open() && listHas(app.cfg.resCards, "nvidia"))) && std::filesystem::exists("/proc/driver/nvidia/version")) {
             // nvidia-smi can take a while (or hang): it runs on its own thread, and the answer is picked up on a later call. `timeout -s KILL`: the
             // thread's signal mask is the one of the shell (SIGTERM blocked), which the program would inherit.
             static std::future<gpuinfo::Sample> job;
             if (job.valid() && job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) R.gpuNvidia = job.get();
+            const gpuinfo::Power power = gpuinfo::nvidiaPower();
+            if (power.asleep) R.gpuNvidia = {};  // (left alone: asking would wake it up)
+            // An idle card that may sleep is asked less often, or the questions themselves would keep it awake.
+            const auto every = std::chrono::seconds(power.canSleep && R.gpuNvidia.present && R.gpuNvidia.usage < 0.01 ? 20 : 2);
             const auto now = std::chrono::steady_clock::now();
-            if (!job.valid() && now - R.gpuAsked >= std::chrono::seconds(2)) {
+            if (!job.valid() && !power.asleep && now - R.gpuAsked >= every) {
                 R.gpuAsked = now;
                 job = std::async(std::launch::async, [] {
                     gpuinfo::Sample s;
@@ -83,7 +87,7 @@ bool updateResources(App& app) {
                     return s;
                 });
             }
-            card = R.gpuNvidia;
+            if (!card.present) card = R.gpuNvidia;
         }
         R.gpu = card;
         app.game.gpuRow = card.present;

@@ -6,7 +6,7 @@ int deskTopRoom(const DeskWidget& d) { return kDeskRoom + (d.editing ? kDeskEdit
 constexpr int kDeskEdges[8] = {1 | 4, 4, 2 | 4, 2, 2 | 8, 8, 1 | 8, 1};
 constexpr int kDeskMove = 5003, kDeskTap = 5004, kDeskHandle = 5010, kDeskDone = 5020, kDeskTidy = 5021;
 
-std::array<DeskWidget*, 9> deskList(App& app) { return {&app.todo, &app.weather, &app.mediaW, &app.resW, &app.calW, &app.deskClock, &app.userW, &app.imageW, deskTextWidget()}; }
+std::array<DeskWidget*, 10> deskList(App& app) { return {&app.todo, &app.weather, &app.mediaW, &app.resW, &app.calW, &app.deskClock, &app.userW, &app.imageW, deskTextWidget(), &app.timersW}; }
 
 std::string deskFile(const DeskWidget& d) {
     const char* home = std::getenv("HOME");

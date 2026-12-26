@@ -218,6 +218,16 @@ std::string timersCommand(App& app, const std::string& what, const std::string& 
             else if (verb == "resume" && !it->running && !it->done) { it->running = true; it->endAt = epochMs() + static_cast<long long>(it->remaining * 1000); }
             else if (verb == "reset") { it->done = false; it->running = true; it->remaining = it->total; it->endAt = epochMs() + static_cast<long long>(it->total * 1000); }
             else if (verb == "remove") T.timers.erase(it);
+        } else if (verb == "extend") {
+            std::istringstream r(rest);
+            std::string id, dur;
+            r >> id >> dur;
+            const auto it = byId(T.timers, id);
+            double secs = 0;
+            if (it == T.timers.end()) return "no such timer";
+            if (!parseDuration(dur, secs)) return "usage: timer extend ID <5m|1h30m|90|25:00>";
+            if (it->done) { it->done = false; it->total = it->remaining = 0; }
+            it->total += secs; it->remaining += secs; it->endAt += static_cast<long long>(secs * 1000);
         } else if (verb == "clear") {
             T.timers.erase(std::remove_if(T.timers.begin(), T.timers.end(), [](const TimerItem& t) { return t.done; }), T.timers.end());
         } else if (verb == "list" || verb.empty()) {
@@ -225,7 +235,7 @@ std::string timersCommand(App& app, const std::string& what, const std::string& 
             for (const TimerItem& t : T.timers) reply += std::to_string(t.id) + " " + (t.done ? "done" : t.running ? "running" : "paused") + " " + clockText(timerLeft(t)) + " " + t.label + "\n";
             if (reply.empty()) reply = "no timers";
             return reply;
-        } else return "usage: timer add|pause|resume|reset|remove|clear|list";
+        } else return "usage: timer add|pause|resume|reset|remove|extend|clear|list";
     } else if (what == "stopwatch") {
         if (verb == "start" && !T.swRunning) { T.swRunning = true; T.swStart = epochMs(); }
         else if (verb == "pause" && T.swRunning) { T.swAccum = swElapsed(T); T.swRunning = false; }

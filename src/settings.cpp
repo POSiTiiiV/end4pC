@@ -694,11 +694,12 @@ std::vector<Page> makePages() {
         {Slider, "collageBlur", "Backdrop blur", "How much the picture behind the tiles is blurred. 0 keeps it sharp.", {}, 0, 100, 5, "%"},
         {Action, "collageInherit", "Use shared layout", "Remove this monitor’s collage override.", {}, 0, 100, 1, "Use shared"},
         {Action, "collageReset", "Reset layout", "Back to one tile with the normal wallpaper.", {}, 0, 100, 1, "Reset"},
-        {WCards, "wcards", "Widgets", "The widgets of the desktop. Click one to show or hide it; right click the wallpaper for the same.", {{"todo", "To-Do"}, {"weather", "Weather"}, {"player", "Player"}, {"resources", "Resources"}, {"calendar", "Calendar"}, {"clock", "Clock"}, {"usercard", "User card"}, {"image", "Image"}, {"visualizer", "Visualizer"}, {"text", "Text"}}},
+        {WCards, "wcards", "Widgets", "The widgets of the desktop. Click one to show or hide it; right click the wallpaper for the same.", {{"todo", "To-Do"}, {"weather", "Weather"}, {"player", "Player"}, {"resources", "Resources"}, {"calendar", "Calendar"}, {"clock", "Clock"}, {"usercard", "User card"}, {"image", "Image"}, {"visualizer", "Visualizer"}, {"text", "Text"}, {"timercards", "Timers"}}},
         {Choice, "widgetScreen", "Widgets on screen", "The screen where the desktop widgets (clock, calendar, weather...) live.", {}},
         {Toggle, "widgetsLocked", "Lock widgets", "Keeps the desktop widgets where they are: they cannot be resized or moved while this is on."},
         {Choice, "widgetPlaces", "Widgets per wallpaper", "Each wallpaper remembers its widgets. On a new one they are placed on quiet spots, off people and faces.", {{"0", "Same everywhere"}, {"1", "Own spots"}, {"2", "Own spots and choice"}}},
-        {Text, "widgetAlways", "Always shown", "With \"Own spots and choice\": the widgets every wallpaper has. Names: clock, player, resources, weather, calendar, todo, usercard, image, text."},
+        {Text, "widgetAlways", "Always shown", "With \"Own spots and choice\": the widgets every wallpaper has. Names: clock, player, resources, weather, calendar, todo, usercard, image, text, timercards."},
+        {Text, "resCards", "Resources cards", "The cards of the Resources widget, in this order. Names: cpu, memory, disk, battery, gpu, nvidia, network."},
         {Toggle, "widgetShadow", "Widget shadow", "A soft shadow under the desktop widgets."},
         {Text, "customImagePath", "Custom image", "The picture of the image widget (a file path). Clicking the empty widget opens a file chooser."},
         {Choice, "clockStyle", "Clock style", "The face of the clock widget.", {{"cookie", "Cookie"}, {"digital", "Digital"}, {"daily", "Daily"}, {"pixel", "Pixel"}}},
@@ -920,7 +921,7 @@ std::string g_profPic, g_profName;
 void loadProfile();
 bool loadWidgetStates() {
     bool changed = false;
-    for (const char* n : {"todo", "weather", "player", "resources", "calendar", "clock", "usercard", "image", "visualizer", "text"}) {
+    for (const char* n : {"todo", "weather", "player", "resources", "calendar", "clock", "usercard", "image", "visualizer", "text", "timercards"}) {
         const std::string v = widgetEnabled(n) ? "1" : "0", k = std::string("w:") + n;
         if (g.val[k] != v) { g.val[k] = v; changed = true; }
     }
@@ -956,7 +957,7 @@ void loadConfig() {
     const std::string t = readFile(configPath());
     g.val["hotCornerActions"].clear();
     jsonValue(t, "hotCornerActions", g.val["hotCornerActions"]);
-    for (const auto& d : std::vector<std::pair<const char*, const char*>>{{"widgetPlaces", "0"}, {"widgetAlways", "clock, player, resources"}, {"dividerStyle", "line"}, {"overviewLive", "1"}, {"overviewBackground", "1"}, {"switcherStyle", "grid"}, {"overviewLauncher", "0"}, {"overviewIcon", "right"}, {"overviewPosition", "top"}, {"overviewPlacement", "retile"}, {"privacyMic", "1"}, {"privacyCam", "1"}, {"privacyScreen", "1"}, {"weatherTheme", "0"}, {"materialIcons", "0"}, {"iconScale", "100"}, {"fontWeightText", "450"}, {"fontWeightTitle", "550"}, {"launcherFiles", "0"}, {"batteryPercent", "1"}, {"templateKitty", "0"}, {"templateGtk", "0"}, {"templateKde", "0"}, {"templateFoot", "0"}, {"aiClaude", "1"}, {"aiCodex", "1"}, {"aiTokenLimit", "1000"}, {"weatherInterval", "10"}, {"resCpu", "1"}, {"resRam", "1"}, {"resTemp", "0"}, {"resDisk", "0"}, {"resSwap", "0"}, {"resValue", "0"}, {"resInterval", "3000"}, {"resWarnCpu", "90"}, {"resWarnMem", "95"}, {"resWarnSwap", "85"}, {"resStyle", "filled"}, {"trayPinDefault", "0"}, {"trayTint", "0"}, {"notificationPosition", "top_right"}, {"notificationAppIcons", "0"}, {"conflictCheck", "1"}, {"clock24", "1"}, {"clockDate", "1"}, {"workspaceApps", "0"}, {"volumeMax", "100"}, {"volumeStep", "2"}, {"batteryLow", "20"}, {"batteryCritical", "5"}, {"batteryNotify", "1"}, {"widgetsLocked", "0"}, {"widgetShadow", "1"}, {"widgetGap", "12"}, {"widgetGrid", "0"}, {"calendarMonday", "1"}})
+    for (const auto& d : std::vector<std::pair<const char*, const char*>>{{"resCards", "cpu,memory,disk,battery"}, {"widgetPlaces", "0"}, {"widgetAlways", "clock, player, resources"}, {"dividerStyle", "line"}, {"overviewLive", "1"}, {"overviewBackground", "1"}, {"switcherStyle", "grid"}, {"overviewLauncher", "0"}, {"overviewIcon", "right"}, {"overviewPosition", "top"}, {"overviewPlacement", "retile"}, {"privacyMic", "1"}, {"privacyCam", "1"}, {"privacyScreen", "1"}, {"weatherTheme", "0"}, {"materialIcons", "0"}, {"iconScale", "100"}, {"fontWeightText", "450"}, {"fontWeightTitle", "550"}, {"launcherFiles", "0"}, {"batteryPercent", "1"}, {"templateKitty", "0"}, {"templateGtk", "0"}, {"templateKde", "0"}, {"templateFoot", "0"}, {"aiClaude", "1"}, {"aiCodex", "1"}, {"aiTokenLimit", "1000"}, {"weatherInterval", "10"}, {"resCpu", "1"}, {"resRam", "1"}, {"resTemp", "0"}, {"resDisk", "0"}, {"resSwap", "0"}, {"resValue", "0"}, {"resInterval", "3000"}, {"resWarnCpu", "90"}, {"resWarnMem", "95"}, {"resWarnSwap", "85"}, {"resStyle", "filled"}, {"trayPinDefault", "0"}, {"trayTint", "0"}, {"notificationPosition", "top_right"}, {"notificationAppIcons", "0"}, {"conflictCheck", "1"}, {"clock24", "1"}, {"clockDate", "1"}, {"workspaceApps", "0"}, {"volumeMax", "100"}, {"volumeStep", "2"}, {"batteryLow", "20"}, {"batteryCritical", "5"}, {"batteryNotify", "1"}, {"widgetsLocked", "0"}, {"widgetShadow", "1"}, {"widgetGap", "12"}, {"widgetGrid", "0"}, {"calendarMonday", "1"}})
         g.val.insert(d);
     if (const std::string zoom = ipc("magnifier get"); !zoom.empty() && std::isdigit(static_cast<unsigned char>(zoom[0]))) g.val["magnifier"] = zoom.substr(0, 3);
     g.val.insert({"mediaAlways", "0"});
@@ -2149,6 +2150,17 @@ void drawWidgetPreview(cairo_t* cr, const std::string& id, double x, double y, d
                 if (r == 1 && c == 3) disc(cx, cy, 5.5, prim, 1);
                 else disc(cx, cy, 2, onS, r == 3 && c > 3 ? 0.2 : 0.55);
             }
+    } else if (id == "timercards") {
+        src(cr, g.color("surface_container_highest")); cairo_paint(cr);
+        const char* names[3] = {"tertiary", "secondary", "primary"};
+        const double tw = (w - 8 * 4) / 3;
+        for (int k = 0; k < 3; k++) {
+            const double tx = x + 8 + k * (tw + 8);
+            rrect(cr, tx, y + 8, tw, h - 16, 10); src(cr, g.color((std::string(names[k]) + "_container").c_str())); cairo_fill(cr);
+            disc(tx + tw - 11, y + 19, 6, g.color(names[k]), 1);
+            bar(tx + 6, y + h - 28, tw * 0.62, 7, onS, 0.85);
+            bar(tx + 6, y + h - 17, tw * 0.4, 4, onS, 0.45);
+        }
     } else if (id == "resources") {
         src(cr, g.color("surface_container_highest")); cairo_paint(cr);
         const char* names[4] = {"primary_container", "secondary_container", "tertiary_container", "primary_fixed"};
