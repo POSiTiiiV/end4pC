@@ -286,6 +286,7 @@ void handleClient(App& app, int listenFd) {
         drawAll(app);
         reply = "ok";
     }
+    else if (cmd == "redraw") { redrawWallpapers(app); reply = "ok"; }
     else if (cmd == "selector" || cmd.rfind("selector ", 0) == 0) {
         const std::string a = cmd.size() > 9 ? cmd.substr(9) : "toggle";
         if (a == "--all") openSelectorDestination(app, "");

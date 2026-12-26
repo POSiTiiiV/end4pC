@@ -1663,20 +1663,58 @@ double shapeMinRadius(const std::string& name) {
 
 // Paints the picture at `path` so it covers w x h (logical, centred), decoded at the canvas's real pixels: on a fractionally scaled
 // screen the wallpaper keeps the screen's full resolution (src/hidpi.h).
+// The fit picked for this wallpaper (scripts/wallpaper_fit.py writes it), else "auto".
+std::string wallpaperFitOf(const std::string& path) {
+    const char* home = std::getenv("HOME");
+    std::ifstream f(std::string(home ? home : "") + "/.config/illogical-impulse/wallpaper_fit.json");
+    const std::string all{std::istreambuf_iterator<char>(f), {}};
+    std::string key = "\"";
+    for (char c : path) { if (c == '"' || c == '\\') key += '\\'; key += c; }
+    key += "\": \"";
+    const size_t at = all.find(key);
+    if (at == std::string::npos) return "auto";
+    const size_t from = at + key.size();
+    return all.substr(from, all.find('"', from) - from);
+}
+
+// fill crops to the screen; fit / center / stretch show the whole picture over a blurred copy.
+// auto: fill unless that cuts off more than 20% of the picture, else fit.
 void paintWallpaperCover(cairo_t* cr, const std::string& path, int w, int h) {
     int iw = 0, ih = 0;
     if (path.empty() || !gdk_pixbuf_get_file_info(path.c_str(), &iw, &ih) || iw <= 0 || ih <= 0) return;
     const double ds = hidpi::scaleOf(cr);
     const int pw = hidpi::bufferExtent(w, ds), ph = hidpi::bufferExtent(h, ds);
-    const double scale = std::max(double(pw) / iw, double(ph) / ih);
-    GdkPixbuf* pb = gdk_pixbuf_new_from_file_at_scale(path.c_str(), std::max(pw, int(iw * scale + 0.5)), std::max(ph, int(ih * scale + 0.5)), FALSE, nullptr);
-    if (!pb) return;
-    cairo_surface_t* img = surfaceFromPixbuf(pb);
-    cairo_surface_set_device_scale(img, ds, ds);
-    cairo_set_source_surface(cr, img, (w - gdk_pixbuf_get_width(pb) / ds) / 2.0, (h - gdk_pixbuf_get_height(pb) / ds) / 2.0);
-    cairo_paint(cr);
-    cairo_surface_destroy(img);
-    g_object_unref(pb);
+    const double cover = std::max(double(pw) / iw, double(ph) / ih), contain = std::min(double(pw) / iw, double(ph) / ih);
+    std::string mode = wallpaperFitOf(path);
+    if (mode == "auto") mode = 1.0 - contain / cover > 0.2 ? "fit" : "fill";
+    auto draw = [&](int dw, int dh) {  // the picture at dw x dh pixels, centred
+        GdkPixbuf* pb = gdk_pixbuf_new_from_file_at_scale(path.c_str(), std::max(1, dw), std::max(1, dh), FALSE, nullptr);
+        if (!pb) return;
+        cairo_surface_t* img = surfaceFromPixbuf(pb);
+        cairo_surface_set_device_scale(img, ds, ds);
+        cairo_set_source_surface(cr, img, (w - gdk_pixbuf_get_width(pb) / ds) / 2.0, (h - gdk_pixbuf_get_height(pb) / ds) / 2.0);
+        cairo_paint(cr);
+        cairo_surface_destroy(img);
+        g_object_unref(pb);
+    };
+    if (mode == "fill") { draw(std::max(pw, int(iw * cover + 0.5)), std::max(ph, int(ih * cover + 0.5))); return; }
+    if (mode == "stretch") { draw(pw, ph); return; }
+    // the blurred backdrop: a tiny cover-sized copy scaled back up
+    if (GdkPixbuf* tiny = gdk_pixbuf_new_from_file_at_scale(path.c_str(), std::max(1, int(iw * cover / 24)), std::max(1, int(ih * cover / 24)), FALSE, nullptr)) {
+        cairo_surface_t* img = surfaceFromPixbuf(tiny);
+        cairo_save(cr);
+        cairo_translate(cr, w / 2.0, h / 2.0);
+        cairo_scale(cr, 24 / ds, 24 / ds);
+        cairo_set_source_surface(cr, img, -gdk_pixbuf_get_width(tiny) / 2.0, -gdk_pixbuf_get_height(tiny) / 2.0);
+        cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BILINEAR);
+        cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD);
+        cairo_paint(cr);
+        cairo_restore(cr);
+        cairo_surface_destroy(img);
+        g_object_unref(tiny);
+    }
+    if (mode == "center") draw(iw, ih);
+    else draw(int(iw * contain + 0.5), int(ih * contain + 0.5));
 }
 
 void cwpPaint(cairo_t* cr, int w, int h, const std::string& path, const CwpParams& p) {

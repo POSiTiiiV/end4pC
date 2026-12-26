@@ -7,3 +7,7 @@ for bad in ("", "../a.jpg", "/etc/a", "G//a"):
         w.kpopping_path("/w", bad); raise SystemExit("accepted " + bad)
     except w.ApiError:
         pass
+import wallpaper_fit as f
+assert f.change({}, "a", "next") == {"a": "fit"}
+assert f.change({"a": "stretch"}, "a", "next") == {"a": "fill"}
+assert f.change({"a": "fit"}, "a", "reset") == {}
