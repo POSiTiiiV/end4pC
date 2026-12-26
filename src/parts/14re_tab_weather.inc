@@ -303,7 +303,7 @@ void wxSun(DashCtx& X, double x, double y, double w, double h) {
     std::tm tm{};
     gmtime_r(&local, &tm);
     const double minute = tm.tm_hour * 60 + tm.tm_min, f = (minute - W.sunrise) / (W.sunset - W.sunrise);
-    const double r = w / 2 - 30, cx = x + w / 2, cy = y + h - 34, ry = std::min(r, 82.0);
+    const double r = w / 2 - 24, cx = x + w / 2, cy = y + h - 34, ry = std::min(r, 82.0);
     const auto arc = [&](double from, double to) {
         cairo_new_path(cr);
         for (int i = 0; i <= 40; i++) { const double a = M_PI * (1 - from - (to - from) * i / 40); cairo_line_to(cr, cx + r * std::cos(a), cy - ry * std::sin(a)); }
@@ -330,14 +330,14 @@ void wxSun(DashCtx& X, double x, double y, double w, double h) {
 
 void wxTile(DashCtx& X, double x, double y, double w, double h, const char* icon, const std::string& value, const char* name, const char* role, const char* ink) {
     X.card(x, y, w, h, role, 24);
-    drawIcon(X.cr, icon, x + 12, y + 11, 18, X.app.color(ink), true);
-    X.textIn(i18n::tr(name), 11, false, x + 34, y + 20, ink, w - 42, 0.85);
+    drawIcon(X.cr, icon, x + 10, y + 11, 18, X.app.color(ink), true);
+    X.textIn(i18n::tr(name), 11, false, x + 30, y + 20, ink, w - 36, 0.85);
     X.textIn(value, 21, true, x + 12, y + h - 24, ink, w - 20);
 }
 
 void dashWxPaint(DashCtx& X) {
     const WeatherData& W = g_dashWx.now();
-    const double rx = kWxLeft + kWxGap, rw = X.w - rx, ly = kWxHeroH + kWxGap, sw = 178, tx = rx + sw + kWxGap, tw = (X.w - tx - kWxGap) / 2, th = (kWxLowH - kWxGap) / 2;
+    const double rx = kWxLeft + kWxGap, rw = X.w - rx, ly = kWxHeroH + kWxGap, sw = 156, tx = rx + sw + kWxGap, tw = (X.w - tx - kWxGap) / 2, th = (kWxLowH - kWxGap) / 2;
     wxHero(X, kWxLeft, kWxHeroH);
     wxHours(X, 0, ly, kWxLeft, kWxLowH);
     wxWeek(X, rx, 0, rw, kWxHeroH);
