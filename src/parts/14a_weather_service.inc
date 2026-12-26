@@ -259,7 +259,7 @@ void weatherSvcConfigure(const App& app) {
 }
 
 void weatherSvcWant(App& app, bool want) {
-    want = want || (app.clockP.open() && app.clockP.kind == 1);
+    want = want || (app.clockP.open() && app.clockP.kind == 1) || dashShows("weather");
     if (want && !g_wsStarted) {
         g_wsStarted = true;
         weatherSvcConfigure(app);

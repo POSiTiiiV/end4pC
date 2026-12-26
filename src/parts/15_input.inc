@@ -20,7 +20,7 @@ void catcherClosed(void*, zwlr_layer_surface_v1*) {}
 const zwlr_layer_surface_v1_listener kCatcherListener = {catcherConfigure, catcherClosed};
 
 bool anyPopupOpen(const App& app) {
-    return app.sel.open() || app.launcher.open() || app.power.open() || app.cc.open() || app.panel.open() || app.media.open() || app.clockP.open() || app.tmenu.open() || app.amenu.open() || app.btMenu.open() || app.drivesMenu.open() || app.dmenu.open() || (app.ic.open() && g_icPowerMode);
+    return app.sel.open() || app.launcher.open() || app.power.open() || app.cc.open() || app.panel.open() || app.media.open() || app.clockP.open() || app.tmenu.open() || app.amenu.open() || app.btMenu.open() || app.drivesMenu.open() || app.dmenu.open() || (app.ic.open() && (g_icPowerMode || (g_dash.on && !g_dash.pinned)));
 }
 
 void syncCatcher(App& app) {
@@ -62,7 +62,7 @@ void closeAllPopups(App& app) {
     if (app.btMenu.open()) retractBtMenu(app);
     if (app.drivesMenu.open()) retractDrivesMenu(app);
     if (app.dmenu.open()) retractDesktopMenu(app);
-    if (app.ic.open()) retractIslandCard(app);
+    if (app.ic.open() && !g_dash.pinned) retractIslandCard(app);
 }
 
 // What a hot corner opens (a click on it, or the pointer entering it when that is turned on).
@@ -663,7 +663,7 @@ void pointerAxisStep(App* app, bool down) {
     if (app->onGame) { if (app->game.open[GwNotes] && g_gn.panel.contains(app->pointerX, app->pointerY)) gameNotesScroll(*app, value > 0 ? 1 : -1); return; }
     if (app->onAmenu) { audioMenuScroll(*app, value > 0 ? 1 : -1); return; }
     if (app->onBtMenu) return;
-    if (app->onIsland) { islandToggleView(*app); return; }
+    if (app->onIsland) { if (g_dash.on) dashScroll(*app, value); else islandToggleView(*app); return; }
     if (app->onDock && app->dock.gridOpen) { dockGridScroll(*app, value > 0 ? 1 : -1); return; }
     if (app->onCc && ccWheel(*app, value > 0 ? 1 : -1)) return;
     if (app->onCc && app->cc.page != CcPageNone) { ccRadioScroll(*app, value > 0 ? 1 : -1); return; }
@@ -754,6 +754,10 @@ void onKbEnter(void* d, wl_keyboard*, uint32_t, wl_surface* surface, wl_array*) 
     auto* app = static_cast<App*>(d);
     for (DeskWidget* w : deskList(*app)) w->kbFocus = w->surface && surface == w->surface;
     g_te.kb = g_te.surface && surface == g_te.surface;
+    if (g_dash.on && app->ic.surface && surface == app->ic.surface) {
+        zwlr_layer_surface_v1_set_keyboard_interactivity(app->ic.layer, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND);
+        wl_surface_commit(surface);
+    }
     DeskWidget& text = *deskTextWidget();
     if (text.kbFocus && textWTyping(text)) {
         // Release exclusivity as soon as focus arrives so clicks on other windows work.
@@ -841,6 +845,13 @@ void onKbKey(void* d, wl_keyboard*, uint32_t, uint32_t, uint32_t rawKey, uint32_
     }
     if (key == kKeyEsc && app->sel.open() && !app->sel.confirmPath.empty()) { app->sel.confirmPath.clear(); selectorMotion(*app); drawSelector(*app); return; }
     if (app->ic.open() && g_icPowerMode) { islandPowerKey(*app, key); return; }
+    if (app->ic.open() && g_dash.on) {
+        if (dashKey(*app, key) && launcherRepeatable(key) && app->kbRate > 0) {
+            app->repeatKey = key;
+            app->repeatAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(app->kbDelay);
+        }
+        return;
+    }
     if (app->ov.surface && !app->launcher.open()) { ovKey(*app, key); return; }  // (an open launcher gets the keys)
     if (app->cf.surface) {
         if (key == kKeyEsc) { closeConflicts(*app); return; }

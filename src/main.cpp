@@ -168,6 +168,7 @@ namespace {
 #include "parts/14p_audio_menu.inc"
 #include "parts/14q_bt_menu.inc"
 #include "parts/14r_island_card.inc"
+#include "parts/14rd_dashboard.inc"
 #include "parts/14r_identify.inc"
 #include "parts/14t_accessibility.inc"
 #include "parts/14u_timers.inc"
@@ -341,6 +342,17 @@ int main(int argc, char** argv) {
             }
             std::fputs("usage: end4pC selector [toggle|open|close|--all|--monitor CONNECTOR]\n", stderr);
             return 1;
+        }
+        if (first == "dashboard-png" && argc == 4) {
+            App app;
+            std::setlocale(LC_TIME, "");
+            loadConfig(app);
+            matsym::assetsDir() = assetsDir();
+            matsym::enabled() = app.cfg.materialIcons != 0;
+            applyShellFont(app.cfg.fontFamily, app.cfg.fontWeightText, app.cfg.fontWeightTitle);
+            i18n::load(app.cfg.language, assetsDir(), configDir() + "/i18n");
+            loadColors(app);
+            return dashPng(app, argv[2], argv[3]);
         }
         std::string cmd = first;  // the whole command line: `set theme dracula` must arrive as one IPC message, not just "set"
         for (int i = 2; i < argc; i++) cmd += " " + std::string(argv[i]);

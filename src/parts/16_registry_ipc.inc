@@ -546,6 +546,7 @@ void handleClient(App& app, int listenFd) {
         else togglePowerMenu(app);
         reply = (app.power.open() && !popIsOut(app.power.anim)) || (app.ic.open() && g_icPowerMode && !popIsOut(app.ic.anim)) ? "open" : "closed";
     }
+    else if (cmd == "dashboard" || cmd.rfind("dashboard ", 0) == 0) reply = dashCommand(app, cmd.size() > 10 ? cmd.substr(10) : "");
     else if (cmd == "updates" || cmd == "updates check") {
         startUpdatesNow(app);
         reply = "ok";

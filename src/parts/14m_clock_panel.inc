@@ -942,8 +942,7 @@ std::vector<ClockPanel::Volume> clkReadVolumes() {
     return out;
 }
 
-void clkSampleResources(App& app) {
-    ClockPanel& P = app.clockP;
+void clkSampleResources(App& app, ClockPanel& P) {
     updateResources(app);
     {
         unsigned long long rx = 0, tx = 0;
@@ -1824,7 +1823,7 @@ void openClockPanel(App& app, Bar* bar, int kind = 0, int provider = 0, const st
     wl_surface_commit(P.surface);
     if (kind == 1) weatherSvcWant(app, true);
     if (kind == 4) clkSampleBattery(app);
-    if (kind == 3) clkSampleResources(app);
+    if (kind == 3) clkSampleResources(app, app.clockP);
 }
 
 void retractClockPanel(App& app) {
@@ -1948,6 +1947,18 @@ void clockPanelMotion(App& app) {
     drawClockPanel(app);
 }
 
+void clkPickDay(const App& app, ClockPanel& P, int cell) {
+    std::tm first{};
+    first.tm_year = P.year - 1900; first.tm_mon = P.month; first.tm_mday = 1; first.tm_hour = 12;
+    std::mktime(&first);
+    std::tm dt = first;
+    dt.tm_mday = 1 + cell - (first.tm_wday - (app.cfg.calendarMonday ? 1 : 0) + 7) % 7;
+    std::mktime(&dt);
+    const bool same = P.selY == dt.tm_year + 1900 && P.selM == dt.tm_mon && P.selD == dt.tm_mday;
+    if (same) P.selY = -1; else { P.selY = dt.tm_year + 1900; P.selM = dt.tm_mon; P.selD = dt.tm_mday; }
+    if (dt.tm_mon != P.month) { P.year = dt.tm_year + 1900; P.month = dt.tm_mon; }
+}
+
 void clockPanelClick(App& app) {
     ClockPanel& P = app.clockP;
     if (P.phase >= 2) return;
@@ -2009,17 +2020,7 @@ void clockPanelClick(App& app) {
     else if (id == ClkTimerGo) clkToggle(app.timer);
     else if (id == ClkTimerReset) clkReset(app.timer);
     else if (id >= ClkPreset && id < ClkPreset + 4) clkSetFocus(app.timer, kClkPresets[id - ClkPreset]);
-    else if (id >= ClkDay && id < ClkDay + 42) {
-        std::tm first{};
-        first.tm_year = P.year - 1900; first.tm_mon = P.month; first.tm_mday = 1; first.tm_hour = 12;
-        std::mktime(&first);
-        std::tm dt = first;
-        dt.tm_mday = 1 + (id - ClkDay) - (first.tm_wday - (app.cfg.calendarMonday ? 1 : 0) + 7) % 7;
-        std::mktime(&dt);
-        const bool same = P.selY == dt.tm_year + 1900 && P.selM == dt.tm_mon && P.selD == dt.tm_mday;
-        if (same) P.selY = -1; else { P.selY = dt.tm_year + 1900; P.selM = dt.tm_mon; P.selD = dt.tm_mday; }
-        if (dt.tm_mon != P.month) { P.year = dt.tm_year + 1900; P.month = dt.tm_mon; }
-    }
+    else if (id >= ClkDay && id < ClkDay + 42) clkPickDay(app, P, id - ClkDay);
     drawClockPanel(app);
 }
 
@@ -2051,7 +2052,7 @@ void tickClockPanel(App& app, std::chrono::steady_clock::time_point now) {
     if (clkLocalTm().tm_min != P.lastMin) redraw = true;
     if ((P.kind == 2 || P.kind == 3) && clkLocalTm().tm_sec != P.lastSec) {
         P.lastSec = clkLocalTm().tm_sec;
-        if (P.kind == 3) clkSampleResources(app);
+        if (P.kind == 3) clkSampleResources(app, app.clockP);
         redraw = true;
     }
     if (P.kind == 4 && (app.batPct != P.lastBatPct || app.batCharging != P.lastBatChg || app.batPlugged != P.lastBatPlugged || clkLocalTm().tm_min != P.lastMin)) { clkSampleBattery(app); redraw = true; }

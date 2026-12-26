@@ -358,6 +358,7 @@ struct Config {
     int groupSpacing = 3;  // px between the cells of the group styles (2 to 6)
     std::string groupColor = "surface_container_high";
     std::string groupFree = "";  // comma separated modules that keep their own look and get no group cell
+    std::string dashTabs;  // the tabs of the dashboard in order; "-name" hides one, one that is not named comes last
     int islandClick = 0;  // 1: the island opens on a click instead of on hover
     int barSpacing = 4;
     int sideBarSpacing = 4;
@@ -1204,6 +1205,18 @@ struct DrivesMenu {
     bool open() const { return surface != nullptr; }
 };
 
+struct IcItem { int id; Rect r; };
+constexpr double kDashPad = 16, kDashTop = 48, kDashMaxW = 860, kDashMaxH = 460;
+// The dashboard of the notch (14rd_dashboard.inc).
+struct Dash {
+    bool on = false, showing = false, pinned = false, dirty = false;  // dirty: a tab has something new to draw
+    std::string tab;
+    std::vector<IcItem> hits;
+    int dir = 1, dragId = -1, pollMs = 100;
+    std::chrono::steady_clock::time_point changedAt{}, nextAt{};
+};
+Dash g_dash;
+bool dashShows(const char* tab) { return g_dash.showing && g_dash.tab == tab; }
 struct IslandCard {
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;

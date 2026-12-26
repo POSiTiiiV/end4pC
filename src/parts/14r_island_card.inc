@@ -1,5 +1,17 @@
 
 bool anyPopupOpen(const App& app);
+void syncCatcher(App& app);
+bool dashOpen(App& app, const std::string& tab, Bar* bar);  // (14rd_dashboard.inc, down to dashButton)
+bool dashOpen(App& app) { return dashOpen(app, "", nullptr); }
+double dashW(const App& app);
+double dashH(const App& app);
+void dashPaint(App& app, cairo_t* cr);
+void dashShow(App& app, bool on);
+bool dashMoving();
+bool dashTick(App& app, std::chrono::steady_clock::time_point now);
+void dashMotion(App& app);
+void dashButton(App& app, uint32_t button, bool pressed);
+void closeIslandCard(App& app);
 void islandPowerActivate(App& app, int i);
 void islandToggleView(App& app);
 void islandRegion(App& app);
@@ -11,7 +23,6 @@ constexpr double kIcImg = kIcH - 2 * kIcMPad, kIcImgRadius = 22;
 constexpr double kIcPlay = 52, kIcSide = 44, kIcGap = 6, kIcBarH = 4;
 constexpr int kIcLeaveMs = 250;
 
-struct IcItem { int id; Rect r; };
 std::vector<IcItem> icItems() {
     const double y = kIcH - kIcMPad - kIcPlay, x = kIcMPad, sy = y + (kIcPlay - kIcSide) / 2;
     return {{1, {x, y, kIcPlay, kIcPlay}}, {0, {x + kIcPlay + kIcGap, sy, kIcSide, kIcSide}}, {2, {x + kIcPlay + kIcGap + kIcSide + 2, sy, kIcSide, kIcSide}}};
@@ -126,8 +137,8 @@ const IcPowerGeom& icPowerGeom() {
     g.key = key;
     return g;
 }
-double islandCardW(const App&) { return g_icPowerMode ? icPowerGeom().w : g_icLive.active ? g_icLiveW : kIcW; }
-double islandCardH(const App& app) { return g_icPowerMode ? kIcPH : islandNotifShown(app) ? g_icNotifH : g_icLive.active ? kBarHeight : islandShowsRec(app) ? kIcRecH : kIcH; }
+double islandCardW(const App& app) { return g_dash.on ? dashW(app) : g_icPowerMode ? icPowerGeom().w : g_icLive.active ? g_icLiveW : kIcW; }
+double islandCardH(const App& app) { return g_dash.on ? dashH(app) : g_icPowerMode ? kIcPH : islandNotifShown(app) ? g_icNotifH : g_icLive.active ? kBarHeight : islandShowsRec(app) ? kIcRecH : kIcH; }
 std::vector<IcItem> icPowerItems() {
     const IcPowerGeom& g = icPowerGeom();
     std::vector<IcItem> v;
@@ -605,7 +616,7 @@ std::chrono::steady_clock::time_point g_icSwitchAt{};
 int g_icModeAtOpen = 0;
 void islandSyncCover(App& app) {
     IslandCard& C = app.ic;
-    if (g_icPowerMode || islandNotifShown(app) || g_icLive.active || islandShowsRec(app)) return;
+    if (g_dash.on || g_icPowerMode || islandNotifShown(app) || g_icLive.active || islandShowsRec(app)) return;
     if (islandIdle(app)) {
         UserW& X = app.userW;
         if (X.name.empty() || X.name != shownName(app) || X.heroPath != userHeroSource(app, X)) userRefresh(app, X);
@@ -675,7 +686,7 @@ void drawIslandCard(App& app) {
     // after it would add their antialiased edges, and a dark fringe (dots on the notch's ears) would show round the picture.
     cairo_push_group(cr);
     if (bar.app->cfg.barFollowsFrame) setSource(cr, frameColorOf(*bar.app));
-    else setSource(cr, app.color("surface"), app.cfg.barOpacity / 100.0);
+    else setSource(cr, app.color("surface"), std::max(app.cfg.barOpacity, g_dash.on ? 94 : 0) / 100.0);  // (the dashboard covers widgets of the bar: they must not shine through)
     cairo_paint(cr);
     const double outA = 1 - std::clamp(t / 0.35, 0.0, 1.0);
     if (outA > 0.01) {
@@ -690,7 +701,7 @@ void drawIslandCard(App& app) {
         g_object_unref(L);
     }
     const double lin = std::clamp((t - 0.4) / 0.6, 0.0, 1.0), soft = lin * lin * (3 - 2 * lin);
-    const bool banner = !g_icPowerMode && !islandNotifShown(app) && !g_icLive.active && !g_icSwitching && islandBaseMode(app) == 0;
+    const bool banner = !g_dash.on && !g_icPowerMode && !islandNotifShown(app) && !g_icLive.active && !g_icSwitching && islandBaseMode(app) == 0;
     const double inA = g_icLive.active && g_icLive.track && !g_icPowerMode && !islandNotifShown(app) ? 1.0 : banner ? soft * soft : soft;
     if (inA > 0.01) {
         cairo_save(cr);
@@ -702,7 +713,8 @@ void drawIslandCard(App& app) {
             cairo_scale(cr, s, s);
         }
         cairo_push_group(cr);
-        if (g_icPowerMode) islandPowerPaint(app, cr);
+        if (g_dash.on) dashPaint(app, cr);
+        else if (g_icPowerMode) islandPowerPaint(app, cr);
         else if (islandNotifShown(app)) islandNotifPaint(app, cr);
         else if (g_icLive.active) islandLivePaint(app, cr);
         else if (g_icSwitching) {
@@ -761,6 +773,7 @@ void closeIslandCard(App& app) {
     g_icNotif = 0;
     g_icLive.active = false;
     g_icPowerMode = false;
+    if (g_dash.on) { dashShow(app, false); g_dash.on = g_dash.pinned = false; g_dash.dragId = -1; syncCatcher(app); }
     g_icPSel = g_icPArmed = -1;
     g_icPLit = 0;
     g_icPLast = {};
@@ -796,21 +809,22 @@ bool islandBarBody(const Bar& bar, double& x0, double& x1) {
     return false;
 }
 
-void openIslandCard(App& app, Bar* bar) {
-    if (!bar || !hasSlot(*bar, "island") || !app.layerShell || !app.compositor || !app.shm) return;
+// Where the card and its surface go for what it shows now. The left margin and the edge margin of the surface come back.
+struct IcPlace { bool ok = false, atBottom = false; int left = 0, edge = 0; };
+IcPlace islandPlace(App& app, Bar* bar) {
     IslandCard& C = app.ic;
-    if (C.open()) return;
     double bx0 = 0, bx1 = 0;
-    if (!islandBarBody(*bar, bx0, bx1)) return;
+    if (!islandBarBody(*bar, bx0, bx1)) return {};
     const bool split = app.cfg.barStyle == "split", atBottom = app.cfg.barPosition == "bottom";
     const double sideMargin = app.cfg.frame + (split ? 0 : kBarGap), edgeGap = app.cfg.frame + (split ? 0 : kBarGap);
     const double barH = bar->height, screenW = bar->width + 2.0 * sideMargin;
     const double cx = sideMargin + (bx0 + bx1) / 2.0;
     const double ear = split ? kNotchEar : 0;
     const double expW = islandCardW(app), expLeft = std::clamp(cx - expW / 2.0, app.cfg.frame + 12.0 + ear, std::max(app.cfg.frame + 12.0 + ear, screenW - app.cfg.frame - 12.0 - ear - expW));
-    const double surfLeft = expLeft - kIcOver - ear - kIcRoom;
-    C.surfW = static_cast<int>(std::max(kIcW, kIcPMax) + 2 * (kIcOver + ear + kIcRoom));
-    C.surfH = static_cast<int>(kIcH + kIcOver + 2 * kIcRoom);
+    const double roomW = g_dash.on ? (kDashMaxW - expW) / 2 : 0;  // (the tabs have different widths: the surface fits the widest)
+    const double surfLeft = std::floor(expLeft - roomW - kIcOver - ear - kIcRoom);
+    C.surfW = static_cast<int>((g_dash.on ? kDashMaxW : std::max(kIcW, kIcPMax)) + 2 * (kIcOver + ear + kIcRoom));
+    C.surfH = static_cast<int>((g_dash.on ? kDashMaxH : kIcH) + kIcOver + 2 * kIcRoom);
     C.notch = split;
     C.flip = atBottom;
     const double cardH = islandCardH(app);
@@ -820,6 +834,15 @@ void openIslandCard(App& app, Bar* bar) {
     else { C.col.y = C.surfH - kIcRoom - barH; C.exp.y = C.surfH - kIcRoom - cardH; }
     C.barOx = C.col.x - bx0;
     C.barOy = C.col.y;
+    return {true, atBottom, static_cast<int>(surfLeft), static_cast<int>(edgeGap - kIcRoom)};
+}
+
+void openIslandCard(App& app, Bar* bar) {
+    if (!bar || !hasSlot(*bar, "island") || !app.layerShell || !app.compositor || !app.shm) return;
+    IslandCard& C = app.ic;
+    if (C.open()) return;
+    const IcPlace at = islandPlace(app, bar);
+    if (!at.ok) return;
     C.bar = bar;
     C.hover = C.pressed = -1;
     C.configured = false;
@@ -827,12 +850,11 @@ void openIslandCard(App& app, Bar* bar) {
     attachScale(app, C.scale, C.surface, [&app] { drawIslandCard(app); });
     C.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, C.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-island-card");
     constexpr uint32_t kB = ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM, kT = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP, kL = ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT;
-    zwlr_layer_surface_v1_set_anchor(C.layer, (atBottom ? kB : kT) | kL);
-    const int edgeM = static_cast<int>(edgeGap - kIcRoom);
-    zwlr_layer_surface_v1_set_margin(C.layer, atBottom ? 0 : edgeM, 0, atBottom ? edgeM : 0, static_cast<int>(surfLeft));
+    zwlr_layer_surface_v1_set_anchor(C.layer, (at.atBottom ? kB : kT) | kL);
+    zwlr_layer_surface_v1_set_margin(C.layer, at.atBottom ? 0 : at.edge, 0, at.atBottom ? at.edge : 0, at.left);
     zwlr_layer_surface_v1_set_size(C.layer, C.surfW, C.surfH);
     zwlr_layer_surface_v1_set_exclusive_zone(C.layer, -1);
-    zwlr_layer_surface_v1_set_keyboard_interactivity(C.layer, g_icPowerMode ? ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND : ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
+    zwlr_layer_surface_v1_set_keyboard_interactivity(C.layer, g_dash.on || g_icPowerMode ? ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND : ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
     islandRegion(app);
     popStart(C.anim);
     zwlr_layer_surface_v1_add_listener(C.layer, &kIcListener, &app);
@@ -841,7 +863,22 @@ void openIslandCard(App& app, Bar* bar) {
     g_icArtKey.clear();
     g_icTickKey.clear();
     g_icModeAtOpen = islandBaseMode(app);
-    if (!islandNotifShown(app) && !g_icLive.active && !g_icPowerMode) pollMedia(app);
+    if (!islandNotifShown(app) && !g_icLive.active && !g_icPowerMode && !g_dash.on) pollMedia(app);
+}
+
+// The small card that is open becomes the dashboard: a bigger surface with the card where it was, and the size eases from there.
+void islandGrow(App& app) {
+    IslandCard& C = app.ic;
+    const Rect was = C.exp;
+    const IcPlace at = islandPlace(app, C.bar);
+    if (!at.ok) { closeIslandCard(app); return; }
+    const double cx = C.exp.x + C.exp.w / 2;
+    if (C.flip) C.exp.y += C.exp.h - was.h;
+    C.exp = {cx - was.w / 2, C.exp.y, was.w, was.h};
+    zwlr_layer_surface_v1_set_margin(C.layer, at.atBottom ? 0 : at.edge, 0, at.atBottom ? at.edge : 0, at.left);
+    zwlr_layer_surface_v1_set_size(C.layer, C.surfW, C.surfH);
+    zwlr_layer_surface_v1_set_keyboard_interactivity(C.layer, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE);  // (a surface that is up already gets the keys only like this; onKbEnter lets go again)
+    islandRegion(app);
 }
 
 void retractIslandCard(App& app) {
@@ -871,7 +908,7 @@ void tickIslandCard(App& app, std::chrono::steady_clock::time_point now) {
     if (popTick(C.anim, now, moving)) { closeIslandCard(app); return; }
     if (!popIsOut(C.anim)) {
         if (!islandActive(app)) { g_icNotif = 0; g_icLive.active = false; retractIslandCard(app); return; }
-        if (g_icPowerMode) C.leaveAt = {};
+        if (g_dash.on || g_icPowerMode) C.leaveAt = {};
         else if (islandNotifShown(app)) {
             const Notif* n = icNotifOf(app);
             const bool held = pointerOnIsland(app);
@@ -888,6 +925,10 @@ void tickIslandCard(App& app, std::chrono::steady_clock::time_point now) {
             if (islandBaseMode(app) != g_icModeAtOpen) { retractIslandCard(app); return; }
         }
     }
+    if (g_dash.on) {
+        if (moving || g_icSizeMoving || dashTick(app, now)) drawIslandCard(app);
+        return;
+    }
     static long recSec = -1;
     const long nowSec = static_cast<long>(std::chrono::duration<double>(now - g_recStartAt).count());
     if (islandShowsRec(app) && !g_icPowerMode && !g_icLive.active && !islandNotifShown(app) && nowSec != recSec) { recSec = nowSec; drawIslandCard(app); }
@@ -897,7 +938,7 @@ void tickIslandCard(App& app, std::chrono::steady_clock::time_point now) {
 std::chrono::steady_clock::time_point islandCardWake(const App& app) {
     const IslandCard& C = app.ic;
     if (!C.open()) return std::chrono::steady_clock::time_point::max();
-    auto when = std::chrono::steady_clock::now() + std::chrono::milliseconds(g_icSizeMoving || g_icSwitching ? 16 : g_icPowerMode ? (g_icPMoving ? 16 : 100) : app.musicStatus == "Playing" || g_icTicking ? 33 : 100);
+    auto when = std::chrono::steady_clock::now() + std::chrono::milliseconds(g_icSizeMoving || g_icSwitching || (g_dash.on && dashMoving()) ? 16 : g_dash.on ? g_dash.pollMs : g_icPowerMode ? (g_icPMoving ? 16 : 100) : app.musicStatus == "Playing" || g_icTicking ? 33 : 100);
     if (C.configured) when = std::min(when, popWake(C.anim.phase, C.anim.settleAt, std::chrono::steady_clock::now()));
     return when;
 }
@@ -934,6 +975,7 @@ int islandItemUnder(const App& app) { return icItemAt(icCurrentItems(app), app.p
 void islandCardMotion(App& app) {
     IslandCard& C = app.ic;
     if (!C.open() || popIsOut(C.anim) || C.anim.reveal < 0.9) return;
+    if (g_dash.on) { dashMotion(app); return; }
     if (g_icSeeking) { icSeekTo(app, false); return; }
     const int hover = islandItemUnder(app);
     if (hover == C.hover) return;
@@ -946,6 +988,7 @@ void islandCardMotion(App& app) {
 void islandCardButton(App& app, uint32_t button, bool pressed) {
     IslandCard& C = app.ic;
     if (popIsOut(C.anim) || C.anim.reveal < 0.9) return;
+    if (g_dash.on) { dashButton(app, button, pressed); return; }
     if (button == 0x111) {
         if (pressed && islandIdle(app) && islandItemUnder(app) == kIcImage) userSetImage(app, "");
         return;
@@ -970,6 +1013,7 @@ void islandCardButton(App& app, uint32_t button, bool pressed) {
         return;
     }
     if (held == kIcReset && held == k && islandIdle(app)) { userSetImage(app, ""); drawIslandCard(app); return; }
+    if (held == kIcImage && held == k && islandIdle(app)) { dashOpen(app); return; }
     if (held >= 0 && held == k && islandIdle(app)) {
         retractIslandCard(app);
         if (held == kIcPick) userPickImage();
@@ -978,6 +1022,7 @@ void islandCardButton(App& app, uint32_t button, bool pressed) {
         else if (held == kIcPower) openPowerMenu(app);
         return;
     }
+    if (held < 0 && k < 0 && !g_icPowerMode && !islandNotifShown(app) && !g_icLive.active) { dashOpen(app); return; }  // (a click beside the buttons: the whole dashboard)
     if (held >= 0 && held == k) {
         const char* verb = held == 0 ? "previous" : held == 1 ? "play-pause" : "next";
         mediaSend(app, {verb});
@@ -1046,6 +1091,7 @@ bool islandOpenPower(App& app) {
     IslandCard& C = app.ic;
     g_icNotif = 0;
     g_icLive.active = false;
+    if (g_dash.on) closeIslandCard(app);
     g_icPowerMode = true;
     g_icPSel = g_icPArmed = -1;
     g_icPLit = 0;
@@ -1074,7 +1120,7 @@ bool islandTogglePower(App& app) {
 }
 
 void islandToggleView(App& app) {
-    if (g_icPowerMode || islandNotifShown(app) || g_icLive.active || !islandActive(app)) return;
+    if (g_dash.on || g_icPowerMode || islandNotifShown(app) || g_icLive.active || !islandActive(app)) return;
     std::vector<std::string> views;
     if (app.recording) views.push_back("rec");
     if (!app.musicStatus.empty()) views.push_back("media");
@@ -1104,7 +1150,7 @@ void islandToggleView(App& app) {
 
 bool islandLive(App& app, const std::string& key, const std::string& icon, const std::string& label, const std::string& value,
                 const char* iconRole, const char* valueRole, double seconds, bool dot = false, int brightnessPercent = 0) {
-    if (!islandActive(app) || g_icPowerMode || islandNotifShown(app)) return false;
+    if (!islandActive(app) || g_dash.on || g_icPowerMode || islandNotifShown(app)) return false;
     Bar* bar = mainBar(app);
     if (!bar || !hasSlot(*bar, "island")) return false;
     g_icLive = IcLive{true, dot, key, icon, label, value, iconRole, valueRole, false, brightnessPercent};
@@ -1131,7 +1177,7 @@ bool islandLive(App& app, const std::string& key, const std::string& icon, const
 }
 
 bool islandLiveOsd(App& app, int kind, int brightnessPercent, const std::string& customLabel) {
-    if (!islandActive(app)) return false;
+    if (!islandActive(app) || g_dash.on) return false;  // (the dashboard keeps the notch: the normal OSD shows)
     if (kind == OsdBrightness) {
         return islandLive(app, "brightness", "sun", "", customLabel.empty() ? std::to_string(brightnessPercent) : customLabel,
                           "on_surface", "on_surface", app.cfg.osdTimeout / 1000.0, false, brightnessPercent);
