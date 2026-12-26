@@ -54,6 +54,7 @@ void homeFill(cairo_t* cr, double x, double y, double w, double h, double r, con
     setSource(cr, c, a);
     cairo_fill(cr);
 }
+Color homeSoft(const App& app) { return mixColor(app.color("primary"), app.color("surface_container_high"), 0.09); }  // (as X.card has it: a black theme would swallow the plain one)
 // A filled button with an icon: rounder at rest, squarer while it is pressed.
 void homeButton(const DashCtx& X, int id, const char* icon, double x, double y, double w, double h, int px, const Color& bg, const Color& ink, double r = 99) {
     X.hit(id, x, y, w, h);
@@ -67,7 +68,7 @@ void homeButton(const DashCtx& X, int id, const char* icon, double x, double y, 
         if (*icon == '+') { cairo_move_to(X.cr, cx, cy - a); cairo_line_to(X.cr, cx, cy + a); }
         setSource(X.cr, ink);
         cairo_stroke(X.cr);
-    } else drawIcon(X.cr, icon, x + (w - px) / 2, y + (h - px) / 2, px, ink, true);
+    } else if (*icon) drawIcon(X.cr, icon, x + (w - px) / 2, y + (h - px) / 2, px, ink, true);
 }
 void homeCover(const DashCtx& X, cairo_surface_t* cover, double x, double y, double size) {
     cairo_save(X.cr);
@@ -103,7 +104,7 @@ void homeMusic(DashCtx& X, double w, double) {
     cairo_restore(X.cr);
     const double tx = 112, tw = w - tx - 16;
     homeText(X, have ? cleanMusicTitle(app.musicTitle) : i18n::tr("Nothing playing"), 16, true, tx, 34, ink, 1, tw);
-    homeText(X, have ? app.musicArtist : i18n::tr("Play something and it shows up here"), 13, false, tx, 56, ink, 0.75, tw);
+    homeText(X, have ? app.musicArtist : i18n::tr("Play something"), 13, false, tx, 56, ink, 0.75, tw);
     const MediaPanel& M = app.media;
     if (have && M.length > 0) {
         const double f = std::clamp(mediaPositionNow(M) / M.length, 0.0, 1.0), px = tx + f * tw;
@@ -221,11 +222,14 @@ void homeAi(DashCtx& X, double w, double h) {
         X.text(std::to_string(static_cast<int>(std::lround(f * 100))) + "%", 13, true, w - 52, cy, "on_tertiary_container", 1, 38, 2);
     }
 }
-// The countdown that ends first, or the pomodoro when no countdown runs.
-const TimerItem* homeCountdown() { const TimerItem* t = timersWCurrent(); return t && t->running ? t : nullptr; }
+// The countdown that ends first (one paused half way too, unless the pomodoro runs), or nothing: the pomodoro has the place.
+const TimerItem* homeCountdown(const App& app) {
+    const TimerItem* t = timersWCurrent();
+    return t && (t->running || (!t->done && t->remaining < t->total && !app.timer.running)) ? t : nullptr;
+}
 void homeTimer(DashCtx& X, double w, double h) {
     App& app = X.app;
-    const TimerItem* t = homeCountdown();
+    const TimerItem* t = homeCountdown(app);
     const TimersWCard c = timersWCards(app)[t ? 2 : 0];
     const Color ink = app.color("on_primary_container");
     X.text(c.value, 30, true, 16, 31, "on_primary_container");
@@ -247,8 +251,8 @@ void homeToggles(DashCtx& X, double w, double h) {
         const double x = i * (bw + kHomeGap);
         const HomeSwitch& s = all[static_cast<size_t>(i)];
         if (!s.on) X.card(x, 0, bw, h);
-        const Color bg = X.app.color(s.on ? "primary" : "surface_container_high"), ink = X.app.color(s.on ? "on_primary" : "on_surface");
-        if (s.there) { homeButton(X, HomeToggle + i, s.icon, x, 0, bw, h, 24, s.on ? bg : mixColor(X.app.color("primary"), bg, 0.09), ink, s.on ? 22 : 27); continue; }
+        const Color bg = s.on ? X.app.color("primary") : homeSoft(X.app), ink = X.app.color(s.on ? "on_primary" : "on_surface");
+        if (s.there) { homeButton(X, HomeToggle + i, s.icon, x, 0, bw, h, 24, bg, ink, s.on ? 22 : 27); continue; }
         cairo_push_group(X.cr);
         drawIcon(X.cr, s.icon, x + (bw - 24) / 2, (h - 24) / 2, 24, ink);
         cairo_pop_group_to_source(X.cr);
@@ -392,12 +396,19 @@ void homeTray(DashCtx& X) {
     cairo_save(X.cr);
     cairo_rectangle(X.cr, x, y + 36, kHomeTrayW, h - 40);
     cairo_clip(X.cr);
+    static Layout seen;  // (looking for room is slow in a full grid: once per layout, not per frame)
+    static bool rooms[kKinds], known = false;
+    if (!known || seen != homeLayout()) {
+        known = true;
+        seen = homeLayout();
+        for (int k = 0; k < kKinds; k++) rooms[k] = add(seen, k).has_value();
+    }
     double ry = y + 36 - g_home.trayY;
     for (int k = 0; k < kKinds; k++) {
         if (has(homeLayout(), k)) continue;
         const Kind& K = kKind[k];
         const int id = HomeAdd + k;
-        const bool room = add(homeLayout(), k).has_value();
+        const bool room = rooms[k];
         const double top = std::max(ry, y + 36), bottom = std::min(ry + 40, y + h - 4);
         if (bottom > top) {
             if (room) X.hit(id, x + 8, top, kHomeTrayW - 16, bottom - top);
@@ -432,7 +443,7 @@ void dashHomePaint(DashCtx& X) {
              22, true, 4, 18, app.color("on_surface"), 1, kHomeW - 300);
     double x = kHomeW - (S.edit ? 92 : 36);
     X.hit(HomeEdit, x, 0, kHomeW - x, 36);
-    homeFill(X.cr, x, 0, kHomeW - x, 36, X.down(HomeEdit) ? 12 : 18, app.color(S.edit ? "primary" : "surface_container_high"));
+    homeFill(X.cr, x, 0, kHomeW - x, 36, X.down(HomeEdit) ? 12 : 18, S.edit ? app.color("primary") : homeSoft(app));
     if (X.hot(HomeEdit)) homeFill(X.cr, x, 0, kHomeW - x, 36, X.down(HomeEdit) ? 12 : 18, app.color(S.edit ? "on_primary" : "on_surface"), 0.1);
     drawIcon(X.cr, S.edit ? "check-read" : "pen", x + (S.edit ? 14 : 9), 9, 18, app.color(S.edit ? "on_primary" : "on_surface"), true);
     if (S.edit) X.text(i18n::tr("Done"), 13, true, x + 38, 18, "on_primary");
@@ -443,7 +454,7 @@ void dashHomePaint(DashCtx& X) {
         const bool on = S.H.active == i;
         x -= w + (i ? 8 : 4);
         X.hit(id, x, 0, w, 36);
-        homeFill(X.cr, x, 0, w, 36, on ? 18 : 12, app.color(on ? "secondary_container" : "surface_container_high"));
+        homeFill(X.cr, x, 0, w, 36, on ? 18 : 12, on ? app.color("secondary_container") : homeSoft(app));
         if (X.hot(id)) homeFill(X.cr, x, 0, w, 36, on ? 18 : 12, app.color("on_surface"), 0.08);
         X.text(name, 13, true, x, 18, on ? "on_secondary_container" : "on_surface_variant", 1, w, 1);
     }
@@ -458,7 +469,7 @@ void dashHomePaint(DashCtx& X) {
         const double rw = clkTextWidth(X.L, i18n::tr("Reset"), 13, true) + 32;
         homeText(X, i18n::tr("Drag a widget to move it, the others make room."), 13, false, 36, fy + fh / 2, app.color("on_surface_variant"), 1, fw - rw - 48);
         X.hit(HomeReset, fw - rw, fy + (fh - 36) / 2, rw, 36);
-        homeFill(X.cr, fw - rw, fy + (fh - 36) / 2, rw, 36, 18, app.color(X.hot(HomeReset) ? "surface_container_highest" : "surface_container_high"));
+        homeFill(X.cr, fw - rw, fy + (fh - 36) / 2, rw, 36, 18, X.hot(HomeReset) ? app.color("surface_container_highest") : homeSoft(app));
         X.text(i18n::tr("Reset"), 13, true, fw - rw, fy + fh / 2, "on_surface", 1, rw, 1);
     }
     const Layout& L = S.drag >= 0 ? S.preview : homeLayout();
@@ -535,7 +546,7 @@ void dashHomeClick(App& app, int id, double, double, uint32_t button) {
     using namespace dashgrid;
     DashHome& S = g_home;
     if (button != 0x110) return;
-    S.note.focus = id == HomeNote;
+    S.note.focus = id == HomeNote || id == HomeNoteSave;
     if (id == HomeEdit) { S.edit = !S.edit; S.trayY = 0; }
     else if (id == HomeDaily || id == HomeWork) { S.H.active = id - HomeDaily; S.at.clear(); S.trayY = 0; homeSave(); }
     else if (id == HomeReset) homeChanged(defaults(S.H.active));
@@ -560,7 +571,7 @@ void dashHomeClick(App& app, int id, double, double, uint32_t button) {
     else if (id == HomePrev) mediaSend(app, {"previous"});
     else if (id == HomeNext) mediaSend(app, {"next"});
     else if (id == HomePlay) dashPlayPause(app);
-    else if (id == HomeTimerGo) { if (const TimerItem* t = homeCountdown()) timersCommand(app, "timer", "pause " + std::to_string(t->id)); else clkToggle(app.timer); }
+    else if (id == HomeTimerGo) { if (const TimerItem* t = homeCountdown(app)) timersCommand(app, "timer", (t->running ? "pause " : "resume ") + std::to_string(t->id)); else clkToggle(app.timer); }
     else if (id == HomeMore) homeDrink(200);
     else if (id == HomeLess) homeDrink(-200);
     else if (id == HomeGoal) { S.H.goal = S.H.goal >= 3500 ? 1500 : S.H.goal + 500; homeSave(); }
@@ -627,9 +638,9 @@ bool dashHomeKey(App& app, uint32_t key) {
     if (g_home.note.focus) {
         const bool took = dashFieldKey(app, g_home.note, key);
         if (g_home.note.entered) homeNoteSaved(app);
-        return took;
+        return took || key == KEY_LEFT || key == KEY_RIGHT;  // (the arrows do not leave the tab while typing)
     }
-    if (g_home.edit && key == KEY_ESC) { g_home.edit = false; return true; }
+    if (g_home.edit && key == KEY_ESC) { g_home.edit = false; g_home.drag = -1; return true; }
     return false;
 }
 bool dashHomeTick(App& app) {
@@ -644,7 +655,7 @@ bool dashHomeTick(App& app) {
     const int sec = clkLocalTm().tm_sec;
     const bool second = sec != S.sec;
     if (second) { S.sec = sec; updateResources(app); weatherSvcGet(S.wx, nullptr); }
-    const std::string left = timersWCards(app)[homeCountdown() ? 2 : 0].value;
+    const std::string left = timersWCards(app)[homeCountdown(app) ? 2 : 0].value;
     const bool ticked = left != S.timer;
     S.timer = left;
     return second || ticked || S.moving || stamp != app.cc.stamp;
