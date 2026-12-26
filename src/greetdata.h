@@ -191,7 +191,8 @@ inline std::string buildNiriConfig(const std::string& layout, const std::string&
 inline std::string buildHyprlandConfig(const std::string& layout, const std::string& options, bool numlock, bool plain,
                                        const std::string& greeter) {
     std::string c = "hl.monitor({ output = \"\", mode = \"preferred\", position = \"auto\", scale = 1 })\n";
-    c += "hl.config({\n    animations = { enabled = false },\n    misc = { disable_hyprland_logo = true, disable_splash_rendering = true },\n";
+    c += "hl.config({\n    animations = { enabled = false },\n    misc = { disable_hyprland_logo = true, disable_splash_rendering = true, disable_watchdog_warning = true },\n"
+         "    ecosystem = { no_update_news = true, no_donation_nag = true },\n";
     if (!plain) {
         c += "    input = {";
         if (okChars(layout, ",_-()", 120)) c += " kb_layout = " + quoteToml(layout) + ",";
