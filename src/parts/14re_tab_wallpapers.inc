@@ -24,7 +24,7 @@ void wpFill() {
     const std::string want = lowerCopy(trimmed(S.query.text));
     const auto& from = !want.empty() || S.filter == 1 ? S.lists.all : S.filter == 0 ? S.lists.recent : S.filter == 2 ? S.random : S.lists.favourite;
     S.shown.clear();
-    for (const std::string& p : from) if (want.empty() || lowerCopy(baseName(p, true)).find(want) != std::string::npos) S.shown.push_back(p);
+    for (const std::string& p : from) if (want.empty() || lowerCopy(baseName(dirName(p), false) + "/" + baseName(p, true)).find(want) != std::string::npos) S.shown.push_back(p);  // (its folder too: often that is the name)
     S.scroll = 0;
 }
 void wpShuffle() {

@@ -332,7 +332,7 @@ void wxTile(DashCtx& X, double x, double y, double w, double h, const char* icon
     X.card(x, y, w, h, role, 24);
     drawIcon(X.cr, icon, x + 10, y + 11, 18, X.app.color(ink), true);
     X.textIn(i18n::tr(name), 11, false, x + 30, y + 20, ink, w - 36, 0.85);
-    X.textIn(value, 21, true, x + 12, y + h - 24, ink, w - 20);
+    X.textIn(value, std::min(21.0, 21 * (w - 22) / clkTextWidth(X.L, value, 21, true)), true, x + 12, y + h - 24, ink, w - 20);
 }
 
 void dashWxPaint(DashCtx& X) {
