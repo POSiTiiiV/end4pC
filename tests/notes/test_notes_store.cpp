@@ -50,6 +50,20 @@ int main() {
     a.notes[0].content = "from a 2";
     assert(a.save(a.notes[0]) && a.notes.size() == 2);
 
+    // a note that is emptied keeps its text in the trash, also when the empty note is deleted then
+    a.notes[0].content = " \n";
+    assert(a.save(a.notes[0]) && readFile(notes_ui::trashDir() + "/" + id + ".md") == "from a 2");
+    assert(a.restore(id, false) < 0);  // (the note is still there)
+    assert(a.trash(0) && access(NoteStore::pathOf(id).c_str(), F_OK) != 0);
+    const int back = a.restore(id, true);
+    assert(back >= 0 && a.notes[back].content == "from a 2" && a.notes[back].pinned);
+
+    // bytes that are not UTF-8 stay in the trash when the note is written again
+    assert(notes_ui::writeFileAtomic(NoteStore::pathOf("old"), "caf\xe9"));
+    b.load();
+    for (auto& n : b.notes) if (n.id == "old") { n.content += "!"; assert(b.save(n)); break; }
+    assert(readFile(notes_ui::trashDir() + "/old-original.md") == "caf\xe9" && readFile(NoteStore::pathOf("old")) == "caf\xef\xbf\xbd!");
+
     std::system(("rm -rf '" + homeDir() + "'").c_str());
     std::puts("ok");
 }

@@ -5,6 +5,7 @@ std::string envDir(const char* var, const std::string& fallback) { const char* v
 
 enum { NtSearch = 0, NtNew, NtText, NtTask, NtPin, NtTrash, NtUndo, NtRow = 100, NtBox = 3000 };
 constexpr double kNtW = 828, kNtH = 384, kNtListW = 252, kNtRowH = 62, kNtRowGap = 6, kNtTop = 52, kNtPx = 15;
+constexpr size_t kNtMax = 100 * 1024;  // (every key lays out the whole text, on the thread of the bar)
 struct DashNotes {
     notes_ui::NoteStore store;
     notes_ui::TextEditor ed;
@@ -12,13 +13,14 @@ struct DashNotes {
     std::vector<int> boxes;    // the tick of each checkbox that shows: its place in the text
     int open = -1;
     std::string last, trashed;  // the note to open again; the one just deleted
+    const char* problem = nullptr;  // why the note that was clicked does not open
     bool trashedPin = false, focus = false, dirty = false, failed = false, pressed = false, select = false;
     DashField search;
     textsel::Clicks clicks;
     unsigned styledRev = ~0u;
     double scroll = 0, listScroll = 0;
     timespec dirAt{};
-    Clock::time_point editedAt{}, checkedAt{}, trashedAt{};
+    Clock::time_point editedAt{}, dirtyAt{}, checkedAt{}, trashedAt{};
 };
 DashNotes g_dn;
 Rect dnTextBox() { return {kNtListW + 16 + 22, 52, kNtW - kNtListW - 16 - 44, kNtH - 52 - 14}; }
@@ -62,7 +64,7 @@ bool dnSave() {
     if (n.linked()) {
         const notes_ui::LinkedSave r = notes_ui::saveLinkedNote(n, N.ed.s);
         ok = r == notes_ui::LinkedSave::Saved;
-        if (r == notes_ui::LinkedSave::Changed) {  // the file belongs to another program and changed: what was typed becomes a note
+        if (!ok) {  // the file belongs to another program and changed, or it cannot be written: what was typed becomes a note
             const int i = N.store.create();
             N.store.notes[static_cast<size_t>(i)].content = N.ed.s;
             ok = N.store.save(N.store.notes[static_cast<size_t>(i)]);
@@ -75,28 +77,34 @@ bool dnSave() {
     }
     N.failed = !ok;
     N.dirty = !ok;
-    N.editedAt = Clock::now();  // (not saved: again after the same pause)
+    N.editedAt = N.dirtyAt = Clock::now();  // (not saved: again after the same pause)
     N.dirAt = dnDirTime();
     dnSort();
     return ok;
 }
+void dnTrashed(const notes_ui::Note& n) { g_dn.trashed = n.id; g_dn.trashedPin = n.pinned; g_dn.trashedAt = Clock::now(); }
 bool dnClose() {
     DashNotes& N = g_dn;
     if (!dnSave()) return false;
-    if (N.open >= 0 && !N.store.notes[static_cast<size_t>(N.open)].linked() && N.ed.s.find_first_not_of(" \t\r\n") == std::string::npos) {
+    if (N.open >= 0 && !N.store.notes[static_cast<size_t>(N.open)].linked() && notes_ui::NoteStore::blank(N.ed.s)) {
+        const notes_ui::Note& n = N.store.notes[static_cast<size_t>(N.open)];
+        if (access((notes_ui::trashDir() + "/" + n.id + ".md").c_str(), F_OK) == 0) dnTrashed(n);  // (it had a text)
         N.store.discardEmpty(N.open);
         dnSort();
     }
     N.open = -1;
     return true;
 }
-void dnOpen(const std::string& id) {
+void dnOpen(const std::string id) {  // (a copy: closing the open note may move the one it came from)
     DashNotes& N = g_dn;
     if (!dnClose()) return;
     const int i = dnFind(id);
     if (i < 0) return;
     notes_ui::Note& n = N.store.notes[static_cast<size_t>(i)];
-    if (n.linked()) notes_ui::readLinkedNote(n); else N.store.refresh(n);
+    const bool read = !n.linked() || notes_ui::readLinkedNote(n);
+    N.store.refresh(n);
+    N.problem = !read ? "The file could not be read" : n.content.size() > kNtMax ? "Too long for here, open it in Tools" : nullptr;
+    if (N.problem) return;
     N.open = i;
     N.last = id;
     N.ed.set(n.content);
@@ -106,6 +114,7 @@ void dnNew() {
     DashNotes& N = g_dn;
     if (!dnClose()) return;
     N.search = {};
+    N.problem = nullptr;
     N.open = N.store.create();
     N.last = N.store.notes[static_cast<size_t>(N.open)].id;
     N.ed.set("");
@@ -121,7 +130,7 @@ bool dnReload() {
     if (N.dirty || (N.open >= 0 && N.ed.s.empty())) return false;
     N.dirAt = now;
     N.store.load();
-    N.open = dnFind(N.last);
+    N.open = N.open < 0 ? -1 : dnFind(N.last);
     if (N.open >= 0 && N.store.notes[static_cast<size_t>(N.open)].content != N.ed.s) N.ed.reload(N.store.notes[static_cast<size_t>(N.open)].content);
     if (N.open < 0) N.focus = false;
     dnSort();
@@ -129,7 +138,7 @@ bool dnReload() {
 }
 void dashNotesShow(App&, bool on) {
     DashNotes& N = g_dn;
-    if (!on) { dnClose(); N.focus = N.search.focus = N.select = N.pressed = false; N.trashed.clear(); return; }
+    if (!on) { dnClose(); N.focus = N.search.focus = N.select = N.pressed = false; return; }
     gnInitMeasure();
     N.ed.px = kNtPx;
     if (N.dirty) return;  // (it could not be saved the last time)
@@ -147,6 +156,7 @@ void dashNotesShow(App&, bool on) {
 PangoLayout* dnLayout() {
     DashNotes& N = g_dn;
     PangoLayout* lay = N.ed.layout(dnTextBox().w);
+    pango_layout_set_spacing(lay, 4 * PANGO_SCALE);  // (checkboxes do not touch)
     if (N.styledRev == N.ed.rev) return lay;
     N.styledRev = N.ed.rev;
     PangoAttrList* list = pango_attr_list_new();
@@ -180,8 +190,8 @@ void dnFollowCaret() {
     N.scroll = std::clamp(N.scroll, 0.0, dnMaxScroll());
 }
 void dnEdited() {
-    g_dn.dirty = true;
     g_dn.editedAt = Clock::now();
+    if (!std::exchange(g_dn.dirty, true)) g_dn.dirtyAt = g_dn.editedAt;
 }
 void dnApply(const MdEditResult& r) {
     notes_ui::TextEditor& ed = g_dn.ed;
@@ -232,7 +242,7 @@ void dnEditorPaint(DashCtx& X) {
     const double x = kNtListW + 16, w = kNtW - x;
     X.card(x, 0, w, kNtH, "surface_container_high", 28);
     if (N.open < 0) {
-        dashEmpty(X, "notes", i18n::tr("Write something down"), i18n::tr("Notes are plain Markdown files, also in Tools"), x, w, kNtH / 2 - 10);
+        dashEmpty(X, "notes", i18n::tr(N.problem ? N.problem : "Write something down"), i18n::tr("Notes are plain Markdown files, also in Tools"), x, w, kNtH / 2 - 10);
         dashPill(X, NtNew, "pen", i18n::tr("New note"), x + w / 2 - 60, kNtH / 2 + 72, 40, true);
         return;
     }
@@ -335,18 +345,20 @@ void dashNotesClick(App& app, int id, double, double, uint32_t button) {
         dnSort();
     } else if (N.open >= 0 && id == NtTrash && dnSave()) {
         const notes_ui::Note n = N.store.notes[static_cast<size_t>(N.open)];
-        const bool file = !n.linked() && access(notes_ui::NoteStore::pathOf(n.id).c_str(), F_OK) == 0;
+        const bool file = n.linked() || access(notes_ui::NoteStore::pathOf(n.id).c_str(), F_OK) == 0;
         if (!N.store.trash(N.open)) { N.failed = true; return; }
         N.open = -1;
         N.focus = false;
         N.store.savePins();
         N.dirAt = dnDirTime();
-        if (file) { N.trashed = n.id; N.trashedPin = n.pinned; N.trashedAt = Clock::now(); }
+        if (file) dnTrashed(n);
         dnSort();
         if (!N.order.empty()) dnOpen(N.store.notes[static_cast<size_t>(N.order[0])].id);
     } else if (id == NtUndo) {
         const std::string back = std::exchange(N.trashed, "");
-        if (N.store.restore(back, N.trashedPin) < 0) return;
+        const int i = back.rfind("file:", 0) == 0 ? N.store.link(back.substr(5)) : N.store.restore(back, N.trashedPin);  // (of a linked file only the link was removed)
+        if (i < 0) return;
+        N.store.notes[static_cast<size_t>(i)].pinned = N.trashedPin;
         N.store.savePins();
         N.dirAt = dnDirTime();
         dnSort();
@@ -408,7 +420,7 @@ bool dashNotesTick(App&) {
     DashNotes& N = g_dn;
     const auto now = Clock::now();
     bool redraw = false;
-    if (N.dirty && now - N.editedAt > std::chrono::milliseconds(600)) { dnSave(); redraw = true; }
+    if (N.dirty && (now - N.editedAt > std::chrono::milliseconds(600) || now - N.dirtyAt > std::chrono::seconds(5))) { dnSave(); redraw = true; }
     if (now - N.checkedAt > std::chrono::seconds(1)) { N.checkedAt = now; redraw = dnReload() || redraw; }
     if (!N.trashed.empty() && now - N.trashedAt > std::chrono::seconds(8)) { N.trashed.clear(); redraw = true; }
     return redraw;

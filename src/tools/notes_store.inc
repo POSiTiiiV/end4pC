@@ -129,7 +129,7 @@ bool runChild(const std::vector<std::string>& args, const std::string* in, std::
 bool clipboardCopy(const std::string& s) { return runChild({"wl-copy"}, &s, nullptr, 2000); }
 bool clipboardPaste(std::string& s) {
     s.clear();
-    if (!runChild({"wl-paste", "--no-newline"}, nullptr, &s, 2000)) return false;
+    if (!runChild({"wl-paste", "--no-newline", "--type", "text"}, nullptr, &s, 2000)) return false;
     s = validUtf8(s.substr(0, kMaxPaste));
     s.erase(std::remove(s.begin(), s.end(), '\r'), s.end());
     return true;
@@ -281,6 +281,7 @@ struct NoteStore {
         return makeDirs(notesDir()) && writeFileAtomic(notesDir() + "/.pinned", data);
     }
 
+    static bool blank(const std::string& s) { return s.find_first_not_of(" \t\r\n") == std::string::npos; }
     std::string freeId() const {
         const std::string base = utcStamp();
         std::string id = base;
@@ -323,6 +324,9 @@ struct NoteStore {
             if (!writeFileAtomic(pathOf(theirs.id), now)) return false;
             theirs.mtime = mtimeOf(pathOf(theirs.id));
         }
+        // What this write would lose goes to the trash first: the text of a note that was emptied, and bytes that were never UTF-8.
+        const bool emptied = blank(n.content) && !blank(now), odd = validUtf8(now) != now;
+        if ((emptied || odd) && (!makeDirs(trashDir()) || !writeFileAtomic(trashDir() + "/" + n.id + (emptied ? ".md" : "-original.md"), now))) return false;
         if (!writeFileAtomic(pathOf(n.id), n.content)) return false;
         n.base = n.content;
         n.mtime = mtimeOf(pathOf(n.id));
@@ -338,14 +342,15 @@ struct NoteStore {
             return true;
         }
         if (access(pathOf(n.id).c_str(), F_OK) == 0) {
-            if (!makeDirs(trashDir()) || rename(pathOf(n.id).c_str(), (trashDir() + "/" + n.id + ".md").c_str()) != 0) return false;
+            if (blank(readFile(pathOf(n.id))) && access((trashDir() + "/" + n.id + ".md").c_str(), F_OK) == 0) unlink(pathOf(n.id).c_str());  // (emptied: its text is there already)
+            else if (!makeDirs(trashDir()) || rename(pathOf(n.id).c_str(), (trashDir() + "/" + n.id + ".md").c_str()) != 0) return false;
         }
         notes.erase(notes.begin() + index);
         return true;
     }
     int restore(const std::string& id, bool pinned) {
         const std::string from = trashDir() + "/" + id + ".md";
-        if (rename(from.c_str(), pathOf(id).c_str()) != 0) return -1;
+        if (access(pathOf(id).c_str(), F_OK) == 0 || rename(from.c_str(), pathOf(id).c_str()) != 0) return -1;
         Note n;
         n.id = id;
         n.base = readFile(pathOf(id));
