@@ -95,6 +95,9 @@ void testPlayerChoice() {
     CHECK(feed("1", "", "", "chromium.instance9\tPaused\t\t\tReel", 12s) == "kpopping");  // a second of autoplay
     p.preferred = "spotify";
     CHECK(p.gone("nobody").starts_with("spotify\t"));
+    CHECK((p.names() == std::vector<std::string>{"chromium.instance9", "kpopping", "spotify"}));  // (the muted preview is not offered)
+    CHECK(p.choose("kpopping", t0 + 12s).starts_with("kpopping\t"));  // picked by hand: over the preferred one
+    CHECK(feed("1", "", "", "chromium.instance9\tPlaying\t\t\tReel", 12500ms) == "spotify");  // another one starts: the usual rules again
     p.gone("spotify"); p.gone("kpopping"); p.gone("chromium.instance9");
     CHECK(p.gone("nobody").empty());  // only the stuck preview is left: nothing to show or control
     CHECK(feed("0.0", "42", "https://www.youtube.com/watch?v=x", bridge + "\tPlaying\t\t\tClip", 13s) == bridge);  // a video muted by hand
@@ -180,6 +183,14 @@ int main(int argc, char** argv) {
     CHECK(readText(commands) == "plasma-browser-integration\nvolume\n0.300000\n");
     waitCommand(mediaSend(app, {"position", "42.25"}));
     CHECK(readText(commands) == "chromium.instance123\nposition\n/test/current_track\n42250000\n");
+
+    waitCommand(mediaSend(app, {"shuffle", "on"}));
+    CHECK(readText(commands) == "chromium.instance123\nshuffle\n1\n");
+    waitCommand(mediaSend(app, {"loop", "Playlist"}));
+    CHECK(readText(commands) == "chromium.instance123\nloop\nPlaylist\n");
+    const auto modes = mediaplayer::modes("chromium.instance123");
+    CHECK(modes.shuffle == true && modes.loop == "Track" && modes.volume);
+    CHECK(!mediaplayer::modes("nobody").shuffle && mediaplayer::modes("nobody").loop.empty() && !mediaplayer::modes("nobody").volume);
 
     // Failed polls retain transport access, but must not send a native offset
     // to a bridge whose media-element clock uses a different origin.

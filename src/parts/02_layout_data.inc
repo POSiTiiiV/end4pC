@@ -686,7 +686,8 @@ int startMusicWatcher(pid_t* pidOut) {
         dup2(p[1], STDOUT_FILENO);
         int nul = open("/dev/null", O_WRONLY);
         dup2(nul, STDERR_FILENO);
-        execlp("playerctl", "playerctl", "-a", "-F", "metadata", "--format", "{{volume}}\t{{kde:pid}}\t{{xesam:url}}\t{{playerInstance}}\t{{status}}\t{{mpris:artUrl}}\t{{artist}}\t{{title}}", nullptr);
+        // (following starts with one player only: all of them are asked for first, or the paused ones stay unknown after a restart)
+        execlp("sh", "sh", "-c", "timeout 2 playerctl -a metadata --format \"$1\"; exec playerctl -a -F metadata --format \"$1\"", "sh", "{{volume}}\t{{kde:pid}}\t{{xesam:url}}\t{{playerInstance}}\t{{status}}\t{{mpris:artUrl}}\t{{artist}}\t{{title}}", nullptr);
         _exit(127);
     }
     close(p[1]);

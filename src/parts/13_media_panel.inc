@@ -234,11 +234,8 @@ std::vector<mediaplayer::Snapshot> mediaSnapshots(const std::string& instance) {
     return players;
 }
 
-void pollMedia(App& app) {
+void mediaApply(App& app, const std::vector<mediaplayer::Snapshot>& players) {
     MediaPanel& M = app.media;
-    // playerctl's -p also matches NAME.*. Read all such matches and select the
-    // exact instance below, so a prefix peer cannot hide the displayed player.
-    const auto players = mediaSnapshots(app.musicPlayer);
     M.polledAt = std::chrono::steady_clock::now();
     M.nextPoll = M.polledAt + std::chrono::milliseconds(kMediaPollMs);
     const auto* metadata = mediaplayer::find(players, app.musicPlayer, app.musicTitle);
@@ -265,6 +262,10 @@ void pollMedia(App& app) {
     updateCover(app, cover);
     if (oldArt != app.musicArtUrl || hadArt != (app.musicArt != nullptr)) drawAll(app);
 }
+
+// playerctl's -p also matches NAME.*: all such matches are read and mediaApply picks the exact instance, so a prefix peer cannot hide the
+// displayed player.
+void pollMedia(App& app) { mediaApply(app, mediaSnapshots(app.musicPlayer)); }
 
 double mediaPositionNow(const MediaPanel& M) {
     double pos = M.position;
@@ -323,7 +324,7 @@ void startCava(App& app) {
 }
 
 bool barVizWanted(const App& app) { return inBarLayout(app, "visualizer") || (islandActive(app) && islandShowsMusic(app)); }
-bool vizWanted(const App& app) { return app.musicStatus == "Playing" && (barVizWanted(app) || deskVizWanted(app)); }
+bool vizWanted(const App& app) { return app.musicStatus == "Playing" && (barVizWanted(app) || deskVizWanted(app) || dashShows("media")); }
 
 void killCava(App& app) {
     MediaPanel& M = app.media;
