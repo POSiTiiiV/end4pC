@@ -7,14 +7,31 @@ struct PresetMock {
     Color active;
     std::vector<std::string> lanes[3];
 };
-std::vector<std::string> presetLane(const std::string& text, size_t from, const char* lane) {
+std::string jsonObjectSlice(const std::string& text, const char* key) {
+    const size_t k = text.find(std::string("\"") + key + "\"");
+    const size_t a = k == std::string::npos ? k : text.find('{', k);
+    if (a == std::string::npos) return {};
+    int depth = 0;
+    bool inStr = false;
+    for (size_t i = a; i < text.size(); i++) {
+        const char c = text[i];
+        if (inStr) {
+            if (c == '\\' && i + 1 < text.size()) i++;
+            else if (c == '"') inStr = false;
+        } else if (c == '"') inStr = true;
+        else if (c == '{') depth++;
+        else if (c == '}' && --depth == 0) return text.substr(a, i - a + 1);
+    }
+    return text.substr(a);
+}
+std::vector<std::string> presetLane(const std::string& obj, const char* lane) {
     std::vector<std::string> out;
-    const size_t k = text.find(std::string("\"") + lane + "\"", from), a = k == std::string::npos ? k : text.find('[', k), b = a == std::string::npos ? a : text.find(']', a);
+    const size_t k = obj.find(std::string("\"") + lane + "\""), a = k == std::string::npos ? k : obj.find('[', k), b = a == std::string::npos ? a : obj.find(']', a);
     if (b == std::string::npos) return out;
-    for (size_t q = text.find('"', a); q < b; q = text.find('"', q + 1)) {
-        const size_t e = text.find('"', q + 1);
+    for (size_t q = obj.find('"', a); q < b; q = obj.find('"', q + 1)) {
+        const size_t e = obj.find('"', q + 1);
         if (e == std::string::npos || e > b) break;
-        out.push_back(text.substr(q + 1, e - q - 1));
+        out.push_back(obj.substr(q + 1, e - q - 1));
         q = e;
     }
     return out;
@@ -64,13 +81,12 @@ PresetMock presetMock(const std::string& t) {
     m.dock = num("dock"); m.dockHug = num("dockHug");
     m.island = num("dynamicIsland") && (m.style == "island" || m.style == "split");
     const bool side = m.pos == "left" || m.pos == "right";
-    const size_t lay = t.find(side ? "\"sideLayout\"" : "\"layout\"");
-    for (int k = 0; k < 3; k++) if (lay != std::string::npos) m.lanes[k] = presetLane(t, lay, k == 0 ? "left" : k == 1 ? "center" : "right");
-    if (lay == std::string::npos) { m.lanes[0] = {"workspaces"}; m.lanes[2] = {"network", "clock"}; }
+    const std::string lay = jsonObjectSlice(t, side ? "sideLayout" : "layout");
+    for (int k = 0; k < 3; k++) if (!lay.empty()) m.lanes[k] = presetLane(lay, k == 0 ? "left" : k == 1 ? "center" : "right");
+    if (lay.empty()) { m.lanes[0] = {"workspaces"}; m.lanes[2] = {"network", "clock"}; }
     if (m.island) m.lanes[1].clear();
     m.active = mix(m.primary, m.surface, 0.6);
-    if (const size_t hy = t.find("\"_hypr\""); hy != std::string::npos) {
-        const std::string part = t.substr(hy);
+    if (const std::string part = jsonObjectSlice(t, "_hypr"); !part.empty()) {
         std::string v;
         if (jsonValue(part, "rounding", v)) m.winR = std::atoi(v.c_str());
         if (jsonValue(part, "gapsOut", v)) m.gap = std::atoi(v.c_str());

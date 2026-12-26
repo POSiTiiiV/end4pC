@@ -1609,7 +1609,8 @@ void loadPresets() {
     std::error_code ec;
     g_presetsStamp = mtimeOf(configDir() + "/presets");
     g.val["presetWindows"] = fs::exists(configDir() + "/preset-windows", ec) ? "1" : "0";
-    for (const std::string& dir : {configDir() + "/presets", projectDir() + "/presets"})
+    for (const std::string& dir : {configDir() + "/presets", projectDir() + "/presets"}) {
+    ec.clear();
     for (const auto& entry : fs::directory_iterator(dir, ec)) {
         if (entry.path().extension() != ".json") continue;
         const bool builtin = dir != configDir() + "/presets";
@@ -1629,6 +1630,7 @@ void loadPresets() {
         std::string order;
         if (builtin) jsonValue(text, "order", order);
         found.emplace_back(builtin ? -std::atoi(order.c_str()) : mtimeOf(entry.path().string()), std::move(p));  // (after yours, in their own order)
+    }
     }
     std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
     for (auto& f : found) g_presets.push_back(std::move(f.second));
@@ -3789,7 +3791,7 @@ Layout layoutPage(int pi) {
             rl.y = y;
             const double availW = cw - 2 * kPadX;
             const int cols = std::max(1, static_cast<int>((availW + kThGap) / (kThW + kThGap)));
-            const double tcw = (availW - (cols - 1) * kThGap) / cols, tch = (tcw - 20) * 0.5625 + 20 + 62;
+            const double tcw = (availW - (cols - 1) * kThGap) / cols, tch = (tcw - 20) * 0.5625 + 20 + 68;
             const int rows = (static_cast<int>(r.opts.size()) + cols - 1) / cols;
             rl.h = 22 + rl.textH + 16 + (rows ? rows * (tch + kThGap) - kThGap : 64) + 22;
             y += rl.h;
@@ -4190,7 +4192,7 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                 continue;
             }
             const int cols = std::max(1, static_cast<int>((tw0 + kThGap) / (kThW + kThGap)));
-            const double tcw = (tw0 - (cols - 1) * kThGap) / cols, tch = (tcw - 20) * 0.5625 + 20 + 62;
+            const double tcw = (tw0 - (cols - 1) * kThGap) / cols, tch = (tcw - 20) * 0.5625 + 20 + 68;
             for (int k = 0; k < static_cast<int>(g_presets.size()) && k < static_cast<int>(r.opts.size()); k++) {
                 const PresetInfo& pr = g_presets[k];
                 const double x = kPadX + (k % cols) * (tcw + kThGap), y0 = gy + (k / cols) * (tch + kThGap), cy0 = y0 + oy;
@@ -4215,7 +4217,7 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                 rrect(cr, x, cy0, tcw, tch, 24);
                 src(cr, hot ? mix(primary, chip, 0.12) : chip);
                 cairo_fill(cr);
-                const double px = x + 10, py = cy0 + 10, pw = tcw - 20, ph = tch - 20 - 62;
+                const double px = x + 10, py = cy0 + 10, pw = tcw - 20, ph = tch - 20 - 68;
                 cairo_save(cr);
                 rrect(cr, px, py, pw, ph, 16);
                 ClipGroup cutP;
@@ -4234,18 +4236,20 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                 } else drawPresetMock(cr, presetMock(pr.text), px, py, pw, ph);
                 endClipGroup(cr, cutP);
                 cairo_restore(cr);
-                text(cr, pr.name, x + 14, cy0 + tch - 62, 14, true, onSurface, tcw - 28);
+                double badgeW = 0;
                 if (pr.builtin) {
                     double bw = 0, bh = 0;
-                    measure(i18n::tr("built-in"), 10, false, 0, bw, bh);
-                    rrect(cr, px + pw - bw - 20, py + ph - bh - 12, bw + 14, bh + 6, (bh + 6) / 2);
-                    src(cr, chip, 0.92);
+                    measure(i18n::tr("built-in"), 9, false, 0, bw, bh);
+                    badgeW = bw + 10;
+                    rrect(cr, x + tcw - 12 - badgeW, cy0 + tch - 68, badgeW, bh + 4, (bh + 4) / 2);
+                    src(cr, g.color("surface_container_highest"));
                     cairo_fill(cr);
-                    text(cr, i18n::tr("built-in"), px + pw - bw - 13, py + ph - bh - 9, 10, false, onSurface);
+                    text(cr, i18n::tr("built-in"), x + tcw - 12 - badgeW + 5, cy0 + tch - 66, 9, false, variant);
                 }
+                textFit(cr, pr.name, x + 14, cy0 + tch - 68, tcw - 26 - (badgeW > 0 ? badgeW + 4 : 0), 13, true, onSurface, 1);
                 std::string sub = pr.desc;
                 if (sub.empty()) sub = (pr.mode == "light" ? "Light" : "Dark") + std::string(" · ") + (pr.theme.empty() ? presetSchemeName(pr.scheme) : pr.theme);
-                text(cr, sub, x + 14, cy0 + tch - 41, 12, false, variant, tcw - 28 - (hot && !pr.builtin ? 86 : 0));
+                text(cr, sub, x + 14, cy0 + tch - 46, 12, false, variant, tcw - 28 - (hot && !pr.builtin ? 86 : 0));
                 if (hot && !pr.builtin) {
                     const struct { double bx, bw; const char* ic; const char* label; bool on, conf; bool danger; } btn[2] = {
                         {rxO, wO, "diskette", "Overwrite?", hotO, confO, false}, {rxD, wD, "trash-bin-minimalistic", "Delete?", hotD, confD, true}};
