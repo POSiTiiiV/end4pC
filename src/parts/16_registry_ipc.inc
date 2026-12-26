@@ -286,6 +286,11 @@ void handleClient(App& app, int listenFd) {
         drawAll(app);
         reply = "ok";
     }
+    else if (cmd.rfind("wallpaper ", 0) == 0) {
+        const std::string path = cmd.substr(10);
+        if (access(path.c_str(), R_OK) == 0) { applyWallpaperDestination(app, path, {}); reply = "ok"; }
+        else reply = "no such file";
+    }
     else if (cmd == "redraw") { redrawWallpapers(app); reply = "ok"; }
     else if (cmd == "selector" || cmd.rfind("selector ", 0) == 0) {
         const std::string a = cmd.size() > 9 ? cmd.substr(9) : "toggle";
