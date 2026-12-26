@@ -15,6 +15,15 @@ struct DashCtx {
     int text(const std::string& s, double px, bool bold, double x, double cy, const char* role, double alpha = 1, double boxW = 0, int align = 0) const {
         return clkText(cr, L, s, px, bold, x, cy, app.color(role), alpha, boxW, align);
     }
+    // Like text(), but what does not fit in maxW ends in "…".
+    int textIn(const std::string& s, double px, bool bold, double x, double cy, const char* role, double maxW, double alpha = 1, int align = 0) const {
+        pango_layout_set_width(L, static_cast<int>(std::max(1.0, maxW) * PANGO_SCALE));
+        pango_layout_set_ellipsize(L, PANGO_ELLIPSIZE_END);
+        const int w = clkText(cr, L, s, px, bold, x, cy, app.color(role), alpha, maxW, align);
+        pango_layout_set_width(L, -1);
+        pango_layout_set_ellipsize(L, PANGO_ELLIPSIZE_NONE);
+        return w;
+    }
     void card(double x, double y, double cw, double ch, const char* role = "surface_container_high", double r = 22) const {
         roundedRect(cr, x, y, cw, ch, std::min(r, ch / 2));
         setSource(cr, app.color(role));
@@ -34,6 +43,15 @@ struct DashTab {
     bool (*tick)(App&) = nullptr;                                                // called every g_dash.pollMs while it shows (100; a tab that animates sets 33): true = draw it
     void (*show)(App&, bool on) = nullptr;                                       // it comes on / goes off the screen
 };
+
+// Slow work of a tab on a thread of its own. (The future does not wait for it when the shell ends, as the one of std::async does.)
+template <class F> auto dashJob(F work) {
+    std::packaged_task<decltype(work())()> task(std::move(work));
+    auto result = task.get_future();
+    std::thread(std::move(task)).detach();
+    return result;
+}
+template <class T> bool dashReady(const std::future<T>& job) { return job.valid() && job.wait_for(std::chrono::seconds(0)) == std::future_status::ready; }
 
 // A line of text to type in. A tab with a focused one takes the keys: `if (g_x.focus) return dashFieldKey(app, g_x, key);` (Enter: `entered`).
 struct DashField { std::string text; bool focus = false, entered = false; };

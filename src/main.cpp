@@ -9,6 +9,7 @@
 #include "power_profile.h"
 #include "audio_watch.h"
 #include "gpuinfo.h"
+#include "procstat.h"
 #include "hotcorners.h"
 #include "wsmonitors.h"
 #include "oled.h"
@@ -1153,6 +1154,7 @@ int main(int argc, char** argv) {
                 drawAudioMenu(app);
                 if (audioEventsChangeDevices(audioEvents)) startAudioDevicesJob(app);
             }
+            if (dashShows("controls") && audioEventsChangeDevices(audioEvents)) startAudioDevicesJob(app);
             if (quickIsShown(app, kQaMic) && audioEventsChangeMic(audioEvents)) { const bool m = readMicMuted(); if (m != app.micMuted) { app.micMuted = m; drawAll(app); } }
         }
         if (fds[5].revents & POLLIN) {
