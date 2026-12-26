@@ -121,7 +121,7 @@
     "inactive": "#363646"
   },
   "_preset": {
-    "description": "A bar on the right, numbered by hand",
+    "description": "A bar on the right, Han numerals",
     "order": 19
   }
 }

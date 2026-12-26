@@ -43,6 +43,9 @@ for file in files:
     assert not NOT_A_LOOK & set(d), (name, NOT_A_LOOK & set(d))
     assert "theme" in d and "colorScheme" in d and "_widgets" not in d and set(d["_preset"]) == {"description", "order"}, name
     assert not d["theme"] or os.path.exists(ROOT + "/schemes/%s.json" % d["theme"]), name
+    if d["theme"]:
+        chk = subprocess.run([sys.executable, "-I", ROOT + "/matugen/named_scheme.py", "--validate", ROOT + "/schemes/%s.json" % d["theme"]], capture_output=True, text=True)
+        assert chk.returncode == 0, (name, chk.stderr.strip())
     keys = keys or set(d)
     assert set(d) == keys, (name, "all set the same settings, so nothing of the one before is left", set(d) ^ keys)
     assert P.shell_refuses(d) == [], (name, P.shell_refuses(d))
