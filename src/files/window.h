@@ -191,20 +191,41 @@ void switchTab(int to) {
     g.hitPane = -1;
 }
 
-// A new tab goes to the end. In the background it reads its folder when it is first shown.
+int tabIndex(int id) {
+    for (size_t i = 0; i < g.tabs.size(); ++i) if (g.tabs[i].id == id) return static_cast<int>(i);
+    return -1;
+}
+
+void moveTab(int from, int to) {
+    if (from == to) return;
+    const int current = g.tabs[static_cast<size_t>(g.tab)].id;
+    const auto b = g.tabs.begin();
+    if (from < to) std::rotate(b + from, b + from + 1, b + to + 1);
+    else std::rotate(b + to, b + from, b + from + 1);
+    g.tab = tabIndex(current);
+    g.dirty = true;
+}
+
+// In the background a tab reads its folder when it is first shown.
+void addTab(Tab&& t, int at, bool show) {
+    for (Pane& p : t.panes) {
+        static_cast<FolderView&>(p) = g.defaultView;
+        p.lister->wakeFd = p.statusProbe->wakeFd = g_wakeFd;
+    }
+    g.tabs.insert(g.tabs.begin() + at, std::move(t));
+    if (g.tab >= at) ++g.tab;
+    if (show) switchTab(at);
+    g.dirty = true;
+}
+
 void openTab(const std::string& path, bool show) {
     if (g.pick.on) return;
     std::error_code ec;
     const std::string target = fs::weakly_canonical(path, ec).string();
     if (ec || !fs::is_directory(target, ec)) { say(i18n::tr("That folder cannot be opened")); return; }
-    Tab& t = g.tabs.emplace_back();
-    for (Pane& p : t.panes) {
-        static_cast<FolderView&>(p) = g.defaultView;
-        p.lister->wakeFd = p.statusProbe->wakeFd = g_wakeFd;
-    }
+    Tab t;
     t.panes[0].cwd = target;
-    if (show) switchTab(static_cast<int>(g.tabs.size()) - 1);
-    g.dirty = true;
+    addTab(std::move(t), static_cast<int>(g.tabs.size()), show);
 }
 
 // Closing the last tab closes the window.
@@ -1628,8 +1649,9 @@ void dragScrollTo() {
     g.dirty = true;
 }
 void startDrag();
+void startTabDrag();
 void onMotion() {
-    if (g.dragPending && !g.dragSource && std::hypot(g.px - g.dragX0, g.py - g.dragY0) > 8) { startDrag(); return; }
+    if (g.dragPending && !g.dragSource && std::hypot(g.px - g.dragX0, g.py - g.dragY0) > 8) { if (g.pressedTab) startTabDrag(); else startDrag(); return; }
     if (g.pressedPlace >= 0) {  // a button is down on a place: moving before the hold counts cancels it; once picked up, the pointer sets where it lands
         if (g.placeDrag) { updateDrop(); g.dirty = true; }
         else if (std::abs(g.py - g.pressY) > 8 || std::abs(g.px - g.pressX) > 8) g.pressedPlace = -2;
@@ -1643,6 +1665,7 @@ void onRelease() {
     g.fieldDragging = 0;
     if (g.collapseOn >= 0 && g.dragPending && g.hoverId == Item) selectOnly(g.collapseOn);
     g.dragPending = false;
+    g.pressedTab = 0;
     g.collapseOn = -1;
     if (g.pressedPlace != -1) {
         const int row = g.pressedPlace;
@@ -1743,7 +1766,16 @@ void onClick(uint32_t button) {
         case BtnSidebar: togglePlacesSidebar(); break;
         case BtnSplit: toggleSplit(); break;
         case BtnNewTab: openTab(homeDir(), true); break;
-        case TabRow: switchTab(g.hoverArg); break;
+        case TabRow: {
+            const int i = g.hoverArg;
+            if (i < 0 || i >= static_cast<int>(g.tabs.size())) break;
+            switchTab(i);
+            g.pressedTab = g.tabs[static_cast<size_t>(i)].id;
+            g.dragPending = true;
+            g.dragX0 = g.px;
+            g.dragY0 = g.py;
+            break;
+        }
         case TabClose: closeTab(g.hoverArg); break;
         case BtnGit: setGitDashboard(pane().cwd, !gitDashboardPreferred(pane().cwd)); pane().scroll = 0; break;
         case GitBtn: gitDo(static_cast<GitAct>(g.hoverArg)); break;
@@ -2201,6 +2233,7 @@ void onTermSignal(int) { g_term = 1; }
 
 int run(int argc, char** argv) {
     bool markdown = false;
+    std::string tabArg;  // a tab dragged out of another window
     int folderArg = 1;
     for (; folderArg < argc && !std::strncmp(argv[folderArg], "--", 2); ++folderArg) {
         const std::string flag = argv[folderArg];
@@ -2208,6 +2241,7 @@ int run(int argc, char** argv) {
         if (flag == "--") { ++folderArg; break; }
         if (flag == "--pick") g.pick.on = true;
         else if (flag == "--pick-markdown") g.pick.on = markdown = true;
+        else if (flag.rfind("--tab=", 0) == 0) tabArg = flag.substr(6);
         else if (flag == "--dir") g.pick.dir = true;
         else if (flag == "--multiple") g.pick.multiple = true;
         else if (flag == "--save") { g.pick.save = true; g.pick.name = value(); }
@@ -2265,7 +2299,10 @@ int run(int argc, char** argv) {
         if (folder) first = given.string();
         else if (file && fs::is_directory(given.parent_path(), ec)) { first = given.parent_path().string(); if (!g.pick.on) revealed = given.string(); }
     }
-    navigate(first, false);
+    if (Tab t; !g.pick.on && !tabArg.empty() && parseTab(tabArg, t)) {
+        addTab(std::move(t), 1, true);
+        closeTab(0);
+    } else navigate(first, false);
     if (!revealed.empty()) pane().selectAfter = {revealed};
 
     std::signal(SIGTERM, onTermSignal);

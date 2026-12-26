@@ -41,6 +41,34 @@ int main() {
     closeTab(0);  // the current one: the next takes its place
     CHECK(g.tabs.size() == 1 && g.tab == 0 && pane().cwd == c && !g.split && g.running);
     openTab(a, true);
+    openTab(b, false);
+    moveTab(1, 2);  // the current one goes last and stays on screen
+    CHECK(g.tab == 2 && pane().cwd == a && tabFolder(0) == c && tabFolder(1) == b);
+    moveTab(0, 1);
+    CHECK(g.tab == 2 && tabFolder(0) == b && tabFolder(1) == c);
+    moveTab(2, 0);
+    CHECK(g.tab == 0 && pane().cwd == a && tabFolder(1) == b && tabFolder(2) == c);
+
+    // to another window and back: a name with a line break, the history, both panes and the active one
+    const std::string odd = root + "/x\n y%";
+    fs::create_directory(odd);
+    navigate(odd);
+    toggleSplit();
+    focusPane(1);
+    navigate(b);
+    Tab t;
+    CHECK(parseTab(tabText(0), t) && t.split && t.activePane == 1 && t.panes[0].cwd == odd && t.panes[1].cwd == b);
+    CHECK(t.panes[0].back == std::vector<std::string>{a} && t.panes[1].back == std::vector<std::string>{odd});
+    toggleSplit();  // not split, with the second pane left on screen
+    Tab one;
+    CHECK(g.activePane == 1 && parseTab(tabText(0), one) && !one.split && one.activePane == 0 && one.panes[0].cwd == b);
+    Tab none;
+    CHECK(!parseTab("", none) && !parseTab("pane file://" + root + "/missing\nback file:///\n", none) && !parseTab("junk", none));
+    closeTab(0);
+    closeTab(0);
+    CHECK(g.tabs.size() == 1 && pane().cwd == c);
+
+    openTab(a, true);
     closeTab(1);  // the current one, at the end: the previous
     CHECK(g.tab == 0 && pane().cwd == c && g.running);
     closeTab(0);

@@ -188,6 +188,8 @@ struct Pane : FolderView {
 
 // A tab keeps everything its panes know: folder, history, selection, scroll and view.
 struct Tab {
+    static inline int lastId = 0;
+    int id = ++lastId;  // stays with the tab when it moves in the strip
     Pane panes[2];
     int activePane = 0;
     bool split = false;
@@ -235,6 +237,8 @@ struct App {
     bool split = false;
     std::vector<Tab> tabs = std::vector<Tab>(1);
     int tab = 0;  // the tab on screen: its state is in panes / activePane / split above, its slot in `tabs` is only a placeholder
+    Rect tabStrip;            // where the strip was drawn, and the distance from one tab to the next
+    double tabStep = 0;
     FolderView defaultView;
     bool clock24 = true;
     bool placesOpen = true, compactPlaces = false, spaceAsPercent = true, favoritesFirst = true;
@@ -273,6 +277,10 @@ struct App {
     double dragX0 = 0, dragY0 = 0;
     int collapseOn = -1;       // an item of a selection of several was pressed: if it is not dragged, the selection shrinks to it on release
     wl_data_source* dragSource = nullptr;
+    wl_data_source* tabSource = nullptr;  // the drag that carries a tab, until its target answers
+    int pressedTab = 0, tabDrag = 0;      // ids: the tab under the button, the tab being dragged
+    bool tabAccepted = false;             // a Fil3s window under the pointer takes it
+    int dndTabAt = -1, dndReadTabAt = -1; // where a dragged tab would land here
     wl_surface* dragIcon = nullptr;
     std::vector<std::string> dragPaths;
     struct DragTransfer {

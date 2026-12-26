@@ -6,6 +6,7 @@
 
 constexpr uint32_t kDndCopy = WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY, kDndMove = WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE;
 const char* const kUriList = "text/uri-list";
+const char* const kTabMime = "application/x-end4pc-fil3s-tab";  // a tab of Fil3s, see tabText
 
 std::string uriEncode(const std::string& path) {
     static const char* hex = "0123456789ABCDEF";
@@ -35,6 +36,49 @@ bool uriDecode(const std::string& uri, std::string& out) {
     return !out.empty() && out.size() < 4096;
 }
 
+// ---- a tab as text -----------------------------------------------------------------------------------------------------------------------
+// What moves to another window: the folders (two when split) and the newest part of their history, one "word address" per line.
+std::string tabText(int i) {
+    const bool current = i == g.tab;
+    const Tab& slot = g.tabs[static_cast<size_t>(i)];
+    const Pane* panes = current ? g.panes : slot.panes;
+    const int active = current ? g.activePane : slot.activePane;
+    const bool split = current ? g.split : slot.split;
+    std::string out;
+    for (int k = 0; k < 2; ++k) {
+        if (!split && k != active) continue;
+        const Pane& p = panes[k];
+        out += (split && k == active ? "active " : "pane ") + uriEncode(p.cwd) + "\n";
+        const auto history = [&](const char* word, const std::vector<std::string>& paths) {
+            for (size_t n = paths.size() > 20 ? paths.size() - 20 : 0; n < paths.size(); ++n) out += word + uriEncode(paths[n]) + "\n";
+        };
+        history("back ", p.back);
+        history("forward ", p.forward);
+    }
+    return out;
+}
+// False when its folder is not there. A second pane whose folder is gone is left out.
+bool parseTab(const std::string& data, Tab& t) {
+    std::istringstream in(data);
+    int panes = 0;
+    for (std::string line; std::getline(in, line);) {
+        const size_t space = line.find(' ');
+        std::string path;
+        if (space == std::string::npos || !uriDecode(line.substr(space + 1), path)) continue;
+        const std::string word = line.substr(0, space);
+        if (word == "pane" || word == "active") {
+            std::error_code ec;
+            if (panes == 2 || !fs::is_directory(path, ec)) break;
+            if (word == "active") t.activePane = panes;
+            t.panes[panes++].cwd = path;
+        } else if (panes > 0 && word == "back") t.panes[panes - 1].back.push_back(path);
+        else if (panes > 0 && word == "forward") t.panes[panes - 1].forward.push_back(path);
+    }
+    t.split = panes == 2;
+    if (!t.split) t.activePane = 0;
+    return panes > 0;
+}
+
 // ---- the source -------------------------------------------------------------------------------------------------------------------------
 void onIconBufferRelease(void*, wl_buffer* b) { wl_buffer_destroy(b); }
 const wl_buffer_listener kIconBufferListener = {onIconBufferRelease};
@@ -45,6 +89,11 @@ void drawDragIcon() {
     const std::string first = fs::path(g.dragPaths.empty() ? "" : g.dragPaths.front()).filename().string();
     std::string label = g.dragPaths.size() == 1 ? first : std::to_string(g.dragPaths.size()) + " " + i18n::tr("items");
     label += "  ·  " + std::string(g.dragAction == kDndCopy ? i18n::tr("Copy") : i18n::tr("Move"));
+    if (g.dragSource == g.tabSource) {
+        const int i = tabIndex(g.tabDrag);
+        label = i < 0 ? "" : tabLabel(tabFolder(i));
+        if (!g.tabAccepted && g.tabs.size() > 1) label += "  ·  " + std::string(i18n::tr("New Window"));
+    }
     const int margin = 14, pillW = static_cast<int>(std::clamp(textWidth(label, 14, true) + 36, 120.0, 380.0)), pillH = 38;
     hidpi::Frame f;
     if (!hidpi::begin(f, pillW + margin, pillH + margin, 1.0, "end4pC-fil3s-drag")) return;
@@ -90,16 +139,21 @@ void expireDragTransfers() {
     for (auto it = g.dragTransfers.begin(); it != g.dragTransfers.end();) {
         // Broken XWayland targets can leave completed sources around indefinitely.
         if (it->second.retiredAt != Clock::time_point{} && now - it->second.retiredAt > std::chrono::minutes(1)) {
+            if (it->first == g.tabSource) g.tabSource = nullptr;
             wl_data_source_destroy(it->first);
             it = g.dragTransfers.erase(it);
         } else ++it;
     }
 }
 
-void onSourceTarget(void*, wl_data_source*, const char*) {}
+void onSourceTarget(void*, wl_data_source* source, const char* mime) {
+    if (source != g.tabSource || g.tabAccepted == (mime != nullptr)) return;
+    g.tabAccepted = mime != nullptr;
+    drawDragIcon();
+}
 void onSourceSend(void*, wl_data_source* source, const char* mime, int32_t fd) {
     const auto transfer = g.dragTransfers.find(source);
-    if (std::strcmp(mime, kUriList) != 0 || transfer == g.dragTransfers.end()) { close(fd); return; }
+    if ((std::strcmp(mime, kUriList) != 0 && std::strcmp(mime, kTabMime) != 0) || transfer == g.dragTransfers.end()) { close(fd); return; }
     // A slow or abandoned reader must not block the Wayland event loop.
     const int flags = fcntl(fd, F_GETFL);
     if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) { close(fd); return; }
@@ -123,28 +177,44 @@ void onSourceSend(void*, wl_data_source* source, const char* mime, int32_t fd) {
         close(fd);
     }).detach();
 }
-void onSourceCancelled(void*, wl_data_source* source) { endDrag(source); }
+// A tab let go where no Fil3s takes it (on the desktop, on another program, on the files below the strip) gets a window of its own.
+// shortcut: a compositor that cancels drags with Esc also ends here, tell the two apart with dnd_drop_performed if one ever does.
+void onSourceCancelled(void*, wl_data_source* source) {
+    const bool tab = source == g.tabSource;
+    endDrag(source);
+    if (!tab) return;
+    g.tabSource = nullptr;
+    const int i = tabIndex(g.tabDrag);
+    std::error_code ec;
+    if (i < 0 || g.tabs.size() == 1 || !fs::is_directory(tabFolder(i), ec)) return;
+    launchDetached("/proc/self/exe", ("--tab=" + tabText(i)).c_str());
+    closeTab(i);
+}
 void onSourcePerformed(void*, wl_data_source* source) {
     if (source == g.dragSource) retireDrag();
 }
-void onSourceFinished(void*, wl_data_source* source) { endDrag(source); }
+void onSourceFinished(void*, wl_data_source* source) {
+    const bool tab = source == g.tabSource;
+    endDrag(source);
+    if (!tab) return;
+    g.tabSource = nullptr;
+    // Another window has the tab now. The last one takes this window with it, unless that would cut a copy short.
+    bool busy;
+    { std::lock_guard<std::mutex> lock(g.worker.mutex); busy = g.worker.busy; }
+    if (g.tabs.size() > 1 || !busy) closeTab(tabIndex(g.tabDrag));
+}
 void onSourceAction(void*, wl_data_source* source, uint32_t action) {
     if (source == g.dragSource) { g.dragAction = action; drawDragIcon(); }
 }
 const wl_data_source_listener kSourceListener = {onSourceTarget, onSourceSend, onSourceCancelled, onSourcePerformed, onSourceFinished, onSourceAction};
 
-void startDrag() {
-    if (g.dragSource || !g.ddm || !g.dd || !g.buttonSerial) return;
-    g.dragPaths = selectedPaths();
-    g.dragPending = false;
-    g.collapseOn = -1;
-    if (g.dragPaths.empty()) return;
+void beginDrag(const char* mime, std::string data, uint32_t actions, bool tab) {
     g.dragSource = wl_data_device_manager_create_data_source(g.ddm);
-    auto& data = g.dragTransfers[g.dragSource].data;
-    for (const std::string& path : g.dragPaths) data += uriEncode(path) + "\r\n";
+    if (tab) g.tabSource = g.dragSource;
+    g.dragTransfers[g.dragSource].data = std::move(data);
     wl_data_source_add_listener(g.dragSource, &kSourceListener, nullptr);
-    wl_data_source_offer(g.dragSource, kUriList);
-    if (wl_data_source_get_version(g.dragSource) >= 3) wl_data_source_set_actions(g.dragSource, kDndCopy | kDndMove);
+    wl_data_source_offer(g.dragSource, mime);
+    if (wl_data_source_get_version(g.dragSource) >= 3) wl_data_source_set_actions(g.dragSource, actions);
     g.dragIcon = wl_compositor_create_surface(g.compositor);
     g.dragAction = kDndMove;
     drawDragIcon();
@@ -152,14 +222,52 @@ void startDrag() {
     g.dirty = true;
 }
 
+void startDrag() {
+    if (g.dragSource || !g.ddm || !g.dd || !g.buttonSerial) return;
+    g.dragPaths = selectedPaths();
+    g.dragPending = false;
+    g.collapseOn = -1;
+    if (g.dragPaths.empty()) return;
+    std::string data;
+    for (const std::string& path : g.dragPaths) data += uriEncode(path) + "\r\n";
+    beginDrag(kUriList, std::move(data), kDndCopy | kDndMove, false);
+}
+
+void startTabDrag() {
+    const int i = tabIndex(std::exchange(g.pressedTab, 0));
+    g.dragPending = false;
+    if (i < 0 || g.dragSource || !g.ddm || !g.dd || !g.buttonSerial) return;
+    g.tabDrag = g.tabs[static_cast<size_t>(i)].id;
+    g.tabAccepted = true;
+    beginDrag(kTabMime, tabText(i), kDndMove, true);
+}
+
 // ---- the target -------------------------------------------------------------------------------------------------------------------------
 bool isDragged(const std::string& path) { return std::find(g.dragPaths.begin(), g.dragPaths.end(), path) != g.dragPaths.end(); }
+
+bool offersTab() {
+    const auto it = g.offers.find(g.dndOffer);
+    return it != g.offers.end() && it->second.mimes.count(kTabMime);
+}
+// A tab of this window moves along the strip with the pointer. One of another window can be dropped anywhere: between two tabs, or at the end.
+void dndLocateTab() {
+    if (g.pick.on || g.tabStep <= 0 || g.dialog != Dlg::None || g.previewOpen) return;
+    const int n = static_cast<int>(g.tabs.size());
+    const bool strip = g.py <= g.tabStrip.y + g.tabStrip.h + 24;
+    const double at = (g.px - g.tabStrip.x) / g.tabStep;
+    if (!g.dragSource) { g.dndTabAt = strip ? std::clamp(static_cast<int>(std::lround(at)), 0, n) : n; return; }
+    const int from = tabIndex(g.tabDrag);
+    if (!strip || from < 0) return;
+    g.dndTabAt = std::clamp(static_cast<int>(std::floor(at)), 0, n - 1);
+    moveTab(from, g.dndTabAt);
+}
 
 // What is under the pointer: a folder of the list, a place of the sidebar, or the folder the pane shows. Fills g.dndPane / dndItem / dndPlace / dndDest.
 void dndLocate(double x, double y) {
     g.px = x; g.py = y;
-    g.dndPane = -1; g.dndItem = -1; g.dndPlace = -1; g.dndTab = -1;
+    g.dndPane = -1; g.dndItem = -1; g.dndPlace = -1; g.dndTab = -1; g.dndTabAt = -1;
     g.dndDest.clear();
+    if (offersTab()) { dndLocateTab(); return; }
     for (auto it = g.hits.rbegin(); it != g.hits.rend(); ++it) {
         if (!it->r.contains(x, y)) continue;
         if (it->id == Item) {
@@ -192,9 +300,10 @@ bool dndDestOk(const std::string& dest) {
 void dndAnswer() {
     if (!g.dndOffer) return;
     const auto it = g.offers.find(g.dndOffer);
-    g.dndOk = it != g.offers.end() && it->second.mimes.count(kUriList) && dndDestOk(g.dndDest);
-    wl_data_offer_accept(g.dndOffer, g.dndSerial, g.dndOk ? kUriList : nullptr);
-    if (wl_data_offer_get_version(g.dndOffer) >= 3) wl_data_offer_set_actions(g.dndOffer, kDndCopy | kDndMove, kDndMove);
+    const bool tab = offersTab();
+    g.dndOk = tab ? g.dndTabAt >= 0 : it != g.offers.end() && it->second.mimes.count(kUriList) && dndDestOk(g.dndDest);
+    wl_data_offer_accept(g.dndOffer, g.dndSerial, !g.dndOk ? nullptr : tab ? kTabMime : kUriList);
+    if (wl_data_offer_get_version(g.dndOffer) >= 3) wl_data_offer_set_actions(g.dndOffer, tab ? kDndMove : kDndCopy | kDndMove, kDndMove);
     g.dirty = true;
 }
 
@@ -202,7 +311,7 @@ void dndForget(bool destroyOffer) {
     if (destroyOffer && g.dndOffer) { g.offers.erase(g.dndOffer); wl_data_offer_destroy(g.dndOffer); }
     g.dndOffer = nullptr;
     g.dndActive = g.dndOk = false;
-    g.dndPane = g.dndItem = g.dndPlace = g.dndTab = -1;
+    g.dndPane = g.dndItem = g.dndPlace = g.dndTab = g.dndTabAt = -1;
     g.dndDest.clear();
     g.dirty = true;
 }
@@ -234,6 +343,18 @@ void finishOffer(wl_data_offer* offer, uint32_t action) {
 }
 
 void dndReadDone() {
+    if (g.dndReadTabAt >= 0) {
+        const int at = std::min(std::exchange(g.dndReadTabAt, -1), static_cast<int>(g.tabs.size()));
+        close(g.dndReadFd);
+        g.dndReadFd = -1;
+        Tab t;
+        const bool whole = parseTab(g.dndBuf, t);
+        if (whole) addTab(std::move(t), at, true);
+        g.dndBuf.clear();
+        finishOffer(std::exchange(g.dndReadOffer, nullptr), whole ? g.dndReadFinishAction : 0);  // (not finished: the other window keeps its tab)
+        dndForget(false);
+        return;
+    }
     std::vector<std::string> paths;
     std::istringstream in(g.dndBuf);
     for (std::string line; std::getline(in, line);) {
@@ -289,7 +410,14 @@ void onDndMotion(void*, wl_data_device*, uint32_t, wl_fixed_t x, wl_fixed_t y) {
 }
 void onDndDrop(void*, wl_data_device*) {
     wl_data_offer* offer = g.dndOffer;
-    if (!offer || !g.dndOk || g.dndDest.empty() || g.dndReadFd >= 0) { dndForget(true); return; }
+    const bool tab = g.dndTabAt >= 0;
+    if (!offer || !g.dndOk || (g.dndDest.empty() && !tab) || g.dndReadFd >= 0) { dndForget(true); return; }
+    if (tab && g.dragSource) {  // our own: it is already in its place
+        g.tabDrag = 0;
+        finishOffer(offer, g.dndAction);
+        dndForget(false);
+        return;
+    }
     // What the compositor settled on (Ctrl copies, Shift moves). If it has not said yet, a drop moves when the source allows it (it is what a plain drop means).
     const auto info = g.offers.find(offer);
     const bool sourceMoves = info != g.offers.end() && (info->second.actions & kDndMove);
@@ -304,12 +432,13 @@ void onDndDrop(void*, wl_data_device*) {
     }
     int fds[2];
     if (pipe2(fds, O_CLOEXEC) != 0) { dndForget(true); return; }
-    wl_data_offer_receive(offer, kUriList, fds[1]);
+    wl_data_offer_receive(offer, tab ? kTabMime : kUriList, fds[1]);
     close(fds[1]);
     fcntl(fds[0], F_SETFL, fcntl(fds[0], F_GETFL) | O_NONBLOCK);
     g.dndReadFd = fds[0];
     g.dndReadOffer = offer;
     g.dndReadDest = g.dndDest;
+    g.dndReadTabAt = g.dndTabAt;
     g.dndReadAction = action;
     g.dndReadFinishAction = g.dndAction;
     g.dndReadAt = Clock::now();

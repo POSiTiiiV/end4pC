@@ -252,15 +252,12 @@ void drawHeader(cairo_t* cr, int W) {
     winctl::buttons(rx, h, BtnMinimize, BtnMaximize, [&](double bx, int id, const char* ic) { discButton(cr, {bx, y, h, h}, id, ic); });
     const double settingsX = rx, sortX = settingsX - 6 - h;
     const double splitX = sortX - 6 - h;
-    const bool addTab = !g.pick.on && g.tabs.size() == 1 && W >= 900;  // (with several tabs the button is in their strip)
     const bool repo = !g.pick.on && isRepoRoot(pane().cwd);
     const double gitX = splitX - 6 - h;
-    const double tabX = (repo ? gitX : splitX) - 6 - h;
-    const double leftEdge = g.pick.on ? sortX : addTab ? tabX : repo ? gitX : splitX;
+    const double leftEdge = g.pick.on ? sortX : repo ? gitX : splitX;
     const double searchW = g.split ? leftEdge - 12 - x : std::clamp(W * 0.2, 150.0, 260.0);
     const double searchX = leftEdge - 12 - searchW;
     if (!g.split) drawCrumbs(cr, {x, y, searchX - 12 - x, h});
-    if (addTab) discButton(cr, {tabX, y, h, h}, BtnNewTab, "add-circle");
     if (repo) discButton(cr, {gitX, y, h, h}, BtnGit, "branching-paths-up", dashboardOpen());
     if (!g.pick.on) discButton(cr, {splitX, y, h, h}, BtnSplit, "mirror-left", g.split);
     drawField(cr, {searchX, y, searchW, h}, SearchField, pane().search, 1, i18n::tr("Search"), true);
@@ -1195,14 +1192,20 @@ const std::string& tabFolder(int i) {
     return t.panes[t.activePane].cwd;
 }
 
+std::string tabLabel(const std::string& path) {
+    return path == homeDir() ? i18n::tr("Home") : path == trashFiles() ? i18n::tr("Trash") : path == "/" ? path : fs::path(path).filename().string();
+}
+
 // shortcut: many tabs shrink to fit instead of scrolling, add a scroll if more than about 20 are ever open.
 void drawTabs(cairo_t* cr, const Rect& strip) {
     const int n = static_cast<int>(g.tabs.size());
     const double gap = 6, w = std::clamp((strip.w - strip.h - n * gap) / n, 24.0, 220.0);
+    g.tabStrip = strip;
+    g.tabStep = w + gap;
     for (int i = 0; i < n; ++i) {
         const Rect r{strip.x + i * (w + gap), strip.y, w, strip.h};
         const Rect x{r.x + r.w - 30, r.y + (r.h - 24) / 2, 24, 24};
-        const bool current = i == g.tab, closable = w >= 90;
+        const bool current = i == g.tab, closable = w >= 90 && n > 1;
         const bool over = hot(r, TabRow, i), overX = closable && hot(x, TabClose, i);
         const Color fg = color(current ? "on_secondary_container" : "on_surface"), bg = color(current ? "secondary_container" : "surface_container");
         src(cr, over || overX ? mix(fg, bg, 0.08) : bg);
@@ -1210,7 +1213,7 @@ void drawTabs(cairo_t* cr, const Rect& strip) {
         cairo_fill(cr);
         const std::string& path = tabFolder(i);
         const bool home = path == homeDir(), trash = path == trashFiles();
-        const std::string label = home ? i18n::tr("Home") : trash ? i18n::tr("Trash") : path == "/" ? path : fs::path(path).filename().string();
+        const std::string label = tabLabel(path);
         const double lead = w >= 60 ? 36 : 8;
         if (w >= 60) icon(cr, home ? "home-smile" : trash ? "trash-bin-minimalistic" : "folder", r.x + 12, r.y + (r.h - 18) / 2, 18, fg, current ? 1 : 0.75);
         text(cr, label, r.x + lead, r.y + (r.h - textHeight(label, 14, current)) / 2, 14, current, fg, current ? 1 : 0.85, w - lead - (closable ? 34 : 8));
@@ -1221,6 +1224,11 @@ void drawTabs(cairo_t* cr, const Rect& strip) {
         if (g.dndActive && g.dndOk && g.dndTab == i) dndRing(cr, r, r.h / 2);
     }
     discButton(cr, {strip.x + n * (w + gap), strip.y, strip.h, strip.h}, BtnNewTab, "add-circle");
+    if (g.dndActive && g.dndOk && g.dndTabAt >= 0 && !g.dragSource) {  // a tab of another window: where it would go
+        src(cr, color("primary"));
+        rrect(cr, strip.x + g.dndTabAt * (w + gap) - gap / 2 - 2, strip.y - 2, 4, strip.h + 4, 2);
+        cairo_fill(cr);
+    }
 }
 
 void drawContent(cairo_t* cr, const Rect& card) {
@@ -1606,7 +1614,7 @@ void drawWindow(cairo_t* cr, int W, int H) {
         g_sideRows.clear();
     }
     const double width = W - kPad - x;
-    if (g.tabs.size() > 1) {
+    if (!g.pick.on) {
         drawTabs(cr, {x, top, width, 36});
         top += 36 + 8;
     }
