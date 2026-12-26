@@ -108,6 +108,7 @@ test('settingsearch', executable('settingsearch-test', 'tests/settings/test_sett
 
 # The single-line text selection of the text fields (src/textsel.h): `meson test -C build`, or tests/text/run.sh
 test('textsel', executable('textsel-test', 'tests/text/test_textsel.cpp', install: false))
+test('whentext', executable('whentext-test', 'tests/text/test_whentext.cpp', install: false))
 
 # The geometry of the display arrangement editor (src/displaymap.h): `meson test -C build`, or tests/display/run.sh
 test('displaymap', executable('displaymap-test', 'tests/display/test_displaymap.cpp', install: false))

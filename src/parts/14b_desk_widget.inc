@@ -16,13 +16,15 @@ std::string deskFile(const DeskWidget& d) {
 void deskSave(const DeskWidget& d) {
     std::error_code ec;
     std::filesystem::create_directories(std::filesystem::path(deskFile(d)).parent_path(), ec);
-    std::ofstream out(deskFile(d), std::ios::trunc);
+    std::ofstream out(deskFile(d) + ".tmp", std::ios::trunc);
     if (!out) return;
     out << "enabled\t" << (d.enabled ? 1 : 0) << "\n" << "size\t" << d.w << "\t" << d.h << "\n" << "pos\t" << d.ml << "\t" << d.mt << "\n";
     if (!d.scrKey.empty()) out << "screen\t" << d.scrKey << "\n";
     if (d.pinned) out << "pinned\t1\n";
     for (const DeskAlt& a : d.alts) out << "alt\t" << a.key << "\t" << a.l << "\t" << a.t << "\t" << a.w << "\t" << a.h << "\t" << (a.pinned ? 1 : 0) << "\n";
     if (d.saveExtra) d.saveExtra(d, out);
+    out.close();
+    if (out) std::filesystem::rename(deskFile(d) + ".tmp", deskFile(d), ec);
 }
 
 void deskLoad(DeskWidget& d) {

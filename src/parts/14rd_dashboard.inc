@@ -61,6 +61,10 @@ bool dashFieldKey(App& app, DashField& F, uint32_t key) {
         if (ctrl) { while (!F.text.empty() && F.text.back() == ' ') F.text.pop_back(); while (!F.text.empty() && F.text.back() != ' ') F.text.pop_back(); }
         else { while (!F.text.empty() && (static_cast<unsigned char>(F.text.back()) & 0xC0) == 0x80) F.text.pop_back(); if (!F.text.empty()) F.text.pop_back(); }
     }
+    else if (ctrl && key == KEY_V) {
+        std::string clip;
+        if (clipboard::paste(clip) && clip.size() <= 4000) for (const char c : clip) if (static_cast<unsigned char>(c) >= 32) F.text += c;
+    }
     else if (ctrl) return false;
     else {
         char b[16] = {};

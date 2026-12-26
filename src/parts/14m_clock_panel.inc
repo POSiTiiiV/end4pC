@@ -64,33 +64,78 @@ double clkLeft(const ClockTimer& T, std::chrono::steady_clock::time_point now) {
     return T.running ? std::max(0.0, std::chrono::duration<double>(T.end - now).count()) : T.left;
 }
 
+// The seconds of focus of today, the round that is on included.
+double clkFocused(const ClockTimer& T) {
+    return (T.day == clkDayKey(clkLocalTm()) ? T.done : 0) + (T.isBreak ? 0 : std::max(0.0, T.focus - clkLeft(T, std::chrono::steady_clock::now())));
+}
+void clkBank(ClockTimer& T) { T.done = clkFocused(T); T.day = clkDayKey(clkLocalTm()); }  // the round is over (the caller sets the next one)
+
+// The pomodoro outlives the shell: pomodoro.txt has it in one line, and what it is for in the next.
+void clkKeep(const ClockTimer& T) {
+    using namespace std::chrono;
+    const std::string path = stateDir() + "/pomodoro.txt";
+    std::error_code ec;
+    std::filesystem::create_directories(stateDir(), ec);
+    std::ofstream out(path + ".tmp", std::ios::trunc);
+    const long long end = duration_cast<milliseconds>(system_clock::now().time_since_epoch() + (T.end - steady_clock::now())).count();
+    out << T.focus << ' ' << T.shortBreak << ' ' << T.longBreak << ' ' << T.cycle << ' ' << T.running << ' ' << T.isBreak << ' ' << T.left << ' ' << (T.running ? end : 0) << ' ' << T.day << ' ' << T.done << '\n' << T.task << '\n';
+    out.close();
+    if (out) std::filesystem::rename(path + ".tmp", path, ec);
+}
+void clkRestore(ClockTimer& T) {
+    using namespace std::chrono;
+    ClockTimer n;
+    long long end = 0;
+    std::ifstream in(stateDir() + "/pomodoro.txt");
+    if (!(in >> n.focus >> n.shortBreak >> n.longBreak >> n.cycle >> n.running >> n.isBreak >> n.left >> end >> n.day >> n.done)) return;
+    const auto length = [](int s) { return s >= 60 && s <= 4 * 3600; };
+    if (!length(n.focus) || !length(n.shortBreak) || !length(n.longBreak) || n.cycle < 0 || n.cycle >= n.cycles || !(n.left >= 0 && n.left <= 4 * 3600) || !(n.done >= 0)) return;
+    in.ignore();
+    std::getline(in, n.task);
+    if (n.running) n.end = steady_clock::now() + milliseconds(std::clamp(end - duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count(), 0LL, static_cast<long long>(n.left * 1000)));
+    T = n;
+}
+
 void clkToggle(ClockTimer& T) {
     const auto now = std::chrono::steady_clock::now();
-    if (T.running) { T.left = clkLeft(T, now); T.running = false; return; }
-    T.running = true;
-    T.end = now + std::chrono::milliseconds(static_cast<long>(T.left * 1000));
+    if (T.running) { T.left = clkLeft(T, now); T.running = false; }
+    else {
+        T.running = true;
+        T.end = now + std::chrono::milliseconds(static_cast<long>(T.left * 1000));
+    }
+    clkKeep(T);
 }
 
 void clkReset(ClockTimer& T) {
+    clkBank(T);
     T.running = false;
     T.isBreak = false;
     T.cycle = 0;
     T.left = T.focus;
+    T.task.clear();
+    clkKeep(T);
 }
 
 void clkSetFocus(ClockTimer& T, int minutes) {
     if (T.running) return;
+    clkBank(T);
     T.focus = minutes * 60;
     if (!T.isBreak) T.left = T.focus;
+    clkKeep(T);
 }
 
-void clkAdvance(ClockTimer& T, std::chrono::steady_clock::time_point now) {
+void clkNext(ClockTimer& T, std::chrono::steady_clock::time_point now) {
+    clkBank(T);
     T.isBreak = !T.isBreak;
     if (!T.isBreak) T.cycle = (T.cycle + 1) % T.cycles;
     T.left = clkLap(T);
     T.end = now + std::chrono::milliseconds(static_cast<long>(T.left * 1000));
+    clkKeep(T);
+}
+void clkAdvance(ClockTimer& T, std::chrono::steady_clock::time_point now) {
+    clkNext(T, now);
     const char* phase = clkLongBreak(T) ? "Long break" : T.isBreak ? "Break" : "Focus";
-    const std::string body = std::string(i18n::tr(phase)) + " · " + std::to_string(static_cast<int>(T.left) / 60) + " min";
+    const std::string body = std::string(i18n::tr(phase)) + " · " + std::to_string(static_cast<int>(T.left) / 60) + " min" + (T.task.empty() ? "" : " · " + T.task);
     runDetached({"notify-send", "-a", "end4pC", "-i", "alarm-symbolic", "Pomodoro", body.c_str()});
 }
 

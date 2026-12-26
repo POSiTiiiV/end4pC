@@ -99,6 +99,12 @@ std::string tpDateText(int date) {  // "Mon, Nov 17"
     std::strftime(b, sizeof b, "%a, %b %d", &t);
     return b;
 }
+std::string tpDays(int repeat) {  // 128 + a bit for each day: "Mon, Wed"
+    static const char* kNames[7] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+    std::string out;
+    for (int i = 1; i <= 7; i++) if (repeat >> (i % 7) & 1) out += (out.empty() ? "" : ", ") + std::string(kNames[i % 7]);
+    return out;
+}
 // When a reminder rings next, as the card says it: "in 25 min", "in 3 h 10 min", "Mon, Nov 17".
 std::string tpUntil(const TpReminder& r) {
     if (!r.enabled) return "";
@@ -111,7 +117,7 @@ std::string tpUntil(const TpReminder& r) {
     std::time_t when = std::mktime(&t);
     if (!r.date) {
         for (int i = 0; i < 8 && when <= now; i++) { t.tm_mday++; when = std::mktime(&t); }
-        while (r.repeat == 2 && (t.tm_wday == 0 || t.tm_wday == 6)) { t.tm_mday++; when = std::mktime(&t); }
+        for (int i = 0; i < 7 && ((r.repeat == 2 && (t.tm_wday == 0 || t.tm_wday == 6)) || (r.repeat >= 128 && !(r.repeat >> t.tm_wday & 1))); i++) { t.tm_mday++; when = std::mktime(&t); }
     }
     if (when <= now) return r.date ? "Past" : "";
     const long mins = static_cast<long>((when - now + 59) / 60);
@@ -710,7 +716,7 @@ struct TimersPage final : ToolPage {
             measure(tm, 34, true, 0, tw, th);
             text(cr, r.hour >= 12 ? "PM" : "AM", c.x + 20 + tw + 5, c.y + (c.h - 41) / 2 + 17, 13, true, fg, 0, a * 0.8);
         }
-        const std::string when = r.date ? tpDateText(r.date) : std::string(r.repeat == 1 ? "Every day" : r.repeat == 2 ? "Weekdays" : "Once");
+        const std::string when = r.date ? tpDateText(r.date) : std::string(r.repeat == 1 ? "Every day" : r.repeat == 2 ? "Weekdays" : r.repeat >= 128 ? tpDays(r.repeat) : "Once");
         const std::string until = tpUntil(r);
         const std::string meta = when + (r.label.empty() ? "" : "  \xC2\xB7  " + r.label);
         text(cr, meta, c.x + 150, c.y + (c.h - 44) / 2, 16, false, sub, c.w - 310, a);

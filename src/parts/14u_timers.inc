@@ -1,7 +1,7 @@
 // Timers, a stopwatch and reminders (a time of the day, once or repeated). They live in the shell, so they keep running and ring with
 // Tools closed; the state is written to timers.txt (in the state folder, absolute times in epoch ms) and the Tools page reads it to show them live.
 struct TimerItem { int id = 0; std::string label; double total = 0, remaining = 0; bool running = false, done = false; long long endAt = 0; };
-struct ReminderItem { int id = 0; std::string label; int hour = 8, minute = 0, repeat = 0, date = 0; bool enabled = true; long long lastFired = 0; };  // repeat: 0 once, 1 every day, 2 weekdays; date: yyyymmdd of a one-off day, 0 for none
+struct ReminderItem { int id = 0; std::string label; int hour = 8, minute = 0, repeat = 0, date = 0; bool enabled = true; long long lastFired = 0; };  // repeat: 0 once, 1 every day, 2 weekdays, 128 + a bit for each day of the week (1 Sunday ... 64 Saturday); date: yyyymmdd of a one-off day, 0 for none
 struct TimersState {
     std::vector<TimerItem> timers;
     std::vector<ReminderItem> reminders;
@@ -13,6 +13,7 @@ struct TimersState {
     bool loaded = false;
 };
 TimersState g_timers;
+bool reminderOn(const ReminderItem& r, int wday) { return r.repeat == 2 ? wday % 6 != 0 : r.repeat < 128 || (r.repeat >> wday & 1); }
 
 long long epochMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 std::string timersPath() { return stateDir() + "/timers.txt"; }
@@ -159,7 +160,7 @@ void timersCheck(App& app) {
     const long long stamp = (tm.tm_year + 1900) * 100000000LL + (tm.tm_mon + 1) * 1000000LL + tm.tm_mday * 10000LL + tm.tm_hour * 100 + tm.tm_min;
     for (ReminderItem& r : T.reminders) {
         if (!r.enabled || r.hour != tm.tm_hour || r.minute != tm.tm_min || r.lastFired == stamp) continue;
-        if (r.repeat == 2 && (tm.tm_wday == 0 || tm.tm_wday == 6)) continue;
+        if (!reminderOn(r, tm.tm_wday)) continue;
         if (r.date && r.date != (tm.tm_year + 1900) * 10000 + (tm.tm_mon + 1) * 100 + tm.tm_mday) continue;
         r.lastFired = stamp;
         if (r.repeat == 0) r.enabled = false;
@@ -182,6 +183,12 @@ std::chrono::steady_clock::time_point timersWake(const App&) {
     return std::chrono::steady_clock::now() + std::chrono::milliseconds(std::max(0LL, due - now) + 5);
 }
 
+constexpr const char* kReminderDays[7] = {"sun", "mon", "tue", "wed", "thu", "fri", "sat"};
+std::string reminderDays(int repeat) {
+    std::string out;
+    for (int i = 1; i <= 7; i++) if (repeat >> (i % 7) & 1) out += (out.empty() ? "" : ",") + std::string(kReminderDays[i % 7]);
+    return out;
+}
 std::string timersCommand(App& app, const std::string& what, const std::string& arg) {
     if (!g_timers.loaded) timersLoad();
     TimersState& T = g_timers;
@@ -249,11 +256,15 @@ std::string timersCommand(App& app, const std::string& what, const std::string& 
             std::string hm, rep;
             r >> hm;
             int h = 0, m = 0;
-            if (std::sscanf(hm.c_str(), "%d:%d", &h, &m) != 2 || h < 0 || h > 23 || m < 0 || m > 59) return "usage: reminder add HH:MM [once|daily|weekdays|YYYY-MM-DD] [label]";
+            if (std::sscanf(hm.c_str(), "%d:%d", &h, &m) != 2 || h < 0 || h > 23 || m < 0 || m > 59) return "usage: reminder add HH:MM [once|daily|weekdays|on:mon,wed|YYYY-MM-DD] [label]";
             const std::streampos before = r.tellg();
             r >> rep;
             int repeat = 0, date = 0, yy = 0, mo = 0, dd = 0;
             if (rep == "daily") repeat = 1; else if (rep == "weekdays") repeat = 2;
+            else if (rep.rfind("on:", 0) == 0) {
+                for (int d = 0; d < 7; d++) if (rep.find(kReminderDays[d]) != std::string::npos) repeat |= 1 << d;
+                repeat = repeat == 127 ? 1 : repeat == 62 ? 2 : repeat ? repeat | 128 : 0;
+            }
             else if (std::sscanf(rep.c_str(), "%d-%d-%d", &yy, &mo, &dd) == 3 && mo >= 1 && mo <= 12 && dd >= 1 && dd <= 31) date = yy * 10000 + mo * 100 + dd;  // a day: YYYY-MM-DD
             else if (rep != "once") r.seekg(before);
             std::string label;
@@ -279,7 +290,7 @@ std::string timersCommand(App& app, const std::string& what, const std::string& 
             for (const ReminderItem& r : T.reminders) {
                 char b[16];
                 std::snprintf(b, sizeof b, "%02d:%02d", r.hour, r.minute);
-                reply += std::to_string(r.id) + " " + b + " " + (r.date ? std::to_string(r.date) : r.repeat == 1 ? "daily" : r.repeat == 2 ? "weekdays" : "once") + (r.enabled ? " on " : " off ") + r.label + "\n";
+                reply += std::to_string(r.id) + " " + b + " " + (r.date ? std::to_string(r.date) : r.repeat == 1 ? "daily" : r.repeat == 2 ? "weekdays" : r.repeat >= 128 ? "on:" + reminderDays(r.repeat) : "once") + (r.enabled ? " on " : " off ") + r.label + "\n";
             }
             return reply.empty() ? "no reminders" : reply;
         } else return "usage: reminder add|remove|toggle|list";
