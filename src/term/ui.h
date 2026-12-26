@@ -419,6 +419,36 @@ Rect drawChrome(cairo_t* cr, int W, int H) {
     return {left, top, right - left, H - kPad - top};
 }
 
+// "Close anyway?" while a program runs (window.h, requestClose).
+void drawCloseQuestion(cairo_t* cr, int W, int H) {
+    if (g.asking == Closing::None) return;
+    src(cr, {0, 0, 0}, 0.4);
+    winctl::windowPath(cr, W, H);
+    cairo_fill(cr);
+    hot({0, 0, static_cast<double>(W), static_cast<double>(H)}, Scrim);
+    const double w = std::min(440.0, W - 48.0), h = 190, x = (W - w) / 2, y = (H - h) / 2 - 20;
+    src(cr, color("surface_container_high"));
+    rrect(cr, x, y, w, h, 28);
+    cairo_fill(cr);
+    hot({x, y, w, h}, Scrim, 1);
+    std::string names;
+    for (const std::string& n : g.askingPrograms) names += (names.empty() ? "" : ", ") + n;
+    text(cr, i18n::tr(g.asking == Closing::Window ? "Close the terminal?" : g.asking == Closing::Tab ? "Close this tab?" : "Close this pane?"), x + 24, y + 22, 24, true, color("on_surface"), 1, w - 48);
+    text(cr, names, x + 24, y + 62, 15, true, color("on_surface"), 1, w - 48);
+    text(cr, i18n::tr("Still running. Closing stops it."), x + 24, y + 88, 15, false, color("on_surface_variant"), 1, w - 48);
+    const double bh = 40, by = y + h - 24 - bh;
+    const std::string yes = i18n::tr("Close"), no = i18n::tr("Cancel");
+    const Rect ok{x + w - 24 - textWidth(yes, 15, true) - 48, by, textWidth(yes, 15, true) + 48, bh};
+    const Rect cancel{ok.x - 8 - textWidth(no, 15, true) - 32, by, textWidth(no, 15, true) + 32, bh};
+    const bool overOk = hot(ok, AskClose), overCancel = hot(cancel, AskCancel);
+    src(cr, overOk ? mix(color("on_error"), color("error"), 0.12) : color("error"));
+    rrect(cr, ok.x, ok.y, ok.w, ok.h, 20);
+    cairo_fill(cr);
+    text(cr, yes, ok.x, by + (bh - 20) / 2, 15, true, color("on_error"), 1, ok.w, 1);
+    if (overCancel) { src(cr, color("primary"), 0.08); rrect(cr, cancel.x, cancel.y, cancel.w, cancel.h, 20); cairo_fill(cr); }
+    text(cr, no, cancel.x, by + (bh - 20) / 2, 15, true, color("primary"), 1, cancel.w, 1);
+}
+
 void drawWindow(cairo_t* cr, int W, int H) {
     g.hits.clear();
     winctl::windowPath(cr, W, H);
@@ -435,4 +465,5 @@ void drawWindow(cairo_t* cr, int W, int H) {
     }
     drawToast(cr, W, H);
     drawTooltip(cr, W, H);
+    drawCloseQuestion(cr, W, H);
 }

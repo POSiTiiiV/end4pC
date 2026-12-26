@@ -171,6 +171,38 @@ void closePane(size_t tabIndex, int paneId) {
     if (t.focus == paneId) t.focus = next;
     g.dirty = true;
 }
+// The tab a pane is in, -1 when it is gone.
+int tabOfPane(int paneId) {
+    for (size_t i = 0; i < g.tabs.size(); i++) if (g.tabs[i].panes.count(paneId)) return static_cast<int>(i);
+    return -1;
+}
+void closeNow(Closing what, int paneId) {
+    const int ti = tabOfPane(paneId);
+    if (what == Closing::Window) closeWindow();
+    else if (ti >= 0 && what == Closing::Tab) closeTab(static_cast<size_t>(ti));
+    else if (ti >= 0 && what == Closing::Pane) closePane(static_cast<size_t>(ti), paneId);
+}
+// Every close the user asks for comes through here: it asks first when a program is still running in what would close.
+void requestClose(Closing what, int paneId = 0) {
+    std::vector<std::string> running;
+    const int ti = tabOfPane(paneId);
+    for (size_t i = 0; i < g.tabs.size(); i++)
+        for (auto& [id, p] : g.tabs[i].panes) {
+            if (what != Closing::Window && (static_cast<int>(i) != ti || (what == Closing::Pane && id != paneId))) continue;
+            if (const std::string name = p.session->runningProgram(); !name.empty()) running.push_back(name);
+        }
+    if (running.empty()) { closeNow(what, paneId); return; }
+    g.asking = what;
+    g.askingPane = paneId;
+    g.askingPrograms = running;
+    g.sel.dragging = false;
+    g.dirty = true;
+}
+void answerClose(bool yes) {
+    const Closing what = std::exchange(g.asking, Closing::None);
+    g.dirty = true;
+    if (yes) closeNow(what, g.askingPane);
+}
 void focusPane(int id) {
     Tab& t = tab();
     if (t.focus == id || !t.panes.count(id)) return;
@@ -306,7 +338,7 @@ bool terminalShortcut(xkb_keysym_t sym, bool& repeat) {
     Pane* p = focusedPane();
     switch (sym) {
         case XKB_KEY_T: case XKB_KEY_t: newTab(); return true;
-        case XKB_KEY_W: case XKB_KEY_w: closePane(static_cast<size_t>(g.active), tab().focus); return true;
+        case XKB_KEY_W: case XKB_KEY_w: requestClose(Closing::Pane, tab().focus); return true;
         case XKB_KEY_D: case XKB_KEY_d: splitFocused(true); return true;
         case XKB_KEY_E: case XKB_KEY_e: splitFocused(false); return true;
         case XKB_KEY_B: case XKB_KEY_b: g.chrome = !g.chrome; g.settingsOpen = false; g.hoverId = None; g.dirty = true; return true;
@@ -331,6 +363,11 @@ bool handleKey(uint32_t key) {
     const xkb_keysym_t sym = xkb_state_key_get_one_sym(g.xkbState, key + 8);
     const bool ctrl = modActive(XKB_MOD_NAME_CTRL), shift = modActive(XKB_MOD_NAME_SHIFT), alt = modActive(XKB_MOD_NAME_ALT);
     bool repeat = false;
+    if (g.asking != Closing::None) {  // the question has the keyboard
+        if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter || sym == XKB_KEY_y) answerClose(true);
+        else if (sym == XKB_KEY_Escape || sym == XKB_KEY_n) answerClose(false);
+        return false;
+    }
     if (g.settingsOpen) {  // the page of settings has the keyboard: Esc goes back, the rest does not reach the shell
         if (sym == XKB_KEY_Escape) { g.settingsOpen = false; g.dirty = true; }
         else if (ctrl && shift && terminalShortcut(sym, repeat)) return repeat;
@@ -439,6 +476,7 @@ void dragSliderTo(int rowIndex) {
 
 void onMotion() {
     setHover();
+    if (g.asking != Closing::None) return;
     if (g.dragSlider >= 0) { dragSliderTo(g.dragSlider); return; }
     if (g.tabs.empty()) return;
     int id = -1;
@@ -475,15 +513,19 @@ void clickSetting(int id, int arg) {
 
 void onClick(uint32_t button) {
     if (g.tabs.empty()) return;
+    if (g.asking != Closing::None) {  // (a click outside the card is a no)
+        if (button == 0x110 && (g.hoverId == AskClose || g.hoverId == AskCancel || (g.hoverId == Scrim && g.hoverArg == 0))) answerClose(g.hoverId == AskClose);
+        return;
+    }
     const bool left = button == 0x110, right = button == 0x111, middle = button == 0x112;
     switch (g.hoverId) {
         case BtnNewTab: if (left) newTab(); return;
-        case RailTab: if (left) switchTab(g.hoverArg); else if (middle && g.tabs.size() > 1) closePane(static_cast<size_t>(g.hoverArg), g.tabs[static_cast<size_t>(g.hoverArg)].focus); return;
-        case RailTabClose: if (left) closeTab(static_cast<size_t>(g.hoverArg)); return;
+        case RailTab: if (left) switchTab(g.hoverArg); else if (middle && g.tabs.size() > 1) requestClose(Closing::Pane, g.tabs[static_cast<size_t>(g.hoverArg)].focus); return;
+        case RailTabClose: if (left) requestClose(Closing::Tab, g.tabs[static_cast<size_t>(g.hoverArg)].focus); return;
         case BtnSplitRight: if (left) splitFocused(true); return;
         case BtnSplitDown: if (left) splitFocused(false); return;
-        case BtnClosePane: if (left) closePane(static_cast<size_t>(g.active), tab().focus); return;
-        case BtnClose: if (left) closeWindow(); return;
+        case BtnClosePane: if (left) requestClose(Closing::Pane, tab().focus); return;
+        case BtnClose: if (left) requestClose(Closing::Window); return;
         case BtnSettings: if (left) { g.settingsOpen = !g.settingsOpen; if (g.settingsOpen) loadChoiceLists(); g.dirty = true; } return;
         case SetTab: if (left) { g.settingsPage = g.hoverArg; g.settingsScroll = 0; g.dirty = true; } return;
         case SetToggle: case SetSegment: case SetChip: case SetSlider:
@@ -527,7 +569,7 @@ void onClick(uint32_t button) {
 
 void onRelease(uint32_t button) {
     if (g.dragSlider >= 0) { g.dragSlider = -1; saveSettings(); g.dirty = true; return; }
-    if (g.tabs.empty()) return;
+    if (g.tabs.empty() || g.asking != Closing::None) return;
     Tab& t = tab();
     if (g.sel.dragging) {
         g.sel.dragging = false;
@@ -548,7 +590,7 @@ void onRelease(uint32_t button) {
 }
 
 void onWheel(double v) {
-    if (g.tabs.empty()) return;
+    if (g.tabs.empty() || g.asking != Closing::None) return;
     if (g.settingsOpen) { g.settingsScroll = std::clamp(g.settingsScroll + v * 3, 0.0, g.settingsMax); g.dirty = true; return; }
     if (g.chrome && g.px < kPad + kRailW + 8) { g.railScroll = std::clamp(g.railScroll + v * 3, 0.0, g.railMax); g.dirty = true; return; }
     if (modActive(XKB_MOD_NAME_CTRL)) { setFont(g.fontPx + (v < 0 ? 1 : -1)); return; }
@@ -661,7 +703,7 @@ void onTopConfigure(void*, xdg_toplevel*, int32_t w, int32_t h, wl_array* states
     if (w > 0 && h > 0) { g.width = std::max(kMinW, w); g.height = std::max(kMinH, h); }
     g.dirty = true;
 }
-void onTopClose(void*, xdg_toplevel*) { closeWindow(); }
+void onTopClose(void*, xdg_toplevel*) { requestClose(Closing::Window); }
 const xdg_toplevel_listener kToplevelListener = {onTopConfigure, onTopClose, nullptr, nullptr};
 
 void onPEnter(void*, wl_pointer*, uint32_t serial, wl_surface*, wl_fixed_t x, wl_fixed_t y) { g.enterSerial = serial; g.cursorShape = -1; g.inside = true; g.px = wl_fixed_to_double(x); g.py = wl_fixed_to_double(y); setHover(); }

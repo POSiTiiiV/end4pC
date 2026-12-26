@@ -25,7 +25,7 @@ T3rminal is the terminal of the shell, a program of its own (`end4pC-t3rminal`, 
 
 - **The rail (left).** The round button on top opens a new tab, in the folder of the pane you are in. Each tab shows the folder its shell is in. Click one to go to it; hover it and click the small x to close it. A middle click closes the pane that has the keyboard.
 - **The header.** The mark and name of the program, then the title of the pane that has the keyboard (the folder, or what a program says, like `nvim .bashrc`). On the right: Settings (the gear), split side by side, split one over the other, close the pane, minimize and maximize (on desktops that need them) and close the window. Hover any button for a bubble with its name and shortcut.
-- **The panes.** The one that has the keyboard has a bright border; click another to move there. A pane (or a tab, when it was the last pane) closes when its shell ends, so `exit` is enough. When the last tab goes, the window closes.
+- **The panes.** The one that has the keyboard has a bright border; click another to move there. A pane (or a tab, when it was the last pane) closes when its shell ends, so `exit` is enough. When the last tab goes, the window closes. Closing a pane, a tab or the window by hand while a program still runs in it asks first (Enter or Y closes, Esc or N keeps it); a shell that waits at its prompt closes at once.
 
 ## Keys
 
@@ -85,4 +85,4 @@ The gear in the header opens a page with five groups (Esc or the gear again goes
 - The box and block characters are drawn as shapes, so tables and frames have no gaps. Double lines are drawn as single ones.
 - The escape sequences are understood by [libvterm](https://www.leonerd.org.uk/code/libvterm/), the library Neovim uses, so full-screen programs (btop, nano, vim, tmux) work.
 - Accents and dead keys work (the compose table of your locale). There is no input method support yet (Fcitx / IBus).
-- Not there yet: dragging the line between two panes to resize them, a confirmation when you close a window with something running.
+- Not there yet: dragging the line between two panes to resize them.

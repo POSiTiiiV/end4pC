@@ -55,6 +55,7 @@
 #include "gui/winctl.h"
 #include "hidpi.h"
 #include "text-input-unstable-v3-client-protocol.h"
+#include "tablet-v2-client-protocol.h"
 
 static cairo_t* mkcr(cairo_surface_t* s) {
     static cairo_font_options_t* fo = nullptr;
@@ -253,6 +254,10 @@ struct App {
     hidpi::SurfaceScale scale;
     xdg_surface* xsurface = nullptr;
     xdg_toplevel* toplevel = nullptr;
+    zwp_tablet_manager_v2* tabletMgr = nullptr;           // a drawing tablet: its pen does what the left button of the mouse does
+    zwp_tablet_tool_v2* pen = nullptr;                    // the pen over the window, null when it is away
+    wp_cursor_shape_device_v1* penCursor = nullptr;
+    bool penDown = false, penTouch = false;               // as drawn on so far, and as of the events of this frame
     uint32_t enterSerial = 0;
     int cursorShape = -1;
     int sampleEvent = -1;
@@ -1132,8 +1137,8 @@ void render() {
 }
 
 void updateCursor() {
-    if (!g.cursorMgr || !g.pointer) return;
-    if (!g.cursorDev) g.cursorDev = wp_cursor_shape_manager_v1_get_pointer(g.cursorMgr, g.pointer);
+    if (!g.cursorMgr || (!g.pointer && !g.pen)) return;
+    if (!g.pen && !g.cursorDev) g.cursorDev = wp_cursor_shape_manager_v1_get_pointer(g.cursorMgr, g.pointer);
     int shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT;
     if (g.tabDragFrom >= 0) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRABBING;
     else if (overTabGrip(g.tabMenuHover, g.px)) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRAB;
@@ -1145,7 +1150,7 @@ void updateCursor() {
     }
     if (shape == g.cursorShape) return;
     g.cursorShape = shape;
-    wp_cursor_shape_device_v1_set_shape(g.cursorDev, g.enterSerial, shape);
+    wp_cursor_shape_device_v1_set_shape(g.pen ? g.penCursor : g.cursorDev, g.enterSerial, shape);
 }
 
 // The page the window was left on is remembered by its name, so it survives new pages being added.
@@ -1415,6 +1420,63 @@ void onPAxisStop(void*, wl_pointer*, uint32_t, uint32_t) {}
 void onPAxisDiscrete(void*, wl_pointer*, uint32_t, int32_t) {}
 const wl_pointer_listener kPointerListener = {onPEnter, onPLeave, onPMotion, onPButton, onPAxis, onPFrame, onPAxisSource, onPAxisStop, onPAxisDiscrete, nullptr, nullptr, nullptr};
 
+// ---- the pen of a drawing tablet. The events of one moment end with a frame, so the place is known when the tip comes down.
+void penAway() {
+    if (g.penDown) click(false);
+    if (g.penCursor) wp_cursor_shape_device_v1_destroy(g.penCursor);
+    g.pen = nullptr;
+    g.penCursor = nullptr;
+    g.penDown = g.penTouch = false;
+}
+void onPenIn(void*, zwp_tablet_tool_v2* tool, uint32_t serial, zwp_tablet_v2*, wl_surface*) {
+    penAway();
+    g.pen = tool;
+    if (g.cursorMgr) g.penCursor = wp_cursor_shape_manager_v1_get_tablet_tool_v2(g.cursorMgr, tool);
+    g.enterSerial = serial;
+    g.cursorShape = -1;
+    g.inside = true;
+}
+void onPenOut(void*, zwp_tablet_tool_v2*) { penAway(); onPLeave(nullptr, nullptr, 0, nullptr); }
+void onPenRemoved(void*, zwp_tablet_tool_v2* tool) {
+    if (g.pen == tool) penAway();
+    zwp_tablet_tool_v2_destroy(tool);
+}
+void onPenMotion(void*, zwp_tablet_tool_v2*, wl_fixed_t x, wl_fixed_t y) { g.px = wl_fixed_to_double(x); g.py = wl_fixed_to_double(y); }
+void onPenFrame(void*, zwp_tablet_tool_v2* tool, uint32_t) {
+    if (g.pen != tool) return;
+    motion();
+    if (g.penTouch != g.penDown) { g.penDown = g.penTouch; click(g.penDown); }
+}
+void penIgnore(void*, zwp_tablet_tool_v2*, uint32_t) {}
+void penIgnore2(void*, zwp_tablet_tool_v2*, uint32_t, uint32_t) {}
+// shortcut: pressure and the side buttons are not used, a stroke of Freeform has one width; read `pressure` here if strokes ever get one per point.
+const zwp_tablet_tool_v2_listener kPenListener = {
+    .type = penIgnore,
+    .hardware_serial = penIgnore2,
+    .hardware_id_wacom = penIgnore2,
+    .capability = penIgnore,
+    .done = [](void*, zwp_tablet_tool_v2*) {},
+    .removed = onPenRemoved,
+    .proximity_in = onPenIn,
+    .proximity_out = onPenOut,
+    .down = [](void*, zwp_tablet_tool_v2*, uint32_t) { g.penTouch = true; },
+    .up = [](void*, zwp_tablet_tool_v2*) { g.penTouch = false; },
+    .motion = onPenMotion,
+    .pressure = penIgnore,
+    .distance = penIgnore,
+    .tilt = [](void*, zwp_tablet_tool_v2*, wl_fixed_t, wl_fixed_t) {},
+    .rotation = [](void*, zwp_tablet_tool_v2*, wl_fixed_t) {},
+    .slider = [](void*, zwp_tablet_tool_v2*, int32_t) {},
+    .wheel = [](void*, zwp_tablet_tool_v2*, wl_fixed_t, int32_t) {},
+    .button = [](void*, zwp_tablet_tool_v2*, uint32_t, uint32_t, uint32_t) {},
+    .frame = onPenFrame,
+};
+const zwp_tablet_seat_v2_listener kTabletSeatListener = {
+    .tablet_added = [](void*, zwp_tablet_seat_v2*, zwp_tablet_v2*) {},
+    .tool_added = [](void*, zwp_tablet_seat_v2*, zwp_tablet_tool_v2* tool) { zwp_tablet_tool_v2_add_listener(tool, &kPenListener, nullptr); },
+    .pad_added = [](void*, zwp_tablet_seat_v2*, zwp_tablet_pad_v2*) {},
+};
+
 void onKKeymap(void*, wl_keyboard*, uint32_t format, int32_t fd, uint32_t size) {
     if (format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1) {
         void* map = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
@@ -1478,6 +1540,8 @@ void onGlobal(void*, wl_registry* reg, uint32_t name, const char* iface, uint32_
     else if (!std::strcmp(iface, wl_seat_interface.name)) {
         g.seat = static_cast<wl_seat*>(wl_registry_bind(reg, name, &wl_seat_interface, std::min(version, 5u)));
         wl_seat_add_listener(g.seat, &kSeatListener, nullptr);
+    } else if (!std::strcmp(iface, zwp_tablet_manager_v2_interface.name)) {
+        g.tabletMgr = static_cast<zwp_tablet_manager_v2*>(wl_registry_bind(reg, name, &zwp_tablet_manager_v2_interface, 1));
     } else if (!std::strcmp(iface, zwp_text_input_manager_v3_interface.name)) {
         g.imeManager = static_cast<zwp_text_input_manager_v3*>(wl_registry_bind(reg, name, &zwp_text_input_manager_v3_interface, 1));
     } else if (!std::strcmp(iface, xdg_wm_base_interface.name)) {
@@ -1496,6 +1560,7 @@ bool connectWayland() {
     wl_registry_add_listener(g.registry, &kRegistryListener, nullptr);
     if (wl_display_roundtrip(g.display) < 0) return false;
     if (!g.compositor || !g.shm || !g.wm) { std::fprintf(stderr, "end4pC-tools: missing Wayland globals\n"); return false; }
+    if (g.tabletMgr && g.seat) zwp_tablet_seat_v2_add_listener(zwp_tablet_manager_v2_get_tablet_seat(g.tabletMgr, g.seat), &kTabletSeatListener, nullptr);
     if (g.imeManager && g.seat) {
         g.ime = zwp_text_input_manager_v3_get_text_input(g.imeManager, g.seat);
         zwp_text_input_v3_add_listener(g.ime, &kImeListener, nullptr);
@@ -1559,6 +1624,7 @@ void teardown() {
     if (g.animationFrame) wl_callback_destroy(g.animationFrame);
     clearSwitchImages();
     if (g.cursorDev) wp_cursor_shape_device_v1_destroy(g.cursorDev);
+    if (g.penCursor) wp_cursor_shape_device_v1_destroy(g.penCursor);
     disableIme();
     if (g.ime) zwp_text_input_v3_destroy(g.ime);
     if (g.imeManager) zwp_text_input_manager_v3_destroy(g.imeManager);

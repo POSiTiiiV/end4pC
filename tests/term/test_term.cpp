@@ -124,8 +124,25 @@ static void testLayout() {
     CHECK(!t3r::remove(root, 7));
 }
 
+// The program the window asks about before it closes: none at the prompt, the command while it runs, none again after it.
+void testRunningProgram() {
+    t3r::Session s(24, 80, {"bash", "--norc", "-i"}, "/", {});
+    auto wait = [&](const std::string& want) {
+        for (int i = 0; i < 300; i++) { s.pump(); if (s.runningProgram() == want) return true; usleep(10000); }
+        return false;
+    };
+    usleep(300000);
+    CHECK(wait(""));
+    for (char c : std::string("sleep 30")) s.unichar(static_cast<uint32_t>(c), 0);
+    s.key(VTERM_KEY_ENTER, 0);
+    CHECK(wait("sleep"));
+    s.unichar('c', VTERM_MOD_CTRL);
+    CHECK(wait(""));
+}
+
 int main() {
     testLayout();
+    testRunningProgram();
     testOutputAndColours();
     testExitCodeAndMissingProgram();
     testKeysAndEcho();

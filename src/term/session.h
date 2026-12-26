@@ -106,6 +106,7 @@ public:
     int mouseMode() const { return mouseMode_; }
     const std::string& title() const { return title_; }
     std::string cwd() const;
+    std::string runningProgram() const;  // the program in front of the shell, "" while the shell waits at its prompt
     uint64_t scrollbackPushed() const { return pushed_; }  // grows by one for every line that left the screen (the window keeps a scrolled view still)
     uint64_t scrollbackDropped() const { return dropped_; }  // lines that were forgotten because of the cap
 
@@ -452,6 +453,21 @@ inline std::string Session::cwd() const {
     char buf[4096];
     const ssize_t n = readlink(("/proc/" + std::to_string(pid_) + "/cwd").c_str(), buf, sizeof buf - 1);
     return n > 0 ? std::string(buf, static_cast<size_t>(n)) : "";
+}
+
+// shortcut: a job in the background of the shell is not seen, look at the children of the shell if that is wanted.
+inline std::string Session::runningProgram() const {
+    if (pid_ <= 0 || exited_) return "";
+    const pid_t front = tcgetpgrp(fd_);
+    if (front <= 0 || front == pid_) return "";
+    char buf[64] = "";
+    const int f = open(("/proc/" + std::to_string(front) + "/comm").c_str(), O_RDONLY | O_CLOEXEC);
+    if (f < 0) return "";  // (it ended just now)
+    const ssize_t n = read(f, buf, sizeof buf - 1);
+    close(f);
+    std::string name(buf, static_cast<size_t>(std::max<ssize_t>(0, n)));
+    while (!name.empty() && name.back() == '\n') name.pop_back();
+    return name.empty() ? "?" : name;
 }
 
 }  // namespace t3r

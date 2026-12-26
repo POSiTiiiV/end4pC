@@ -34,6 +34,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../bubble.h"
@@ -59,7 +60,8 @@ constexpr double kPad = 16, kRailW = 80, kHeaderH = 44, kPaneGap = 12, kPaneRadi
 constexpr int kMinFont = 9, kMaxFont = 40, kDefaultFont = 14;
 constexpr const char* kDefaultShell = "fish";  // what a new terminal runs when it is installed (the same choice as the kitty of the shell)
 
-enum Id { None, BtnNewTab, RailTab, RailTabClose, BtnSettings, BtnSplitRight, BtnSplitDown, BtnClosePane, BtnClose, BtnMinimize, BtnMaximize, PaneArea, SetTab, SetToggle, SetSegment, SetSlider, SetChip };
+enum Id { None, BtnNewTab, RailTab, RailTabClose, BtnSettings, BtnSplitRight, BtnSplitDown, BtnClosePane, BtnClose, BtnMinimize, BtnMaximize, PaneArea, SetTab, SetToggle, SetSegment, SetSlider, SetChip, AskClose, AskCancel, Scrim };
+enum class Closing { None, Pane, Tab, Window };
 struct Hit { Rect r; int id, arg; };
 
 struct Pane {
@@ -170,6 +172,9 @@ struct App {
     bool caretOn = true;
     Clock::time_point caretReset = Clock::now();
     std::string toast, windowTitle;
+    Closing asking = Closing::None;           // what the "still running" question is about; a tab is told by one of its panes
+    int askingPane = 0;
+    std::vector<std::string> askingPrograms;
     Clock::time_point toastAt{};
     std::string clipboard;
 } g;
