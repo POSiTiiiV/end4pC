@@ -937,8 +937,8 @@ struct Selector {
     std::chrono::steady_clock::time_point msgAt{};
     // Kpopping and YouTube (08a_kpop.inc): the chips over the picture, what plays, and the photo being previewed on the desktop.
     std::vector<KpChip> chips;
-    std::string kpStatus, kpPlaying;
-    std::chrono::steady_clock::time_point kpPollAt{};
+    std::string kpStatus, kpPlaying, kpProgress;  // (kpProgress: "12/30" while albums load)
+    std::chrono::steady_clock::time_point kpPollAt{}, kpTypeAt = std::chrono::steady_clock::time_point::max();  // (kpTypeAt: when what was typed is searched)
     bool kpKeepScroll = false;
     bool randomPanel = false;  // the choices of Shuffle are shown instead of its button
     bool previewing = false, previewReady = false;

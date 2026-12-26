@@ -6,7 +6,7 @@
   kpop.py do SOURCE VERB [ARG]        a click: ARG is a tile id or a chip type (see VERBS)
 
 SOURCE is kpopping or youtube. The picker (src/parts/08_shapes_selector.inc) only draws what this prints, one tab separated line each:
-  chip TYPE LABEL ACTIVE | status TEXT | playing TITLE | pages N | item ID THUMB LABEL BADGES FLAGS (s saved, p playlist, q queued, c autoplay)
+  chip TYPE LABEL ACTIVE | status TEXT | progress DONE/TOTAL (albums, as they load) | playing TITLE | pages N | item ID THUMB LABEL BADGES FLAGS (s saved, p playlist, q queued, c autoplay)
   query TEXT (put it in the search box and search) | search (search again) | reload (same, keep the scroll) | badge ID BADGES FLAGS | gone ID
   preview PATH | wallpaper PATH (apply it) | close | note TEXT | error TEXT
 The work is done by kpopping_bridge.py. Lists, recent searches and caches are the ones end4-pC uses.
@@ -20,6 +20,7 @@ import os
 import random
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -152,9 +153,21 @@ def screen():
     return (m["width"], m["height"]) if m else kp.DEFAULT_SCREEN
 
 
+class Progress(io.StringIO):
+    """In place of stdout while the bridge searches: of what it prints, only the album count goes on to the picker."""
+    def __init__(self):
+        super().__init__()
+        self.real = sys.stdout
+
+    def write(self, text):
+        if m := re.match(r'\{"progress": (\d+), "total": (\d+)', text):
+            print("progress", f"{m[1]}/{m[2]}", sep="\t", file=self.real, flush=True)
+        return len(text)
+
+
 def load_kpopping(query, v, posts):
     f = v["filters"]
-    with contextlib.redirect_stdout(io.StringIO()):  # its progress lines are not ours
+    with contextlib.redirect_stdout(Progress()):
         if "saved" in f:
             res = kp.saved_search(query, str(library()), v["entity"], one(f, "sort:"), one(f, "since:"))
         elif not query:
@@ -286,7 +299,7 @@ def status(source, query, v):
         return "No videos found." if query else "Search YouTube or paste a video / playlist link."
     if "saved" in v["filters"]:
         return ("No saved photos of " + query if query else "No saved photos") + " match these filters."
-    return "No photos match these filters." if query else "Type an idol or group name and press Enter, or pick a recent search above."
+    return "No photos match these filters." if query else "Type an idol or group name" + (", or pick a recent search above." if kp.load(KP_RECENT, []) else ".")
 
 
 def print_chips(source, query):
@@ -327,11 +340,24 @@ def thumb(source, p):
         if p.get("local"):
             small = THUMBS / (hashlib.sha1(p["local"].encode()).hexdigest()[:16] + ".jpg")
             if not small.exists():
-                subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", p["local"], "-vf", "scale=384:-2", str(small)], timeout=30, capture_output=True)
+                part = small.with_suffix(".part.jpg")  # (a newer search can stop this one half way)
+                if subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", p["local"], "-vf", "scale=384:-2", str(part)], timeout=30, capture_output=True).returncode == 0:
+                    part.replace(small)
             return str(small) if small.exists() else ""
     except (OSError, online.ApiError, subprocess.SubprocessError):
         pass
     return ""
+
+
+def take_over(pidfile):
+    """The picker searches as you type: the older search, and the yt-dlp it runs, stops."""
+    with contextlib.suppress(OSError):  # (a process group of its own; started from a terminal it has one already)
+        os.setsid()
+    with contextlib.suppress(OSError, ValueError):
+        old = int(pidfile.read_text())
+        if b"kpop.py\0search\0" in Path(f"/proc/{old}/cmdline").read_bytes():
+            os.killpg(old, signal.SIGTERM)
+    pidfile.write_text(str(os.getpid()))
 
 
 def search(source, query, page):
@@ -749,6 +775,7 @@ def main(a):
             print_chips(source, view(source)["query"])
             out("query", view(source)["query"])
         elif cmd == "search":
+            take_over(RUN / "end4pC-kpop-search.pid")
             search(source, rest[0], int(rest[1] or 1))
         elif cmd == "do":
             VERBS[source](rest[0], rest[1], (a[4:] + [""])[0] or view(source)["query"])

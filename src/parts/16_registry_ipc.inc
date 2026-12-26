@@ -492,6 +492,10 @@ void handleClient(App& app, int listenFd) {
         reply = err.empty() ? (app.cfg.widgetsLocked ? "locked" : "unlocked") : err;
         }
     }
+    else if (cmd == "translate") {
+        if (g_trans.surface) closeTranslate(); else openTranslate(app);
+        reply = g_trans.surface ? "open" : "closed";
+    }
     else if (cmd == "cheatsheet" || cmd.rfind("cheatsheet ", 0) == 0) {
         const std::string a = cmd.size() > 11 ? cmd.substr(11) : "toggle";
         if (a == "close" || (a == "toggle" && g_cheat.surface)) closeCheatsheet(); else openCheatsheet(app);

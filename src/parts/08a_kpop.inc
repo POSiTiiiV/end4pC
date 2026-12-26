@@ -5,7 +5,10 @@ std::string scriptPath(const char* name) { return assetsDir() + "/../scripts/" +
 
 void kpSpawn(const char* script, std::vector<std::string> args, const std::string& provider, const std::string& id, int gen, bool append) {
     args.insert(args.begin(), {"python3", "-I", scriptPath(script)});
-    std::thread([=] { onlinePost({"kpop", provider, captureArgv(args), id, gen, append}); }).detach();
+    std::thread([=] {
+        const std::string all = captureArgv(args, "", [&](const std::string& line) { if (line.rfind("progress\t", 0) == 0) onlinePost({"kpop", provider, line, id, gen, append}); });
+        onlinePost({"kpop", provider, all, id, gen, append});
+    }).detach();
 }
 void kpRun(const std::vector<std::string>& args, const std::string& provider, int gen, bool append) { kpSpawn("kpop.py", args, provider, "", gen, append); }
 void randomRun(const std::vector<std::string>& args) { kpSpawn("wallpaper_random.py", args, "", "", 0, false); }
@@ -306,6 +309,7 @@ void kpEvent(App& app, const OnlineEvent& ev) {
             chips = true;
             sel.chips.push_back({arg, f[2], f[3] == "1"});
         } else if (what == "status") sel.kpStatus = arg;
+        else if (what == "progress") sel.kpProgress = arg;
         else if (what == "playing") { sel.kpPlaying = arg; playing = true; }
         else if (what == "note") sel.onlineNote = arg;
         else if (what == "pages") { results = true; pages = std::atoi(arg.c_str()); }
@@ -335,6 +339,7 @@ void kpEvent(App& app, const OnlineEvent& ev) {
     if (here && chips && !playing) sel.kpPlaying.clear();
     if (here && ev.gen && lines.empty()) { sel.onlineState = 2; sel.onlineError = "The helper did not answer. Is python3 installed?"; }
     if (results) {
+        sel.kpProgress.clear();
         sel.onlineState = 0;
         sel.onlinePages = pages;
         sel.onlinePage = ev.append ? sel.onlinePage + 1 : 1;

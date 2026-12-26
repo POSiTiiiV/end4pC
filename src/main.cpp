@@ -176,6 +176,7 @@ namespace {
 #include "parts/14wh_overview.inc"
 #include "parts/14zc_cheatsheet.inc"
 #include "parts/14zd_window_art.inc"
+#include "parts/14ze_translate.inc"
 #include "parts/14x_drives.inc"
 #include "parts/14xa_privacy.inc"
 #include "parts/14y_game_overlay.inc"
