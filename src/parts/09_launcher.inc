@@ -629,6 +629,41 @@ std::vector<std::pair<std::string, std::string>> hyprKeybinds() {
     return out;
 }
 
+std::string settingsBinary();
+struct SettingEntry { std::string id, title, crumb; settingsearch::Entry entry; };
+// The rows of the Settings window, from the window itself (`end4pC-settings --index`): asked again when the config changed.
+const std::vector<SettingEntry>& settingEntries(bool refresh = false) {
+    static std::vector<SettingEntry> entries;
+    static std::future<std::string> job;
+    static time_t stamp = -1;
+    if (refresh && !job.valid()) {
+        struct stat st{};
+        const time_t now = stat(configPath().c_str(), &st) == 0 ? st.st_mtime : 0;
+        if (now != stamp) { stamp = now; job = std::async(std::launch::async, [bin = settingsBinary()] { return captureArgv({bin, "--index"}); }); }
+    }
+    if (job.valid() && job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        entries.clear();
+        std::istringstream in(job.get());
+        for (std::string line; std::getline(in, line);) {
+            std::vector<std::string> f(1);
+            for (const char c : line) if (c == '\t') f.emplace_back(); else f.back() += c;
+            if (f.size() == 10) entries.push_back({f[0], f[1], f[2], {f[3], f[4], f[5], f[6], f[7], f[8], f[9]}});
+        }
+    }
+    return entries;
+}
+std::vector<const SettingEntry*> searchSettings(const std::string& query, size_t most) {
+    const std::vector<std::string> words = settingsearch::tokens(query);
+    std::vector<std::pair<double, const SettingEntry*>> hits;
+    if (query.size() >= 2 && !words.empty())
+        for (const SettingEntry& e : settingEntries())
+            if (const double s = settingsearch::score(query, words, e.entry, 30); s > 0) hits.emplace_back(s, &e);
+    std::stable_sort(hits.begin(), hits.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::vector<const SettingEntry*> out;
+    for (size_t i = 0; i < hits.size() && i < most; i++) out.push_back(hits[i].second);
+    return out;
+}
+
 void updateLauncherResults(App& app, bool keepSelection = false) {
     Launcher& L = app.launcher;
     const int prevSelected = L.selected;
@@ -777,6 +812,16 @@ void updateLauncherResults(App& app, bool keepSelection = false) {
         constexpr size_t kAppsBeforeFiles = 4;  // the best apps first, then the files, then the other apps
         size_t appAt = 0;
         for (; appAt < appRows.size() && appAt < kAppsBeforeFiles; appAt++) push(appRows[appAt]);
+        std::vector<LauncherResult> settingRows;
+        if (!math && !shell && !web && first != kPfxApp)
+            for (const SettingEntry* e : searchSettings(q, 12)) {
+                LauncherResult r;
+                r.kind = ResSetting; r.name = e->title; r.type = "Settings  \xE2\x80\xBA  " + e->crumb; r.verb = "Open"; r.icon = "settings"; r.payload = e->id;
+                settingRows.push_back(std::move(r));
+            }
+        constexpr size_t kSettingsBeforeFiles = 4;  // (the same for the settings)
+        size_t settingAt = 0;
+        for (; settingAt < settingRows.size() && settingAt < kSettingsBeforeFiles; settingAt++) push(settingRows[settingAt]);
         if (!math && !shell && !web && app.cfg.launcherFiles) {  // files: the ones used lately that match, then what `fd` has found
             const std::string needle = trimmed(cleanPrefix(q, kPfxApp));
             if (!L.recentLoaded) loadRecentFiles(L);
@@ -797,6 +842,7 @@ void updateLauncherResults(App& app, bool keepSelection = false) {
             }
         }
         for (; appAt < appRows.size(); appAt++) push(appRows[appAt]);
+        for (; settingAt < settingRows.size(); settingAt++) push(settingRows[settingAt]);
         actionRows();
         if (!shell) commandRow();
         if (!math) mathRow();
@@ -866,6 +912,7 @@ void launcherActivate(App& app, int index) {
     }
     switch (r.kind) {
         case ResFile: runDetached({"xdg-open", r.payload.c_str()}); break;
+        case ResSetting: toggleSettings(r.payload); break;
         case ResApp:
             if (const AppEntry* e = findApp(app, r.payload)) {
                 if (e->terminal) {
@@ -1682,6 +1729,7 @@ void openLauncher(App& app) {
     closeNotifPanel(app);
     closeMediaPanel(app); closeClockPanel(app);
     ensureApps(app);
+    settingEntries(true);
     L = Launcher{};
     L.anim.overshoot = 1.05;
     L.anim.inSeconds = 0.26;

@@ -8,6 +8,7 @@
 #include "tabanim.h"
 #include "clipboard.h"
 #include "textsel_pango.h"
+#include "settingsearch.h"
 #include <fcntl.h>
 #include <sys/file.h>
 #include <sys/wait.h>
@@ -41,6 +42,7 @@
 #include <mutex>
 #include <thread>
 #include <future>
+#include <optional>
 #include <regex>
 #include <set>
 #include <sstream>
@@ -5039,95 +5041,10 @@ std::vector<SearchHit> g_searchHits;
 constexpr double kSearchW = 320, kSearchItemH = 68, kSearchGap = 10;
 void switchPage(int to);
 
-std::string sNorm(const std::string& in) {  // lower case, without the accents of the Latin languages
-    std::string o;
-    for (size_t i = 0; i < in.size(); i++) {
-        const unsigned char c = static_cast<unsigned char>(in[i]);
-        if (c == 0xC3 && i + 1 < in.size()) {
-            const unsigned char d = static_cast<unsigned char>(in[++i]);
-            const char* from = "\xA0\xA1\xA2\xA3\xA4\xA5\xA7\xA8\xA9\xAA\xAB\xAC\xAD\xAE\xAF\xB1\xB2\xB3\xB4\xB5\xB6\xB9\xBA\xBB\xBC";
-            const char* to = "aaaaaaceeeeiiiinooooouuuu";
-            const char* p = std::strchr(from, d);
-            o += p && d ? to[p - from] : '?';
-        } else o += static_cast<char>(std::tolower(c));
-    }
-    return o;
-}
-bool sWordPrefix(const std::string& hay, const std::string& tok) {
-    for (size_t p = hay.find(tok); p != std::string::npos; p = hay.find(tok, p + 1))
-        if (p == 0 || !std::isalnum(static_cast<unsigned char>(hay[p - 1]))) return true;
-    return false;
-}
-int sEdit(const std::string& a, const std::string& b) {
-    std::vector<int> prev(b.size() + 1), cur(b.size() + 1);
-    for (size_t j = 0; j <= b.size(); j++) prev[j] = static_cast<int>(j);
-    for (size_t i = 1; i <= a.size(); i++) {
-        cur[0] = static_cast<int>(i);
-        for (size_t j = 1; j <= b.size(); j++) cur[j] = std::min({prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1)});
-        std::swap(prev, cur);
-    }
-    return prev[b.size()];
-}
-bool sSubsequence(const std::string& hay, const std::string& tok) {
-    size_t at = 0;
-    for (const char c : hay) if (at < tok.size() && c == tok[at]) at++;
-    return at == tok.size();
-}
-// Words people use that the settings do not: each also looks for these.
-const std::vector<std::pair<const char*, const char*>>& sSynonyms() {
-    static const std::vector<std::pair<const char*, const char*>> v = {
-        {"wifi", "network"}, {"internet", "network"}, {"red", "network"}, {"sound", "volume"}, {"audio", "volume"}, {"sonido", "volume"},
-        {"theme", "themes"}, {"tema", "themes"}, {"colour", "color"}, {"colors", "color"}, {"transparency", "opacity"}, {"transparencia", "opacity"},
-        {"font", "font"}, {"letra", "font"}, {"fuente", "font"}, {"icon", "icons"}, {"icono", "icons"}, {"panel", "bar"}, {"barra", "bar"},
-        {"notification", "notifications"}, {"aviso", "notifications"}, {"keyboard", "keyboard"}, {"teclado", "keyboard"}};
-    return v;
-}
-double sScoreToken(const std::string& tok, const std::string& title1, const std::string& title2, const std::string& where1, const std::string& where2,
-                   const std::string& desc1, const std::string& desc2, const std::string& key) {
-    double best = 0;
-    const auto consider = [&](const std::string& t, double k) {
-        double s = 0;
-        for (const std::string* f : {&title1, &title2}) {
-            if (f->empty()) continue;
-            if (sWordPrefix(*f, t)) s = std::max(s, 100.0);
-            else if (f->find(t) != std::string::npos) s = std::max(s, 70.0);
-            else if (t.size() >= 4) {
-                std::istringstream words(*f);
-                for (std::string w; words >> w;) {
-                    const int cap = t.size() >= 7 ? 2 : 1;
-                    if (std::abs(static_cast<int>(w.size()) - static_cast<int>(t.size())) <= cap && sEdit(w, t) <= cap) s = std::max(s, 50.0);
-                    else if (w.size() > t.size() && sEdit(w.substr(0, t.size()), t) <= 1) s = std::max(s, 45.0);
-                }
-            }
-            if (s == 0 && t.size() >= 3 && sSubsequence(*f, t)) s = 25;
-        }
-        if (!key.empty() && key.find(t) != std::string::npos) s = std::max(s, 60.0);
-        for (const std::string* f : {&where1, &where2}) {
-            if (f->empty()) continue;
-            if (sWordPrefix(*f, t)) s = std::max(s, 50.0);
-            else if (f->find(t) != std::string::npos) s = std::max(s, 40.0);
-        }
-        for (const std::string* f : {&desc1, &desc2}) {
-            if (f->empty()) continue;
-            if (sWordPrefix(*f, t)) s = std::max(s, 35.0);
-            else if (f->find(t) != std::string::npos) s = std::max(s, 30.0);
-        }
-        best = std::max(best, s * k);
-    };
-    consider(tok, 1.0);
-    for (const auto& [from, to] : sSynonyms()) if (tok == from) consider(to, 0.8);
-    return best;
-}
-
-void searchRun() {
-    g_searchHits.clear();
-    std::vector<std::string> tokens;
-    {
-        std::istringstream in(sNorm(g.searchQ));
-        for (std::string t; in >> t;) tokens.push_back(t);
-    }
-    if (tokens.empty()) return;
-    const std::string whole = sNorm(g.searchQ);
+// Every row that can be found, and what is searched in it.
+std::vector<std::pair<SearchHit, settingsearch::Entry>> searchRows() {
+    using settingsearch::norm;
+    std::vector<std::pair<SearchHit, settingsearch::Entry>> out;
     for (size_t pi = 0; pi < g.pages.size(); pi++) {
         const Page& pg = g.pages[pi];
         if (pg.hidden || pg.about || pg.placeholder) continue;
@@ -5143,17 +5060,9 @@ void searchRun() {
             }
             const std::string desc = descOf(r), titleTr = i18n::tr(r.title.c_str()), descTr = i18n::tr(desc.c_str());
             const std::string pageTr = i18n::tr(pg.name.c_str()), secTr = r.section.empty() ? "" : i18n::tr(r.section.c_str());
-            const std::string t1 = sNorm(r.title), t2 = sNorm(titleTr), w1 = sNorm(pg.name + " " + r.section), w2 = sNorm(pageTr + " " + secTr);
-            const std::string d1 = sNorm(desc), d2 = sNorm(descTr), key = sNorm(r.key);
-            double total = 0;
-            bool all = true;
-            for (const std::string& tok : tokens) {
-                const double s = sScoreToken(tok, t1, t2, w1, w2, d1, d2, key);
-                if (s <= 0) { all = false; break; }
-                total += s;
-            }
-            if (!all) continue;
-            if (t1 == whole || t2 == whole) total += 40;
+            std::string choices, choicesTr;
+            if (r.opts.size() <= kSplitSearchMin)  // (not the long lists: fonts, languages)
+                for (const auto& o : r.opts) { choices += " " + o.second; choicesTr += std::string(" ") + i18n::tr(o.second.c_str()); }
             SearchHit h;
             h.page = static_cast<int>(pi);
             h.row = static_cast<int>(ri);
@@ -5161,12 +5070,40 @@ void searchRun() {
             h.title = titleTr;
             h.crumb = pageTr + (secTr.empty() || names.size() < 2 ? "" : "  \xE2\x80\xBA  " + secTr);
             h.desc = descTr;
-            h.score = total;
-            g_searchHits.push_back(std::move(h));
+            out.push_back({std::move(h), {norm(r.title), norm(titleTr), norm(pg.name + " " + r.section), norm(pageTr + " " + secTr), norm(desc + choices), norm(descTr + choicesTr), norm(r.key)}});
         }
+    }
+    return out;
+}
+
+void searchRun() {
+    g_searchHits.clear();
+    const std::vector<std::string> words = settingsearch::tokens(g.searchQ);
+    if (words.empty()) return;
+    for (auto& [h, entry] : searchRows()) {
+        h.score = settingsearch::score(g.searchQ, words, entry);
+        if (h.score > 0) g_searchHits.push_back(h);
     }
     std::stable_sort(g_searchHits.begin(), g_searchHits.end(), [](const SearchHit& a, const SearchHit& b) { return a.score > b.score; });
     if (g_searchHits.size() > 60) g_searchHits.resize(60);
+}
+
+// A row for `--row`: "Page/key" (the title for a row without a key).
+std::string rowId(const SearchHit& h) {
+    const Row& r = g.pages[h.page].rows[h.row];
+    return g.pages[h.page].name + "/" + (r.key.empty() ? r.title : r.key);
+}
+// `--index`: a line per row for the launcher: id, title, crumb, then the fields of settingsearch::Entry.
+void printIndex() {
+    for (const auto& [h, e] : searchRows()) {
+        std::string line;
+        for (const std::string& f : {rowId(h), h.title, h.crumb, e.title, e.titleTr, e.where, e.whereTr, e.desc, e.descTr, e.key}) {
+            std::string clean = f;
+            for (char& c : clean) if (c == '\t' || c == '\n') c = ' ';
+            line += (line.empty() ? "" : "\t") + clean;
+        }
+        std::puts(line.c_str());
+    }
 }
 
 bool searchResultsShown() { return g.searchOpen && !g.searchQ.empty(); }
@@ -5208,10 +5145,7 @@ int searchItemAt(double lx, double ly) {
 }
 
 // Goes to the page and chip of a result, scrolls its row to the top and makes it pulse.
-void searchGo(int index) {
-    if (index < 0 || index >= static_cast<int>(g_searchHits.size())) return;
-    const SearchHit h = g_searchHits[index];
-    searchClose();
+void searchShow(const SearchHit& h) {
     if (h.secIdx >= 0) { g.secSel[h.page] = h.secIdx; savePage(); }
     if (h.page != g.page) switchPage(h.page);
     else { g.secAnim.snap(chipIndex(h.page)); g_splitOpen.clear(); }
@@ -5222,6 +5156,12 @@ void searchGo(int index) {
     g.flashAt = Clock::now();
     g.hoverHit = -1;
     g.dirty = true;
+}
+void searchGo(int index) {
+    if (index < 0 || index >= static_cast<int>(g_searchHits.size())) return;
+    const SearchHit h = g_searchHits[index];
+    searchClose();
+    searchShow(h);
 }
 double searchFlash(int pi, int ri) {  // 0..1: how strongly the row found by the search is lit
     if (pi != g.flashPage || ri != g.flashRow) return 0;
@@ -6381,10 +6321,22 @@ void savePage() {  // the page, then the chip each page was on
 }
 }
 
-int main() {
-    {
+int main(int argc, char** argv) {
+    const bool indexOnly = argc > 1 && std::strcmp(argv[1], "--index") == 0;
+    const std::string openRow = argc > 2 && std::strcmp(argv[1], "--row") == 0 ? argv[2] : "";
+    if (!indexOnly) {
         const int lock = open((runtimeDir() + "/end4pC-settings.lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
-        if (lock >= 0 && flock(lock, LOCK_EX | LOCK_NB) != 0) return 0;
+        if (lock >= 0 && flock(lock, LOCK_EX | LOCK_NB) != 0) {
+            char pid[16] = {};
+            if (openRow.empty() || pread(lock, pid, sizeof pid - 1, 0) <= 0 || std::atoi(pid) <= 1) return 0;
+            kill(std::atoi(pid), SIGTERM);  // (a new window at the row, on the workspace in use, takes the place of the open one)
+            int tries = 40;
+            while (flock(lock, LOCK_EX | LOCK_NB) != 0) {
+                if (--tries < 0) return 0;
+                usleep(50000);
+            }
+        }
+        if (lock >= 0 && ftruncate(lock, 0) == 0) dprintf(lock, "%d", static_cast<int>(getpid()));
     }
     std::vector<int> savedChips;
     if (FILE* f = std::fopen(pageFile().c_str(), "r")) {
@@ -6417,6 +6369,11 @@ int main() {
     loadUpdates();
     loadPeripherals();
     loadWebapps();
+    if (indexOnly || !openRow.empty()) loadScreens();  // (some rows are there only with two monitors)
+    if (indexOnly) { printIndex(); return 0; }
+    std::optional<SearchHit> openAt;
+    for (const auto& [h, entry] : searchRows()) if (!openAt && !openRow.empty() && rowId(h) == openRow) openAt = h;
+    if (openAt) g.page = g.prevPage = openAt->page;
     const std::string openingPage = g.pages[g.page].name;
     if (openingPage == "System" || openingPage == "General" || openingPage == "Interface") loadSystem();
     loadNet();
@@ -6459,6 +6416,7 @@ int main() {
 
         if (firstFrame && g.configured) {
             frameStart = Clock::now();
+            if (openAt) searchShow(*openAt);
             render();
             wl_display_flush(g.display);
             firstFrame = false;

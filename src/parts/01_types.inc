@@ -547,7 +547,7 @@ struct AppEntry {
     bool terminal = false;
     std::vector<AppAction> actions;
 };
-enum ResultKind { ResApp, ResMath, ResCommand, ResWeb, ResAction, ResClip, ResEmoji, ResKeybind, ResFile, ResQr, ResConv };
+enum ResultKind { ResApp, ResMath, ResCommand, ResWeb, ResAction, ResClip, ResEmoji, ResKeybind, ResFile, ResQr, ResConv, ResSetting };
 enum PopPhase { kPopOpen = 0, kPopIn = 1, kPopOut = 2, kPopGone = 3 };
 
 struct PopAnim {
@@ -2235,6 +2235,7 @@ void deskVizReopen(App& app);
 void videoPauseSync(App& app, bool askCovered);
 bool videoWallpaperOn();
 bool youtubeUp();
+void toggleSettings(const std::string& row = {});  // row ("Page/key"): opens at it, also when Settings is open
 void widgetPlacesRun(App& app, const std::string& verb, const std::string& old = {});
 bool timeZoneSync(App& app);  // the computer's time zone changed: the clocks follow it at once
 void deskVizCheckCovered(App& app);
