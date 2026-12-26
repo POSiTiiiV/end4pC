@@ -42,9 +42,8 @@ void planChoice(const DashCtx& X, int id, const std::vector<std::pair<const char
         const int me = id + static_cast<int>(i);
         const double sx = x + i * (seg + 4), r = static_cast<int>(i) == on ? h / 2 : 10;
         X.hit(me, sx, y, seg, h);
+        X.card(sx, y, seg, h, static_cast<int>(i) == on ? "primary" : "surface_container_high", r);
         roundedRect(X.cr, sx, y, seg, h, r);
-        setSource(X.cr, X.app.color(static_cast<int>(i) == on ? "primary" : "surface_container_high"));
-        cairo_fill_preserve(X.cr);
         const char* ink = static_cast<int>(i) == on ? "on_primary" : "on_surface_variant";
         setSource(X.cr, X.app.color(ink), X.down(me) ? 0.16 : X.hot(me) ? 0.08 : 0);
         cairo_fill(X.cr);
@@ -99,7 +98,8 @@ void calRead() {
     std::sort(D->events.begin(), D->events.end(), [](const CalEvent& a, const CalEvent& b) { return std::tie(b.whole, a.start, a.title) < std::tie(a.whole, b.start, b.title); });
     for (size_t i = 0; i < D->events.size(); i++) {
         int day = D->events[i].day;
-        for (int n = 0; n < 400 && day <= D->events[i].last && day > 19000000; n++, day = whentext::addDays(day, 1)) D->days[day].push_back(i);
+        for (int n = 0; n < 400 && day <= D->events[i].last && day > 19000000; n++, day = whentext::addDays(day, 1))
+            if (std::vector<size_t>& on = D->days[day]; on.size() < 200) on.push_back(i);  // (a calendar full of rubbish must not make the drawing slow)
     }
     std::ifstream st(calDir() + "/status.txt");
     for (std::string line; std::getline(st, line);) {
@@ -117,9 +117,9 @@ void calSync(int want) {
     std::thread([dir = calDir(), script = assetsDir() + "/../scripts/calendar_sync.py"] {
         do {
             while (const int now = g_calWanted.exchange(0)) {
-                if (now == 1) calRead();  // (what is there shows at once)
-                else {
-                    captureArgv({"timeout", "300", "python3", "-I", script, dir, now == 3 ? "--force" : "--"});
+                if (now == 1 || !g_calVersion) calRead();  // (what is there shows at once)
+                if (now > 1) {
+                    captureArgv({"timeout", "1500", "python3", "-I", script, dir, now == 3 ? "--force" : "--"});
                     calRead();
                 }
             }
@@ -135,6 +135,7 @@ bool calWrite(const std::string& name, const std::string& text) {
     std::filesystem::create_directories(calDir(), ec);
     std::filesystem::permissions(calDir(), std::filesystem::perms::owner_all, ec);
     const std::string path = calDir() + "/" + name, tmp = path + ".new";
+    if (access(path.c_str(), F_OK) == 0 && access(path.c_str(), R_OK) != 0) return false;  // (what is in it was not read: it would be lost)
     const int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
     if (fd < 0) return false;
     bool ok = fchmod(fd, 0600) == 0;
@@ -153,7 +154,7 @@ std::string calSlurp(const std::string& name) {
 struct CalTab {
     ClockPanel month;
     std::vector<CalSource> sources;
-    bool read = false, setup = false;  // setup: the list of calendars instead of the agenda
+    bool setup = false;  // setup: the list of calendars instead of the agenda
     DashField add, where, name;
     std::string note;                  // what is wrong with the link that is typed
     std::string undo;                  // own.ics as it was before the last removal
@@ -215,11 +216,15 @@ bool calAddOwn(const whentext::When& W) {
     if (W.from < 0) { std::snprintf(b, sizeof b, "DTSTART;VALUE=DATE:%08d\r\n", W.day); text += b; }
     else { line("DTSTART", W.from); if (W.to > 0) line("DTEND", W.to); }
     text += "SUMMARY:" + calEscape(W.title) + "\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
-    return calWrite("own.ics", text);
+    if (!calWrite("own.ics", text)) return false;
+    g_cal.undo.clear();  // (that would take the new one away again)
+    return true;
 }
 bool calRemoveOwn(const std::string& uid) {
     const std::string text = calSlurp("own.ics");
-    const size_t at = text.find("\nUID:" + uid);
+    const std::string line = "\nUID:" + uid;
+    size_t at = uid.empty() ? std::string::npos : text.find(line);
+    while (at != std::string::npos && at + line.size() < text.size() && text[at + line.size()] != '\r' && text[at + line.size()] != '\n') at = text.find(line, at + 1);
     const size_t from = at == std::string::npos ? at : text.rfind("BEGIN:VEVENT", at), to = at == std::string::npos ? at : text.find("END:VEVENT", at);
     if (from == std::string::npos || to == std::string::npos) return false;
     size_t next = text.find('\n', to);
@@ -303,7 +308,7 @@ whentext::When calTyped() {
 }
 std::string calDayName(int day) {
     const int today = clkDayKey(clkLocalTm());
-    return day == today ? i18n::tr("Today") : day == whentext::addDays(today, 1) ? i18n::tr("Tomorrow") : clkFormat("%a %e %b", whentext::noon(day));
+    return day == today ? i18n::tr("Today") : day == whentext::addDays(today, 1) ? i18n::tr("Tomorrow") : clkFormat("%a %-d %b", whentext::noon(day));
 }
 
 enum { kCalSetup = 600, kCalBack, kCalForce, kCalAdd, kCalWhere, kCalName, kCalAddSource, kCalUndo, kCalList, kCalRow = 700, kCalJoin = 800, kCalDrop = 900, kCalColor = 1000, kCalSrcDrop = 1100 };
@@ -394,16 +399,16 @@ void calPaintAgenda(DashCtx& X, double x, double w) {
 void calPaintSetup(DashCtx& X, double x, double w) {
     CalTab& T = g_cal;
     const auto D = calData();
-    const char* ink = "on_surface";
-    planButton(X, kCalBack, x + 12, 14, 40, 40, "alt-arrow-left", "", "surface_container_highest", ink);
+    const char* ink = "on_secondary_container";
+    planButton(X, kCalBack, x + 12, 14, 40, 40, "alt-arrow-left", "", "surface_container_highest", "on_surface");
     X.text(i18n::tr("Calendars"), 20, true, x + 64, 34, ink);
-    if (!T.sources.empty()) planButton(X, kCalForce, x + w - 52, 14, 40, 40, "refresh", "", "surface_container_highest", ink, g_calBusy ? 0.4 : 1);
+    if (!T.sources.empty()) planButton(X, kCalForce, x + w - 52, 14, 40, 40, "refresh", "", "surface_container_highest", "on_surface", g_calBusy ? 0.4 : 1);
     const double rowH = 48, gap = 6;
     double y = 66;
     T.fits = 3;
     T.rows = static_cast<int>(T.sources.size());
     T.scroll = std::clamp(T.scroll, 0, std::max(0, T.rows - T.fits));
-    if (T.sources.empty()) planFit(X, i18n::tr("Google: Settings > your calendar > \"Secret address in iCal format\". Nextcloud and holiday calendars have such a link too, and a file works as well."), 13, false, x + 20, y + 44, w - 40, "on_surface_variant", 1, 0, 5);
+    if (T.sources.empty()) planFit(X, i18n::tr("Google: Settings > your calendar > \"Secret address in iCal format\". Nextcloud and holiday calendars have such a link too, and a file works as well."), 13, false, x + 20, y + 44, w - 40, ink, 0.85, 0, 5);
     for (int i = T.scroll; i < T.rows && i < T.scroll + T.fits; i++, y += rowH + gap) {
         const CalSource& s = T.sources[static_cast<size_t>(i)];
         roundedRect(X.cr, x + 12, y, w - 24, rowH, 18);
@@ -423,7 +428,7 @@ void calPaintSetup(DashCtx& X, double x, double w) {
             const long mins = std::max(0L, static_cast<long>(std::time(nullptr) - it->second.first) / 60);
             sub += std::string(" · ") + (mins < 1 ? i18n::tr("just now") : mins < 120 ? std::to_string(mins) + " min" : std::to_string(mins / 60) + " h");
         }
-        planFit(X, s.name, 14, true, x + 64, y + 16, w - 128, ink);
+        planFit(X, s.name, 14, true, x + 64, y + 16, w - 128, "on_surface");
         planFit(X, sub, 12, false, x + 64, y + 34, w - 128, wrong ? "error" : "on_surface_variant");
         planButton(X, kCalSrcDrop + i, x + w - 54, y + 8, 32, 32, "trash-bin-minimalistic", "", "surface_container_highest", X.hot(kCalSrcDrop + i) ? "error" : "on_surface_variant");
     }
@@ -475,7 +480,7 @@ void dashCalPaint(DashCtx& X) {
 
     const double x = mw + 20, w = X.w - x;
     X.hit(kCalList, x, 0, w, X.h);
-    X.card(x, 0, w, X.h, T.setup ? "surface_container_high" : "primary_container", 28);
+    X.card(x, 0, w, X.h, T.setup ? "secondary_container" : "primary_container", 28);
     if (T.setup) calPaintSetup(X, x, w); else calPaintAgenda(X, x, w);
 }
 
@@ -494,7 +499,7 @@ void calAddSource() {
     s.id = "c" + std::to_string(epochMs());
     s.where = where;
     s.name = T.name.text;
-    if (s.name.empty()) s.name = link ? where.substr(8, where.find('/', 8) - 8) : std::filesystem::path(where).stem().string();
+    if (s.name.empty()) s.name = link ? where.substr(8, where.find_first_of("/?", 8) - 8) : std::filesystem::path(where).stem().string();
     for (const char* c : kCalColors) if (s.color.empty() && std::none_of(T.sources.begin(), T.sources.end(), [&](const CalSource& o) { return o.color == c; })) s.color = c;
     if (s.color.empty()) s.color = kCalColors[T.sources.size() % 8];
     T.sources.push_back(s);
@@ -530,7 +535,7 @@ void dashCalClick(App& app, int id, double, double, uint32_t button) {
     else if (id == kCalUndo) { if (calWrite("own.ics", T.undo)) { T.undo.clear(); calSync(2); } }
     else if (id >= kCalSrcDrop && id < kCalSrcDrop + 100) {
         const size_t i = static_cast<size_t>(id - kCalSrcDrop);
-        if (i < T.sources.size()) { T.sources.erase(T.sources.begin() + static_cast<long>(i)); calWriteSources(); calSync(2); }
+        if (i < T.sources.size()) { T.sources.erase(T.sources.begin() + static_cast<long>(i)); if (!calWriteSources()) calReadSources(); calSync(2); }
     }
     else if (id >= kCalColor && id < kCalColor + 100) {
         const size_t i = static_cast<size_t>(id - kCalColor);
@@ -584,7 +589,6 @@ bool dashCalTick(App&) {
 void dashCalShow(App&, bool on) {
     if (!on) { g_cal.add.focus = g_cal.where.focus = g_cal.name.focus = false; return; }
     calReadSources();
-    if (!std::exchange(g_cal.read, true)) calRead();
-    if (calStale()) calSync(2);
+    if (const bool old = calStale(); old || !g_calVersion) calSync(old ? 2 : 1);
 }
 const DashTab kDashCalendar{"calendar", "calendar", "Calendar", 828, 376, dashCalPaint, dashCalClick, nullptr, dashCalScroll, dashCalKey, dashCalTick, dashCalShow};

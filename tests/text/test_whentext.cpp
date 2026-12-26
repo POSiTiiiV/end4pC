@@ -30,5 +30,6 @@ int main() {
     is("Watch the sun", 0, -1, -1, "Watch the sun", true);
     is("Call at 15:00", 0, -1, -1, "Call at 15:00", true);
     assert(whentext::addDays(20261231, 1) == 20270101 && whentext::addDays(20280228, 1) == 20280229);
+    assert(whentext::noon(20261226).tm_wday == 6 && whentext::noon(20261226).tm_yday == 359 && whentext::addDays(20270101, -1) == 20261231);
     std::puts("ok");
 }

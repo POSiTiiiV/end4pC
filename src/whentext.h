@@ -1,6 +1,7 @@
 // A typed line with a day or a time in it: "tomorrow 15:00 dentist", "pay rent 2 jan", "fri 9:00-10:00 standup". The words for them are looked for at
 // the start and at the end of the line; what is left is the title. Included by the shell (the Calendar and Tasks tabs) and by tests/text/test_whentext.cpp.
 #pragma once
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -16,13 +17,17 @@ struct When {
 };
 
 inline int keyOf(const std::tm& t) { return (t.tm_year + 1900) * 10000 + (t.tm_mon + 1) * 100 + t.tm_mday; }
-inline std::tm noon(int key) {
+// (without mktime: a thread may ask too, while the world clock changes the zone of the process)
+inline std::tm noon(int key, int more = 0) {
+    using namespace std::chrono;
+    const sys_days at = sys_days{year{key / 10000} / month{static_cast<unsigned>(key / 100 % 100)} / day{static_cast<unsigned>(key % 100)}} + days{more};
+    const year_month_day d{at};
     std::tm t{};
-    t.tm_year = key / 10000 - 1900; t.tm_mon = key / 100 % 100 - 1; t.tm_mday = key % 100; t.tm_hour = 12; t.tm_isdst = -1;
-    std::mktime(&t);
+    t.tm_year = static_cast<int>(d.year()) - 1900; t.tm_mon = static_cast<int>(static_cast<unsigned>(d.month())) - 1; t.tm_mday = static_cast<int>(static_cast<unsigned>(d.day()));
+    t.tm_hour = 12; t.tm_wday = static_cast<int>(weekday{at}.c_encoding()); t.tm_yday = static_cast<int>((at - sys_days{d.year() / January / 1}).count()); t.tm_isdst = -1;
     return t;
 }
-inline int addDays(int key, int n) { std::tm t = noon(key); t.tm_mday += n; t.tm_isdst = -1; std::mktime(&t); return keyOf(t); }
+inline int addDays(int key, int n) { return keyOf(noon(key, n)); }
 inline bool isDay(int y, int m, int d) { return y >= 1900 && y < 3000 && m >= 1 && m <= 12 && d >= 1 && keyOf(noon(y * 10000 + m * 100 + d)) == y * 10000 + m * 100 + d; }
 
 // The place of a word in a list of names, by its full name or its first three letters.
