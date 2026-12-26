@@ -16,7 +16,8 @@ void dashMail(App& app) {
 }
 
 // One line that ends in "…" when it is wider than w.
-void dashLine(const DashCtx& X, const std::string& s, double px, bool bold, double x, double cy, double w, const char* role, double alpha = 1) {
+void dashLine(const DashCtx& X, std::string s, double px, bool bold, double x, double cy, double w, const char* role, double alpha = 1) {
+    std::replace(s.begin(), s.end(), '\n', ' ');  // (a file name may have one)
     pango_layout_set_ellipsize(X.L, PANGO_ELLIPSIZE_END);
     pango_layout_set_width(X.L, static_cast<int>(w * PANGO_SCALE));
     X.text(s, px, bold, x, cy, role, alpha);

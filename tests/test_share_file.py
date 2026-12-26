@@ -23,6 +23,8 @@ with tempfile.TemporaryDirectory() as d:
             raise SystemExit("served " + bad)
         except urllib.error.HTTPError as e:
             assert e.code == 404
+    odd, _ = share.make_server("127.0.0.1", "/x/caf\udce9")  # (a name that is not UTF-8)
+    odd.server_close()
     f.unlink()
     try:
         urllib.request.urlopen(url)

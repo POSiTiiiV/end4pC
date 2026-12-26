@@ -34,6 +34,7 @@ inline cairo_surface_t* loadCover(const std::string& path, int w, int h) {
     int iw = 0, ih = 0;
     if (!gdk_pixbuf_get_file_info(path.c_str(), &iw, &ih) || iw <= 0 || ih <= 0) return nullptr;
     const double scale = std::max(double(w) / iw, double(h) / ih);
+    if (scale * iw > 32767 || scale * ih > 32767) return nullptr;  // (a very long, thin picture: cairo has no surface that big)
     GdkPixbuf* pb = gdk_pixbuf_new_from_file_at_scale(path.c_str(), std::max(w, int(iw * scale + 0.5)), std::max(h, int(ih * scale + 0.5)), FALSE, nullptr);
     if (!pb) return nullptr;
     const int pw = gdk_pixbuf_get_width(pb), ph = gdk_pixbuf_get_height(pb), nch = gdk_pixbuf_get_n_channels(pb), rs = gdk_pixbuf_get_rowstride(pb);

@@ -7,7 +7,8 @@ struct Shelf {
     bool loaded = false, looking = false, over = false, pressed = false, dropped = false;
     std::map<std::string, ShelfFile> files;
     std::map<std::string, cairo_surface_t*> thumbs;  // null: it has none
-    Clock::time_point undoAt{}, lookAt{}, closeAt{};
+    Clock::time_point undoAt{}, lookAt{}, closeAt{}, saidAt{};
+    int said = -1;  // the button that answers for a moment ("Copied")
     double scroll = 0, pressX = 0, pressY = 0;
     int shares = 0;
     // drag and drop
@@ -25,7 +26,7 @@ Shelf g_shelf;
 enum { ShPaste = 1, ShCopy, ShClear, ShRemove, ShUndo, ShItem = 1000 };
 enum { ShBody = 0, ShCheck, ShDrop, ShFolder, ShPath, ShPhone };
 constexpr double kShW = 780, kShH = 364, kShTop = 52, kShCw = 186, kShCh = 150, kShGap = 12, kShThumbW = kShCw - 16, kShThumbH = 88;
-constexpr size_t kShMax = 500;
+constexpr size_t kShMax = 500, kShThumbs = 120;  // shortcut: only the first 120 have a picture (240 KB each), load what is in sight if shelves get that long
 
 std::string shelfPath() { return stateDir() + "/shelf.txt"; }
 void shelfLoad() {
@@ -36,7 +37,7 @@ void shelfLoad() {
         if (sp == std::string::npos) continue;
         const std::string kind = line.substr(0, sp), value = percentDecode(line.substr(sp + 1));
         if (kind == "file" && !value.empty() && value[0] == '/') g_shelf.items.push_back({Dropped::File, value});
-        else if (kind == "link") g_shelf.items.push_back({Dropped::Link, value});
+        else if (kind == "link" && value.rfind("http", 0) == 0 && value.find("//") != std::string::npos) g_shelf.items.push_back({Dropped::Link, value});
         else if (kind == "text") g_shelf.items.push_back({Dropped::Text, value});
     }
 }
@@ -47,13 +48,13 @@ void shelfSave() {
 }
 
 cairo_surface_t* shelfThumb(const std::string& path) {  // (in a thread)
-    if (cairo_surface_t* s = loadCover(path, static_cast<int>(kShThumbW * 2), static_cast<int>(kShThumbH * 2))) return s;
+    if (cairo_surface_t* s = ::loadCover(path, static_cast<int>(kShThumbW * 2), static_cast<int>(kShThumbH * 2))) return s;
     gchar* uri = g_filename_to_uri(path.c_str(), nullptr, nullptr);  // a video or a document that a file manager has already made a picture of
     if (!uri) return nullptr;
     gchar* md5 = g_compute_checksum_for_string(G_CHECKSUM_MD5, uri, -1);
     cairo_surface_t* s = nullptr;
     for (const char* size : {"/large/", "/x-large/", "/normal/"})
-        if (!s) s = loadCover(std::string(g_get_user_cache_dir()) + "/thumbnails" + size + md5 + ".png", static_cast<int>(kShThumbW * 2), static_cast<int>(kShThumbH * 2));
+        if (!s) s = ::loadCover(std::string(g_get_user_cache_dir()) + "/thumbnails" + size + md5 + ".png", static_cast<int>(kShThumbW * 2), static_cast<int>(kShThumbH * 2));
     g_free(md5);
     g_free(uri);
     return s;
@@ -68,7 +69,8 @@ void shelfLook() {
     if (ask.empty()) return;
     S.looking = true;
     std::thread([ask] {
-        for (const auto& [path, seen] : ask) {
+        for (size_t k = 0; k < ask.size(); k++) {
+            const auto& [path, seen] = ask[k];
             ShelfFile f;
             struct stat st{};
             f.missing = stat(path.c_str(), &st) != 0;
@@ -76,10 +78,11 @@ void shelfLook() {
             f.regular = !f.missing && S_ISREG(st.st_mode);
             f.size = st.st_size;
             f.mtime = f.missing ? 0 : st.st_mtime;
-            const bool draw = f.regular && f.mtime != seen;
+            const bool draw = k < kShThumbs && f.regular && f.mtime != seen;
             cairo_surface_t* thumb = draw ? shelfThumb(path) : nullptr;
-            dashPost([path, f, draw, thumb](App&) {
+            dashPost([path = path, f, draw, thumb](App&) {
                 Shelf& S = g_shelf;
+                if (!g_dash.showing) { if (thumb) cairo_surface_destroy(thumb); return; }  // (closed in the meantime)
                 ShelfFile& was = S.files[path];
                 if (draw || was.missing != f.missing || was.size != f.size) g_dash.dirty = true;
                 was = f;
@@ -96,7 +99,7 @@ void shelfAdd(const std::vector<Dropped>& what) {
     Shelf& S = g_shelf;
     shelfLoad();
     for (const Dropped& d : what) {
-        const std::string value = d.kind == Dropped::Text ? notes_ui::validUtf8(d.value) : d.value;
+        const std::string value = d.kind == Dropped::File ? d.value : notes_ui::validUtf8(d.value);
         std::erase_if(S.items, [&](const ShelfItem& i) { return i.kind == d.kind && i.value == value; });
         if (S.items.size() < kShMax) S.items.insert(S.items.begin() + std::min<std::ptrdiff_t>(&d - what.data(), std::ssize(S.items)), {d.kind, value});
     }
@@ -107,17 +110,18 @@ void shelfAdd(const std::vector<Dropped>& what) {
     shelfLook();
     g_dash.dirty = true;
 }
+void shelfSay(int id) { g_shelf.said = id; g_shelf.saidAt = Clock::now(); g_dash.dirty = true; }
 void shelfPaste() {
     std::thread([] {
         const std::string got = captureArgv({"sh", "-c", "if wl-paste -l | grep -qx text/uri-list; then wl-paste -n -t text/uri-list; else wl-paste -n -t text; fi"});
         const std::vector<Dropped> what = got.size() < (1u << 20) ? parseDropped(got) : std::vector<Dropped>{};
-        dashPost([what](App&) { shelfAdd(what); });
+        dashPost([what](App&) { if (what.empty()) shelfSay(ShPaste); else shelfAdd(what); });
     }).detach();
 }
 
 std::string shelfName(const ShelfItem& i) {
     if (i.kind == Dropped::File) return notes_ui::validUtf8(std::filesystem::path(i.value).filename().string());
-    if (i.kind == Dropped::Text) return i.value.substr(0, 400);
+    if (i.kind == Dropped::Text) return notes_ui::validUtf8(i.value.substr(0, 400));
     const std::string rest = i.value.substr(i.value.find("//") + 2);
     return rest.rfind("www.", 0) == 0 ? rest.substr(4) : rest;
 }
@@ -140,15 +144,18 @@ std::pair<std::string, std::string> shelfPayload(const std::vector<const ShelfIt
 }
 void shelfCopy() {
     const auto items = shelfPicked();
-    const auto [uris, text] = shelfPayload(items);
+    const std::pair<std::string, std::string> data = shelfPayload(items);
+    const std::string &uris = data.first, &text = data.second;
+    shelfSay(ShCopy);
     if (std::all_of(items.begin(), items.end(), [](const ShelfItem* i) { return i->kind == Dropped::File; })) {  // (a file manager pastes the files)
-        if (!uris.empty()) runDetached({"sh", "-c", "printf %s \"$1\" | wl-copy -t text/uri-list", "sh", uris.c_str()});
+        if (!uris.empty()) std::thread([uris] { captureArgv({"sh", "-c", "exec wl-copy -t text/uri-list >/dev/null"}, uris); }).detach();
     } else copyToClipboard(text);
 }
 template <class F> void shelfRemove(F which) {
     Shelf& S = g_shelf;
     S.undo = S.items;
     S.undoAt = Clock::now();
+    S.said = -1;
     std::erase_if(S.items, which);
     shelfSave();
 }
@@ -241,8 +248,7 @@ void shelfDragOut(App& app, const ShelfItem& item) {
     S.payloads[S.source] = std::move(data);
 
     S.icon = wl_compositor_create_surface(app.compositor);
-    std::string label = items.size() == 1 ? shelfName(item) : std::to_string(items.size()) + " " + i18n::tr("items");
-    std::replace(label.begin(), label.end(), '\n', ' ');
+    const std::string label = items.size() == 1 ? shelfName(item) : std::to_string(items.size()) + " " + i18n::tr("items");
     hidpi::Frame f;
     if (hidpi::begin(f, 236, 58, 1, "end4pC-shelf-drag")) {
         cairo_t* cr = mkcr(f.surface);
@@ -300,22 +306,20 @@ void shelfForget(wl_data_offer* offer) {
     g_shelf.offers.erase(offer);
     wl_data_offer_destroy(offer);
 }
-void shelfLeft(App& app) {
+void shelfLeft() {
     Shelf& S = g_shelf;
     S.offer = nullptr;
     S.under = nullptr;
     if (std::exchange(S.over, false)) g_dash.dirty = true;
     if (S.source || !g_dash.dnd) return;
     S.closeAt = Clock::now() + std::chrono::milliseconds(700);  // (the drag went on somewhere else: the card it opened goes too. The way from the notch to the card is a leave as well)
-    (void)app;
 }
-void onShelfDrop(void* d, wl_data_device*) {
-    App& app = *static_cast<App*>(d);
+void onShelfDrop(void*, wl_data_device*) {
     Shelf& S = g_shelf;
     wl_data_offer* offer = S.offer;
     if (!offer) return;
     int fds[2];
-    if (!S.over || pipe2(fds, O_CLOEXEC) != 0) { shelfForget(offer); shelfLeft(app); return; }
+    if (!S.over || pipe2(fds, O_CLOEXEC) != 0) { shelfForget(offer); shelfLeft(); return; }
     wl_data_offer_receive(offer, S.mime.c_str(), fds[1]);
     close(fds[1]);
     S.offer = nullptr;
@@ -358,7 +362,7 @@ const wl_data_device_listener kShelfDevice = {
         for (const char* mime : {"UTF8_STRING", "text/plain", "text/plain;charset=utf-8", "text/uri-list"}) if (o && S.offers[o].count(mime)) S.mime = mime;
         shelfOver(*static_cast<App*>(d), wl_fixed_to_double(x), wl_fixed_to_double(y));
     },
-    [](void* d, wl_data_device*) { shelfForget(g_shelf.offer); if (!g_shelf.dropped) shelfLeft(*static_cast<App*>(d)); },
+    [](void*, wl_data_device*) { shelfForget(g_shelf.offer); if (!g_shelf.dropped) shelfLeft(); },
     [](void* d, wl_data_device*, uint32_t, wl_fixed_t x, wl_fixed_t y) { shelfOver(*static_cast<App*>(d), wl_fixed_to_double(x), wl_fixed_to_double(y)); },
     onShelfDrop,
     [](void*, wl_data_device*, wl_data_offer* o) { shelfForget(o); }};  // (the clipboard is read with wl-paste)
@@ -416,13 +420,14 @@ void shelfCard(DashCtx& X, size_t k, double x, double y) {
             pango_layout_set_width(X.L, -1);
             pango_layout_set_height(X.L, -1);
             pango_layout_set_ellipsize(X.L, PANGO_ELLIPSIZE_NONE);
-        } else drawIcon(X.cr, i.kind == Dropped::Link ? "link" : shelfFileIcon(i, f), tx + kShThumbW / 2 - 20, ty + kShThumbH / 2 - 20, 40, X.app.color(i.selected ? "on_surface" : ink), true);
+        } else drawIcon(X.cr, i.kind == Dropped::Link ? "link" : shelfFileIcon(i, f), tx + kShThumbW / 2 - 20, ty + kShThumbH / 2 - (hot ? 34 : 20), 40, X.app.color(i.selected ? "on_surface" : ink.c_str()), true);
     }
     cairo_restore(X.cr);
     const char* over = X.hot(id + ShFolder) ? "Show in Fil3s" : X.hot(id + ShPath) ? (i.kind == Dropped::File ? "Copy path" : "Copy") : X.hot(id + ShPhone) ? "Send to phone" : X.hot(id + ShDrop) ? "Remove" : X.hot(id + ShCheck) ? "Select" : nullptr;
     const char* on = i.selected ? "on_secondary_container" : "on_surface";
     std::string name = i.kind == Dropped::Text ? std::string(i18n::tr("Text")) : shelfName(i), sub;
-    if (over) sub = i18n::tr(over);
+    if (S.said == id + ShPath) sub = i18n::tr("Copied");
+    else if (over) sub = i18n::tr(over);
     else if (i.kind == Dropped::Link) sub = i18n::tr("Link");
     else if (i.kind == Dropped::Text) sub = std::to_string(g_utf8_strlen(i.value.c_str(), static_cast<gssize>(i.value.size()))) + " " + i18n::tr("characters");
     else if (f.missing) sub = i18n::tr("Missing");
@@ -456,12 +461,13 @@ void shelfCard(DashCtx& X, size_t k, double x, double y) {
 void dashShelfPaint(DashCtx& X) {
     Shelf& S = g_shelf;
     const int n = static_cast<int>(S.items.size()), sel = shelfSelected();
+    const std::string paste = i18n::tr(S.said == ShPaste ? "Nothing to paste" : "Paste");
     if (!n || S.over) {
         X.card(0, 0, kShW, kShH, S.over ? "primary_container" : "surface_container_high", 28);
         dashEmpty(X, S.over ? "inbox-in" : "inbox", i18n::tr(S.over ? "Drop it here" : "Park files here"), i18n::tr(S.over ? "It stays where it is, the shelf only remembers it" : "Drag files, links or text on the notch, or press Ctrl+V"), 0, kShW, kShH / 2 - 14, S.over ? "on_primary_container" : "on_surface");
         if (!S.over) {
             if (!S.undo.empty()) dashPill(X, ShUndo, "undo-left", i18n::tr("Undo"), kShW / 2 - 40, kShH - 72, 40, true);
-            else dashPill(X, ShPaste, "clipboard", i18n::tr("Paste"), kShW / 2 - 44, kShH - 72, 40, false);
+            else dashPill(X, ShPaste, "clipboard", paste, kShW / 2 - (S.said == ShPaste ? 82 : 44), kShH - 72, 40, false);
         }
         return;
     }
@@ -475,8 +481,8 @@ void dashShelfPaint(DashCtx& X) {
     double x = kShW;
     if (sel) x -= dashPill(X, ShRemove, "trash-bin-minimalistic", i18n::tr("Remove"), x, 0, 40, false, true) + 8;
     else x -= dashPill(X, ShClear, "broom", i18n::tr("Clear"), x, 0, 40, false, true) + 8;
-    x -= dashPill(X, ShCopy, "copy", i18n::tr(sel ? "Copy" : "Copy all"), x, 0, 40, false, true) + 8;
-    x -= dashPill(X, ShPaste, "clipboard", i18n::tr("Paste"), x, 0, 40, false, true) + 8;
+    x -= dashPill(X, ShCopy, "copy", i18n::tr(S.said == ShCopy ? "Copied" : sel ? "Copy" : "Copy all"), x, 0, 40, false, true) + 8;
+    x -= dashPill(X, ShPaste, "clipboard", paste, x, 0, 40, false, true) + 8;
     if (!S.undo.empty()) dashPill(X, ShUndo, "undo-left", i18n::tr("Undo"), x, 0, 40, true, true);
     S.scroll = std::clamp(S.scroll, 0.0, shelfMaxScroll());
     cairo_save(X.cr);
@@ -509,7 +515,7 @@ void dashShelfClick(App& app, int id, double, double, uint32_t button) {
     else if (part == ShBody) shelfOpen(app, i);
     else if (part == ShDrop) shelfRemove([&](const ShelfItem& o) { return &o == &i; });
     else if (part == ShFolder) { openFil3s(i.value); if (!g_dash.pinned) retractIslandCard(app); }
-    else if (part == ShPath) copyToClipboard(i.value);
+    else if (part == ShPath) { copyToClipboard(i.value); shelfSay(id); }
     else if (part == ShPhone) shelfSend(i.value);
 }
 void dashShelfDrag(App& app, int id, double x, double y, bool done) {
@@ -549,6 +555,7 @@ bool dashShelfTick(App& app) {
         return true;
     }
     if (now - S.lookAt > std::chrono::seconds(3)) shelfLook();
+    if (S.said >= 0 && now - S.saidAt > std::chrono::milliseconds(1500)) { S.said = -1; return true; }
     if (!S.undo.empty() && now - S.undoAt > std::chrono::seconds(8)) { S.undo.clear(); return true; }
     return false;
 }
@@ -556,7 +563,9 @@ void dashShelfShow(App&, bool on) {
     Shelf& S = g_shelf;
     shelfLoad();
     for (ShelfItem& i : S.items) i.selected = false;
-    S.undo.clear();
+    S.said = -1;
+    S.closeAt = {};
+    if (!on && !S.source) g_dash.dnd = false;
     S.scroll = 0;
     S.pressed = false;
     if (on) { shelfLook(); return; }

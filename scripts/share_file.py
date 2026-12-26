@@ -20,7 +20,7 @@ def lan_address(run=subprocess.run, net=pathlib.Path("/sys/class/net")):
 
 def make_server(address, file):
     path = "/" + secrets.token_urlsafe(24)
-    name = urllib.parse.quote(os.path.basename(file), safe="")
+    name = urllib.parse.quote(os.fsencode(os.path.basename(file)), safe="")
 
     class Handler(http.server.BaseHTTPRequestHandler):
         timeout = 60
