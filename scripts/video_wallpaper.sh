@@ -3,9 +3,10 @@
 #   video_wallpaper.sh still FILE     print the path of a still picture of FILE (its first frame, cached); the shell paints it and builds the palette from it
 #   video_wallpaper.sh start FILE     play FILE as the wallpaper on every screen and remember it
 #   video_wallpaper.sh stop           stop the video and forget it (a picture was chosen)
+#   video_wallpaper.sh hide           stop the video but remember it (a picture is being previewed; restore brings it back)
 #   video_wallpaper.sh restore        play again what was playing (at login or after the shell restarts)
 #   video_wallpaper.sh pause|resume   stop / continue the player (the shell does it: fullscreen window, battery, lock screen)
-#   video_wallpaper.sh covered        print 1 when every screen has a fullscreen window, else 0
+#   video_wallpaper.sh covered        print 1 when every screen has an exclusive fullscreen window (not a maximized one), else 0
 # The shell keeps drawing its own wallpaper (the still) underneath; mpvpaper covers it.
 set -u
 state="${XDG_STATE_HOME:-$HOME/.local/state}/end4pC"
@@ -13,6 +14,8 @@ cache="${XDG_CACHE_HOME:-$HOME/.cache}/end4pC/video-stills"
 remembered="$state/video-wallpaper.txt"
 # No sound, loops, the picture fills the screen. load-scripts=no keeps the user's mpv scripts out of it.
 opts="no-audio loop hwdec=auto panscan=1.0 load-scripts=no"
+# Only the player started here: the YouTube wallpaper (scripts/kpop.py) is an mpvpaper too, with sound, and must never be paused or killed from here.
+ours="^mpvpaper .*no-audio loop"
 
 still() {
     local file key out
@@ -27,7 +30,7 @@ still() {
     printf '%s\n' "$out"
 }
 
-stop_player() { pkill -KILL -x mpvpaper 2>/dev/null; return 0; }  # (KILL: a stopped player would not hear TERM)
+stop_player() { pkill -KILL -f "$ours" 2>/dev/null; return 0; }  # (KILL: a stopped player would not hear TERM)
 
 play() {
     command -v mpvpaper >/dev/null 2>&1 || { echo "mpvpaper is not installed" >&2; exit 1; }
@@ -36,22 +39,23 @@ play() {
     setsid -f mpvpaper -f -o "$opts" ALL "$1" >/dev/null 2>&1
 }
 
-# 1 when every screen has a fullscreen window (Hyprland), else 0.
+# 1 when every screen has an exclusive fullscreen window (Hyprland: 1 is maximized, the wallpaper still shows around it), else 0.
 covered() {
     command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || { echo 0; return; }
     local m c
     m="$(hyprctl -j monitors 2>/dev/null)"; c="$(hyprctl -j clients 2>/dev/null)"
     [ -n "$m" ] && [ -n "$c" ] || { echo 0; return; }
-    jq -n --argjson m "$m" --argjson c "$c" '($m | map(.activeWorkspace.id)) as $ws | if ($ws | length) > 0 and all($ws[]; . as $w | any($c[]; .mapped and .fullscreen > 0 and .workspace.id == $w)) then 1 else 0 end'
+    jq -n --argjson m "$m" --argjson c "$c" '($m | map(.activeWorkspace.id)) as $ws | if ($ws | length) > 0 and all($ws[]; . as $w | any($c[]; .mapped and .fullscreen >= 2 and .workspace.id == $w)) then 1 else 0 end'
 }
 
 case "${1:-}" in
     still) [ -f "${2:-}" ] || exit 1; still "$2" ;;
     start) [ -f "${2:-}" ] || exit 1; mkdir -p "$state"; realpath "$2" > "$remembered"; play "$(realpath "$2")" ;;
     stop) stop_player; rm -f "$remembered" ;;
-    pause) pkill -STOP -x mpvpaper 2>/dev/null; exit 0 ;;
-    resume) pkill -CONT -x mpvpaper 2>/dev/null; exit 0 ;;
+    hide) stop_player ;;
+    pause) pkill -STOP -f "$ours" 2>/dev/null; exit 0 ;;
+    resume) pkill -CONT -f "$ours" 2>/dev/null; exit 0 ;;
     covered) covered ;;
-    restore) [ -f "$remembered" ] || exit 0; pgrep -x mpvpaper >/dev/null && exit 0; f="$(cat "$remembered")"; [ -f "$f" ] && play "$f" ;;
-    *) echo "usage: video_wallpaper.sh still|start FILE | stop | restore" >&2; exit 2 ;;
+    restore) [ -f "$remembered" ] || exit 0; pgrep -f "$ours" >/dev/null && exit 0; f="$(cat "$remembered")"; [ -f "$f" ] && play "$f" ;;
+    *) echo "usage: video_wallpaper.sh still|start FILE | stop | hide | restore" >&2; exit 2 ;;
 esac

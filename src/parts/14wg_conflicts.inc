@@ -41,7 +41,8 @@ std::vector<CfItem> cfScan(bool all) {
     std::string names;
     for (const CfKnown& k : kCfKnown) names += std::string(names.empty() ? "" : " ") + k.comm;
     const std::string out = captureArgv({"bash", "-c", "for n in " + names + "; do pgrep -x \"$n\" >/dev/null 2>&1 && echo \"$n\"; done"});
-    const std::set<std::string> skip = all ? std::set<std::string>{} : cfIgnored();
+    std::set<std::string> skip = all ? std::set<std::string>{} : cfIgnored();
+    if (videoWallpaperOn() || youtubeUp()) skip.insert("mpvpaper");  // our own player
     std::vector<CfItem> items;
     std::istringstream in(out);
     for (std::string line; std::getline(in, line);) {

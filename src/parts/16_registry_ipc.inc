@@ -286,11 +286,7 @@ void handleClient(App& app, int listenFd) {
         drawAll(app);
         reply = "ok";
     }
-    else if (cmd.rfind("wallpaper ", 0) == 0) {
-        const std::string path = cmd.substr(10);
-        if (access(path.c_str(), R_OK) == 0) { applyWallpaperDestination(app, path, {}); reply = "ok"; }
-        else reply = "no such file";
-    }
+    else if (cmd == "wallpaper") reply = app.wallpaper;
     else if (cmd == "redraw") { redrawWallpapers(app); reply = "ok"; }
     else if (cmd == "selector" || cmd.rfind("selector ", 0) == 0) {
         const std::string a = cmd.size() > 9 ? cmd.substr(9) : "toggle";
@@ -304,9 +300,10 @@ void handleClient(App& app, int listenFd) {
             else if (!connected || !wallpaperTargetAvailable(app, connector)) reply = "Monitor unavailable: " + connector;
             else openSelectorDestination(app, connector);
         } else if (a == "open") openSelector(app);
+        else if (isKpop(a)) kpOpen(app, a);
         else if (a == "close") retractSelector(app);
         else if (a == "toggle") toggleSelector(app);
-        else reply = "usage: selector [toggle|open|close|--all|--monitor CONNECTOR]";
+        else reply = "usage: selector [toggle|open|close|kpopping|youtube|--all|--monitor CONNECTOR]";
         if (reply.empty()) reply = app.sel.open() && !popIsOut(app.sel.anim) ? "open" : "closed";
     }
     else if (cmd == "identify" || cmd.rfind("identify ", 0) == 0) {
@@ -741,7 +738,7 @@ void videoPauseSync(App& app, bool askCovered) {
             " | if ($ms | length) > 0 and all($ms[]; . as $n | any(($c.clients // [])[]; .monitor == $n and .is_fullscreen and .is_visible)) then 1 else 0 end' 2>/dev/null"}).rfind("1", 0) == 0;
     const bool onBattery = app.cfg.videoPauseBattery && app.batPresent && !app.batCharging;
     const bool covered = app.cfg.videoPauseFullscreen && app.videoCovered;
-    const bool want = onBattery || covered || lockScreenUp();
+    const bool want = onBattery || covered || lockScreenUp() || youtubeUp();  // (the YouTube wallpaper covers it)
     if (want == app.videoPaused) return;
     app.videoPaused = want;
     videoWallpaper(want ? "pause" : "resume");

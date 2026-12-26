@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""end4pC online wallpapers: Wallhaven, Unsplash, Pexels, Kpopping and YouTube.
+"""end4pC online wallpapers: Wallhaven, Unsplash and Pexels.
 
 API keys live in the system keyring (libsecret: GNOME Keyring, KWallet, KeePassXC...) through `secret-tool`, one entry per
 provider (attributes application=end4pC provider=<name>). They are never written to a file, never put in a command line
@@ -19,11 +19,8 @@ Usage:
         prints the path of the saved file
 """
 import concurrent.futures
-import contextlib
-import io
 import json
 import os
-import re
 import subprocess
 import sys
 import urllib.error
@@ -31,10 +28,9 @@ import urllib.parse
 import urllib.request
 
 APP = "end4pC"
-NEEDS_KEY = {"kpopping": False, "youtube": False, "wallhaven": False, "unsplash": True, "pexels": True}
+NEEDS_KEY = {"wallhaven": False, "unsplash": True, "pexels": True}
 UA = "end4pC-wallpapers/1.0"
 PER_PAGE = 24
-PAGE_PHOTOS = 48
 
 
 # ---------------------------------------------------------------- keyring
@@ -145,57 +141,7 @@ def search_pexels(query, page, width, sort="", seed=""):
     return items, pages, ""
 
 
-def bridge(*args):
-    """Run the Kpopping/YouTube bridge; returns its result object with thumbnails filled in."""
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kpopping_bridge.py")
-    r = subprocess.run([sys.executable, "-I", path, *args], capture_output=True, text=True, timeout=180)
-    out, thumbs = None, {}
-    for line in r.stdout.splitlines():
-        d = json.loads(line)
-        if "status" in d:
-            out = d
-        elif "url" in d:
-            thumbs[d["thumb"]] = d["url"]
-    if not out or out["status"] != "ok":
-        raise ApiError((out or {}).get("message") or "The search failed.")
-    for p in out["photos"]:
-        p["thumb"] = thumbs.get(p["src"]) or p.get("thumb") or p["src"]
-    return out
-
-
-def paged(cmd, query, page):
-    """The bridge returns pages 1..N together: give only what page N added."""
-    out = bridge(cmd, query, "--pages", str(page))
-    seen = {p["src"] for p in bridge(cmd, query, "--pages", str(page - 1))["photos"]} if page > 1 else set()
-    return out, [p for p in out["photos"] if p["src"] not in seen]
-
-
-def search_kpopping(query, page, width, sort="", seed=""):
-    # Not through bridge(): that fetches a thumbnail for every photo first (90 s for one idol).
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import kpopping_bridge as kp
-    for posts in range(1, 100):
-        with contextlib.redirect_stdout(io.StringIO()):  # its progress lines are not ours
-            out = kp.search(query or "aespa", posts, "", False)
-        if out["status"] != "ok":
-            raise ApiError(out.get("message") or "The search failed.")
-        if len(out["photos"]) >= page * PAGE_PHOTOS or not out.get("more"):
-            break
-    photos = out["photos"][(page - 1) * PAGE_PHOTOS:page * PAGE_PHOTOS]
-    with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
-        thumbs = dict(ex.map(kp.fetch_thumb, [p["src"] for p in photos]))
-    items = [item(os.path.splitext(p["src"].rsplit("/", 1)[-1])[0], thumbs.get(p["src"]) or p["src"], p["src"], p.get("title"), "", p["width"], p["height"], p["save"]) for p in photos]
-    more = out.get("more") or len(out["photos"]) > page * PAGE_PHOTOS
-    return items, page + 1 if more else page, ""
-
-
-def search_youtube(query, page, width, sort="", seed=""):
-    out, videos = paged("yt", query or "kpop mv 4k", page)
-    items = [item(v["id"], v["thumb"], v["src"], v["title"], v["channel"]) for v in videos]
-    return items, page + 1 if out.get("more") else page, ""
-
-
-SEARCH = {"kpopping": search_kpopping, "youtube": search_youtube, "wallhaven": search_wallhaven, "unsplash": search_unsplash, "pexels": search_pexels}
+SEARCH = {"wallhaven": search_wallhaven, "unsplash": search_unsplash, "pexels": search_pexels}
 
 
 def fetch_thumb(provider, it, thumbdir):
@@ -246,46 +192,8 @@ def search(provider, query, page, width, thumbdir, sort="", seed=""):
         print("error\t0\tSomething went wrong while asking the service.")
 
 
-def download_youtube(pid, folder):
-    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", pid):
-        raise ApiError("Not a YouTube video.")
-    folder = os.path.join(folder, "live", "youtube")
-    path = os.path.join(folder, pid + ".mp4")
-    if not os.path.exists(path):
-        os.makedirs(folder, exist_ok=True)
-        r = subprocess.run(["yt-dlp", "--no-playlist", "--no-warnings", "-f", "bv*[height<=1080]+ba/b[height<=1080]",
-                            "--merge-output-format", "mp4", "--remux-video", "mp4", "-o", path,
-                            "--", "https://www.youtube.com/watch?v=" + pid], capture_output=True, text=True, timeout=900)
-        if r.returncode != 0 or not os.path.exists(path):
-            raise ApiError("yt-dlp could not download the video.")
-    return path
-
-
-def kpopping_path(folder, rel):
-    """<wallpaper dir>/kpopping/<Group>/<Idol>/<name>; rel comes from the network."""
-    parts = rel.split("/")
-    if not rel or any(p in ("", ".", "..") for p in parts):
-        raise ApiError("Unsafe file name.")
-    return os.path.join(folder, "kpopping", *parts)
-
-
 def download(provider, pid, url, dl, dest):
     try:
-        if provider == "youtube":
-            print(download_youtube(pid, os.path.dirname(dest)))
-            return 0
-        if provider == "kpopping":
-            if not url.startswith("https://"):
-                raise ApiError("Unsafe address.")
-            path = kpopping_path(os.path.dirname(dest), dl)
-            if not os.path.exists(path):
-                data, _ = http_get(url, binary=True)
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                with open(path + ".part", "wb") as f:
-                    f.write(data)
-                os.replace(path + ".part", path)
-            print(path)
-            return 0
         if provider == "unsplash" and dl:  # Unsplash asks apps to report each download
             try:
                 http_get(dl, {"Authorization": "Client-ID " + key_get("unsplash")})

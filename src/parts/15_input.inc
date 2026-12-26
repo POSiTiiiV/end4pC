@@ -538,6 +538,7 @@ void onPointerButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, 
         const Hit dockHit = hitTest(*app->hoverBar, app->pointerX, app->pointerY);
         if (dockHit >= kHitDtp && dockHit < kHitDtp + 100) { dtpPress(*app, dockHit - kHitDtp, button); drawAll(*app); return; }
     }
+    if (button == kBtnRight && app->onSelector) { selectorRightClick(*app); return; }
     if (button == kBtnRight) {
         const Hit rh = app->hoverBar ? hitTest(*app->hoverBar, app->pointerX, app->pointerY) : HitNone;
         if (rh >= kHitTray && rh < kHitTray + 100) trayClick(*app, rh - kHitTray, true);
@@ -801,6 +802,12 @@ void onKbKey(void* d, wl_keyboard*, uint32_t, uint32_t, uint32_t rawKey, uint32_
     if (key == kKeyEsc && app->sel.open() && app->sel.wallpaperMenuOpen) {
         app->sel.wallpaperMenuOpen = false;
         selectorMotion(*app);
+        drawSelector(*app);
+        return;
+    }
+    if (key == kKeyEsc && app->sel.open() && (app->sel.previewing || app->sel.randomPanel)) {
+        if (app->sel.previewing) kpEndPreview(*app, false);
+        app->sel.randomPanel = false;
         drawSelector(*app);
         return;
     }

@@ -422,12 +422,19 @@ void onlineRebuildFiles(Selector& sel) {
     for (const auto& it : sel.onlineItems) sel.files.push_back(onlineTileKey(sel.onlineProvider, it.id));
 }
 
+bool isKpop(const std::string& provider);
+void kpRun(const std::vector<std::string>& args, const std::string& provider, int gen = 0, bool append = false);
 void onlineFetch(App& app, int page, bool append) {
     Selector& sel = app.sel;
     if (sel.onlineProvider.empty()) return;
     sel.onlineState = 1;
     sel.onlineError.clear();
     const int gen = ++sel.onlineGen;
+    if (isKpop(sel.onlineProvider)) {
+        sel.onlineQuery = sel.query;
+        kpRun({"search", sel.onlineProvider, sel.query, std::to_string(page)}, sel.onlineProvider, gen, append);
+        return;
+    }
     const int width = kOnlineResWidths[std::clamp(sel.onlineRes, 0, 2)];
     const std::string provider = sel.onlineProvider, query = sel.query, dir = onlineThumbDir(), script = onlineScript();
     const std::string sort = provider == "wallhaven" ? sel.onlineSort : "", seed = page > 1 ? sel.onlineSeed : "";
@@ -450,6 +457,14 @@ void onlineStart(App& app, const std::string& provider) {
     sel.keyInput.clear();
     sel.keyMsg.clear();
     sel.scrollRow = 0;
+    sel.chips.clear();
+    sel.kpStatus.clear();
+    sel.kpPlaying.clear();
+    if (isKpop(provider)) {  // (its last search comes back: "query" in kpEvent)
+        sel.onlineState = 1;
+        kpRun({"last", provider}, provider, ++sel.onlineGen);
+        return;
+    }
     onlineFetch(app, 1, false);
 }
 
@@ -518,6 +533,7 @@ std::vector<std::string> splitTabs(const std::string& line) {
     return v;
 }
 
+void kpEvent(App& app, const OnlineEvent& ev);
 void onlineDrain(App& app) {
     char junk[64];
     while (g_onlineFd >= 0 && read(g_onlineFd, junk, sizeof junk) > 0) {}
@@ -528,7 +544,9 @@ void onlineDrain(App& app) {
     }
     Selector& sel = app.sel;
     for (const OnlineEvent& ev : evs) {
-        if (ev.kind == "download") {
+        if (ev.kind == "kpop") {
+            kpEvent(app, ev);
+        } else if (ev.kind == "download") {
             sel.downloading.erase(ev.provider + ":" + ev.id);
             if (ev.text.empty() || ev.text.rfind("error", 0) == 0) { sel.onlineError = ev.text.empty() ? "The download failed." : ev.text.substr(ev.text.find(' ') == std::string::npos ? 0 : ev.text.find(' ') + 1); }
             else {
@@ -642,6 +660,12 @@ void rebuildSelectorList(App& app) {
     sel.hoverTile = -1;
 }
 
+bool isKpop(const std::string& provider) { return provider == "kpopping" || provider == "youtube"; }
+bool kpChipsShown(const Selector& sel) { return isKpop(sel.onlineProvider) || (sel.onlineProvider.empty() && sel.randomPanel); }
+std::vector<Rect> kpLayoutChips(const Selector& sel, const Rect& hero);
+struct KpButton { std::string verb, icon, tip; Rect rect; };
+std::vector<KpButton> kpButtons(const Selector& sel, const OnlineItem& item, const Rect& tile);
+
 struct SelGeom {
     Rect search, hero, light, dark, shuffle, fav, folder, pick, close;
     Rect keyCard, keyInput, keyEye, keySave, keyOpen, change, retry;
@@ -649,7 +673,7 @@ struct SelGeom {
     std::vector<Rect> targets;
     std::vector<Rect> nav;
     std::vector<std::pair<double, std::string>> labels;
-    std::vector<Rect> sortChips, resChips;
+    std::vector<Rect> sortChips, resChips, kpChips;
     double sortLabelX = 0, resLabelX = 0, chipLabelY = 0;
     double navTop = 84, navBottom = 0, navMax = 0;  // the part of the sidebar that scrolls (the light/dark switch below it never moves)
 };
@@ -695,7 +719,9 @@ SelGeom selGeom(const Selector& sel) {
         y += 44;
     }
     g.navMax = std::max(0.0, y + sel.navScroll - g.navBottom);
-    {
+    if (kpChipsShown(sel)) {
+        g.kpChips = kpLayoutChips(sel, g.hero);
+    } else {
         auto chipW = [](const std::string& label) { return 28.0 + 7.4 * label.size(); };
         const double cy = g.hero.y + g.hero.h - 28 - 34;
         g.chipLabelY = cy - 18;
@@ -737,6 +763,7 @@ int maxScrollRow(const Selector& sel) { return std::max(0, totalRows(sel) - kVis
 
 Rect tileDlBtn(const Rect& t, int which) { return {t.x + t.w - 8 - 34 - (which == 0 ? 42.0 : 0.0), t.y + t.h - 8 - 34, 34, 34}; }
 
+constexpr int kKpChip = 200, kKpButton = 300;  // hoverBtn of the chips and of the buttons of a Kpopping / YouTube tile
 struct SelHit { int tile = -1, chip = -1, mode = -1, nav = -1, btn = -1; };
 
 SelHit selectorHit(const Selector& sel, double x, double y) {
@@ -761,6 +788,9 @@ SelHit selectorHit(const Selector& sel, double x, double y) {
         if (g.keyEye.contains(x, y)) h.btn = 9;
         else if (g.keySave.contains(x, y)) h.btn = 7;
         else if (g.keyOpen.contains(x, y)) h.btn = 8;
+    } else if (kpChipsShown(sel)) {
+        for (size_t i = 0; i < g.kpChips.size(); i++) if (sel.chips[i].type != "sep" && g.kpChips[i].contains(x, y)) h.btn = kKpChip + static_cast<int>(i);
+        if (h.btn < 0 && sel.onlineState == 2 && sel.files.empty() && g.retry.contains(x, y)) h.btn = 10;
     } else if (online) {
         for (size_t i = 0; i < g.sortChips.size(); i++) if (g.sortChips[i].contains(x, y)) h.btn = 20 + static_cast<int>(i);
         for (size_t i = 0; i < g.resChips.size(); i++) if (g.resChips[i].contains(x, y)) h.btn = 30 + static_cast<int>(i);
@@ -770,9 +800,10 @@ SelHit selectorHit(const Selector& sel, double x, double y) {
     if (h.btn >= 0) {}
     else if (g.close.contains(x, y)) h.btn = 5;
     else if (g.pick.contains(x, y)) h.btn = 4;
-    else if (!online && g.shuffle.contains(x, y)) h.btn = 0;
-    else if (!online && g.fav.contains(x, y)) h.btn = 1;
-    else if (!online && g.folder.contains(x, y)) h.btn = 2;
+    else if (online || sel.randomPanel) {}
+    else if (g.shuffle.contains(x, y)) h.btn = 0;
+    else if (g.fav.contains(x, y)) h.btn = 1;
+    else if (g.folder.contains(x, y)) h.btn = 2;
     for (size_t i = 0; i < g.nav.size(); i++)
         if (g.nav[i].contains(x, y) && y >= g.navTop && y <= g.navBottom) h.nav = static_cast<int>(i);
     for (size_t i = 0; i < sel.chipRects.size(); i++)
@@ -785,7 +816,12 @@ SelHit selectorHit(const Selector& sel, double x, double y) {
             if (!t.contains(x, y)) continue;
             h.tile = idx;
             if (isFolderTile(sel.files[idx])) {}
-            else if (isOnlineTile(sel.files[idx])) {
+            else if (isKpop(sel.onlineProvider)) {
+                if (const OnlineItem* item = onlineItemFor(sel, sel.files[idx])) {
+                    const auto buttons = kpButtons(sel, *item, t);
+                    for (size_t b = 0; b < buttons.size(); b++) if (buttons[b].rect.contains(x, y)) h.btn = kKpButton + static_cast<int>(b);
+                }
+            } else if (isOnlineTile(sel.files[idx])) {
                 if (tileDlBtn(t, 0).contains(x, y)) h.btn = 11;
                 else if (tileDlBtn(t, 1).contains(x, y)) h.btn = 12;
             } else if (Rect{t.x + t.w - 38, t.y + 8, 30, 30}.contains(x, y)) h.btn = 3;
@@ -806,10 +842,12 @@ void refreshWallpaperTargets(App& app) {
     if (sel.wallpaperTargets.empty()) sel.wallpaperMenuOpen = false;
 }
 
+void drawPreviewStrip(App& app);
 void drawSelector(App& app) {
     Selector& sel = app.sel;
     if (!sel.open() || !sel.configured) return;
     if (sel.rendering.defer([&app] { drawSelector(app); })) return;
+    if (sel.previewing) { drawPreviewStrip(app); return; }
     const int W = kSelW, H = kSelH;
     hidpi::PopupBuffer frame;
     if (!frame.begin(&sel.rendering, app.cfg.renderOptimizations, app.shm, W, H, sel.scale.factor(), "end4pC-selector")) return;
@@ -986,8 +1024,9 @@ void drawSelector(App& app) {
         cairo_restore(cr);
 
         const double tx = h.x + 28;
-        const std::string badge = hasOverrides ? "Default wallpaper" : "Now using";
-        const double badgeW = hasOverrides ? textW(badge, "Sans Bold 9").first + 40 : 112;
+        const bool ytUp = sel.onlineProvider == "youtube" && !sel.kpPlaying.empty();
+        const std::string badge = ytUp ? "Playing now" : hasOverrides ? "Default wallpaper" : "Now using";
+        const double badgeW = hasOverrides || ytUp ? textW(badge, "Sans Bold 9").first + 40 : 112;
         roundedRect(cr, tx, h.y + 26, badgeW, 28, 14);
         setSource(cr, white, 0.16);
         cairo_fill(cr);
@@ -995,33 +1034,38 @@ void drawSelector(App& app) {
         setSource(cr, app.color("primary"));
         cairo_fill(cr);
         text(badge, "Sans Bold 9", tx + 28, h.y + 32, white, 0.95);
-        const std::string title = wallpaper.empty() ? "No wallpaper" : baseName(wallpaper, true);
+        const std::string title = ytUp ? sel.kpPlaying : wallpaper.empty() ? "No wallpaper" : baseName(wallpaper, true);
         text(title, "Sans Bold 26", tx, h.y + 72, white, 1.0, h.w - 56);
         std::string detail;
         if (sel.heroW > 0) detail = std::to_string(sel.heroW) + " × " + std::to_string(sel.heroH);
-        if (!wallpaper.empty()) detail += (detail.empty() ? "" : "  ·  ") + baseName(dirName(wallpaper), false);
+        if (kpChipsShown(sel)) detail = sel.onlineProvider.empty() ? sel.kpStatus : ytUp ? "YouTube" : detail;
+        else if (!wallpaper.empty()) detail += (detail.empty() ? "" : "  ·  ") + baseName(dirName(wallpaper), false);
         text(detail, "Sans 10", tx, h.y + 112, white, 0.78, h.w - 56);
-        if (hasOverrides) {
+        if (hasOverrides && !kpChipsShown(sel)) {
             text("Some connected monitors use their own wallpaper.", "Sans Bold 11", tx, h.y + 145, white, 1, h.w - 56);
             text("Changing the default keeps those assignments.", "Sans 10", tx, h.y + 168, white, 0.9, h.w - 56);
         }
 
-        if (!sel.onlineProvider.empty()) {
+        if (!sel.onlineProvider.empty() || sel.randomPanel) {
             auto chip = [&](const Rect& r, const std::string& label, bool on, bool hot) {
-                roundedRect(cr, r.x, r.y, r.w, r.h, 17);
+                roundedRect(cr, r.x, r.y, r.w, r.h, r.h / 2);
                 if (on) setSource(cr, app.color("primary"));
                 else setSource(cr, Color{0, 0, 0}, hot ? 0.62 : 0.42);
                 cairo_fill(cr);
                 if (!on) {
-                    roundedRect(cr, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, 16.5);
+                    roundedRect(cr, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, (r.h - 1) / 2);
                     setSource(cr, white, hot ? 0.30 : 0.14);
                     cairo_set_line_width(cr, 1);
                     cairo_stroke(cr);
                 }
-                const auto [lw, lh] = textW(label, "Sans Bold 10");
-                text(label, "Sans Bold 10", r.x + (r.w - lw) / 2.0, r.y + (r.h - lh) / 2.0, on ? app.color("on_primary") : white);
+                const char* font = r.h < 30 ? "Sans Bold 9" : "Sans Bold 10";
+                const auto [lw, lh] = textW(label, font);
+                text(label, font, r.x + std::max(10.0, (r.w - lw) / 2.0), r.y + (r.h - lh) / 2.0, on ? app.color("on_primary") : white, 1.0, r.w - 18);
             };
-            if (!sel.keyPanel) {
+            if (kpChipsShown(sel)) {
+                for (size_t i = 0; i < G.kpChips.size(); i++)
+                    if (G.kpChips[i].w > 0 && sel.chips[i].type != "sep") chip(G.kpChips[i], sel.chips[i].label, sel.chips[i].on, sel.hoverBtn == kKpChip + static_cast<int>(i));
+            } else if (!sel.keyPanel) {
                 if (!G.sortChips.empty()) text("ORDER", "Sans Bold 8", G.sortLabelX + 4, G.chipLabelY, white, 0.75);
                 for (size_t i = 0; i < G.sortChips.size(); i++) chip(G.sortChips[i], kWallhavenSorts[i].first, kWallhavenSorts[i].second == sel.onlineSort, sel.hoverBtn == 20 + static_cast<int>(i));
                 text("SIZE", "Sans Bold 8", G.resLabelX + 4, G.chipLabelY, white, 0.75);
@@ -1095,7 +1139,9 @@ void drawSelector(App& app) {
         const std::string& kind = sel.cats[std::clamp(sel.cat, 0, static_cast<int>(sel.cats.size()) - 1)].second;
         const std::string name = kind == "all" ? "All wallpapers" : kind == "fav" ? "Favorites" : kind == "recent" ? "Recently used" : sel.cats[sel.cat].first;
         const std::string shown = sel.browse.empty() ? name : baseName(sel.browse, false);
-        text(shown, "Sans Bold 13", kMainX + 4, kHeadY + 2, app.color("on_surface"));
+        const int nameW = text(shown, "Sans Bold 13", kMainX + 4, kHeadY + 2, app.color("on_surface"));
+        if (isKpop(sel.onlineProvider) && sel.hoverTile >= 0 && sel.hoverTile < static_cast<int>(sel.files.size()))  // (the tile has no room for a whole title)
+            if (const OnlineItem* item = onlineItemFor(sel, sel.files[sel.hoverTile])) text(item->title, "Sans 10", kMainX + 20 + nameW, kHeadY + 5, app.color("on_surface_variant"), 1.0, kMainW - nameW - 40);
         if (onlineList && providerNeedsKey(sel.onlineProvider) && !sel.keyPanel) {
             roundedRect(cr, G.change.x, G.change.y, G.change.w, G.change.h, 16);
             setSource(cr, app.color("surface_container_high"));
@@ -1204,7 +1250,7 @@ void drawSelector(App& app) {
         std::string msg = !sel.query.empty() && !onlineList ? "Nothing matches “" + sel.query + "”"
                         : kind == "fav" ? "No favorites yet: the star on a wallpaper adds it here."
                         : kind == "recent" ? "Wallpapers you apply show up here."
-                        : onlineList ? (sel.onlineState == 1 ? "Looking for wallpapers…" : sel.onlineState == 2 ? sel.onlineError : "Nothing found. Try another search.")
+                        : onlineList ? (sel.onlineState == 1 ? "Looking for wallpapers…" : sel.onlineState == 2 ? sel.onlineError : isKpop(sel.onlineProvider) && !sel.kpStatus.empty() ? sel.kpStatus : "Nothing found. Try another search.")
                         : "No wallpapers in " + app.cfg.wallpaperDir;
         text(msg, "Sans 11", kMainX + 4, sel.gridY + 24, app.color(onlineList && sel.onlineState == 2 ? "error" : "on_surface_variant"));
         if (onlineList && sel.onlineState == 2) {
@@ -1264,6 +1310,19 @@ void drawSelector(App& app) {
                 std::string label = oi ? (!oi->title.empty() ? oi->title : oi->author) : baseName(sel.files[idx], true);
                 if (oi && !oi->author.empty() && !oi->title.empty()) label = oi->author + " · " + oi->title;
                 text(label, "Sans 9", t.x + 12, t.y + t.h - 24, white, 0.95, oi ? t.w - 24 - 92 : t.w - 24 - 46);
+                if (oi && isKpop(sel.onlineProvider)) {
+                    const auto buttons = kpButtons(sel, *oi, t);
+                    for (size_t b = 0; b < buttons.size(); b++) {
+                        const Rect& r = buttons[b].rect;
+                        const bool bh = sel.hoverBtn == kKpButton + static_cast<int>(b);
+                        cairo_arc(cr, r.x + r.w / 2, r.y + r.h / 2, r.w / 2, 0, 2 * M_PI);
+                        if (bh) setSource(cr, app.color("primary"));
+                        else setSource(cr, Color{0, 0, 0}, 0.66);
+                        cairo_fill(cr);
+                        drawIcon(cr, buttons[b].icon, r.x + (r.w - 18) / 2, r.y + (r.h - 18) / 2, 18, bh ? app.color("on_primary") : white, bh);
+                    }
+                    oi = nullptr;  // (it has no download / use buttons)
+                } else
                 if (!oi) {
                     const Rect r = tileDlBtn(t, 1);
                     const bool bh = sel.hoverBtn == 13;
@@ -1292,6 +1351,21 @@ void drawSelector(App& app) {
                 const auto [dw, dh] = textW("Downloading…", "Sans Bold 10");
                 text("Downloading…", "Sans Bold 10", t.x + (t.w - dw) / 2.0, t.y + (t.h - dh) / 2.0, white);
             }
+            if (oit && !hot && !oit->badges.empty()) {
+                double bx = t.x + 8;
+                std::istringstream badges(oit->badges);
+                for (std::string b; std::getline(badges, b, '|');) {
+                    const auto [bw, bh] = textW(b, "Sans Bold 8");
+                    const bool strong = b == "Saved" || b == "My playlist" || b == "Up next";
+                    roundedRect(cr, bx, t.y + 8, bw + 14, 20, 10);
+                    if (strong) setSource(cr, app.color("primary"));
+                    else setSource(cr, Color{0, 0, 0}, 0.6);
+                    cairo_fill(cr);
+                    text(b, "Sans Bold 8", bx + 7, t.y + 8 + (20 - bh) / 2.0, strong ? app.color("on_primary") : white);
+                    bx += bw + 18;
+                }
+            }
+            if (oit && !hot && oit->flags.find('c') != std::string::npos) { setSource(cr, Color{0, 0, 0}, 0.35); cairo_paint(cr); }  // an autoplay video in Up next
             cairo_pop_group_to_source(cr);
             roundedRect(cr, t.x, t.y, t.w, t.h, 18);
             cairo_fill(cr);
@@ -1413,11 +1487,19 @@ void drawSelector(App& app) {
         const char* tip = sel.hoverBtn == 4 ? "Pick a color" : sel.hoverBtn == 2 ? "Open the folder" : sel.hoverBtn == 1 ? (!wallpaper.empty() && isFavourite(sel, wallpaper) ? "Remove from favorites" : "Add to favorites")
                         : sel.hoverBtn == 11 ? "Download" : sel.hoverBtn == 12 ? "Download and use as wallpaper" : sel.hoverBtn == 13 ? "Move to trash" : nullptr;
         Rect tileBtn{};
+        std::string kpTip;
+        if (sel.hoverBtn >= kKpButton && sel.hoverTile >= 0 && sel.hoverTile < static_cast<int>(sel.files.size()))
+            if (const OnlineItem* item = onlineItemFor(sel, sel.files[sel.hoverTile])) {
+                const int rel = sel.hoverTile - sel.scrollRow * kCols;
+                const auto buttons = kpButtons(sel, *item, tileRect(sel, rel / kCols, rel % kCols));
+                if (const size_t b = static_cast<size_t>(sel.hoverBtn - kKpButton); b < buttons.size()) { kpTip = buttons[b].tip; tileBtn = buttons[b].rect; tip = kpTip.c_str(); }
+            }
+        if (sel.hoverBtn == 0) tip = "Right-click: choose folders and file types";
         if ((sel.hoverBtn == 11 || sel.hoverBtn == 12 || sel.hoverBtn == 13) && sel.hoverTile >= 0) {
             const int rel = sel.hoverTile - sel.scrollRow * kCols;
             tileBtn = tileDlBtn(tileRect(sel, rel / kCols, rel % kCols), sel.hoverBtn == 13 ? 1 : sel.hoverBtn - 11);
         }
-        const Rect* anchor = sel.hoverBtn == 5 ? &G.close : sel.hoverBtn == 4 ? &G.pick : sel.hoverBtn == 2 ? &G.folder : (sel.hoverBtn >= 11 && sel.hoverBtn <= 13) ? &tileBtn : &G.fav;
+        const Rect* anchor = sel.hoverBtn == 5 ? &G.close : sel.hoverBtn == 4 ? &G.pick : sel.hoverBtn == 2 ? &G.folder : (sel.hoverBtn >= 11 && sel.hoverBtn <= 13) || sel.hoverBtn >= kKpButton ? &tileBtn : sel.hoverBtn == 0 ? &G.shuffle : &G.fav;
         if (tip) bubbleShow(sel.bubble, std::string("btn") + std::to_string(sel.hoverBtn) + tip, tip, anchor->x, anchor->y, anchor->w, anchor->h, kSelW, kSelH);
         else bubbleHide(sel.bubble);
         const Color bg = app.color("inverse_surface"), fg = app.color("inverse_on_surface");
@@ -1445,9 +1527,14 @@ void drawSelector(App& app) {
     frame.present(&sel.rendering, sel.surface, buffer, sel.scale);
 }
 
+void kpEndPreview(App& app, bool keep);
 void closeSelector(App& app) {
     Selector& sel = app.sel;
     if (!sel.open()) return;
+    if (sel.previewing) kpEndPreview(app, false);
+    sel.randomPanel = false;
+    sel.chips.clear();
+    sel.kpPlaying.clear();
     if (sel.layer) zwlr_layer_surface_v1_destroy(sel.layer);
     releaseBlurSurface(sel.blur);
     hidpi::detach(sel.scale);
@@ -1493,6 +1580,7 @@ void onSelectorConfigure(void* d, zwlr_layer_surface_v1* layer, uint32_t serial,
 void onSelectorClosed(void* d, zwlr_layer_surface_v1*) { closeSelector(*static_cast<App*>(d)); }
 const zwlr_layer_surface_v1_listener kSelectorListener = {onSelectorConfigure, onSelectorClosed};
 
+void kpOpenCategory(App& app);
 void openSelector(App& app, const std::string& connector = {}) {
     Selector& sel = app.sel;
     if (sel.open()) return;
@@ -1560,11 +1648,13 @@ void openSelector(App& app, const std::string& connector = {}) {
     sel.anim.overshoot = 1.1;
     popStart(sel.anim);
     wl_surface_commit(sel.surface);
+    if (connector.empty()) kpOpenCategory(app);
 }
 
 void retractSelector(App& app) {
     Selector& sel = app.sel;
     if (!sel.open() || popIsOut(sel.anim)) return;
+    if (sel.previewing) { closeSelector(app); return; }
     if (!sel.configured) { closeSelector(app); return; }
     popRetract(sel.anim, std::chrono::steady_clock::now());
     sel.hoverTile = sel.hoverChip = sel.hoverMode = sel.hoverNav = sel.hoverBtn = -1;
@@ -1590,12 +1680,18 @@ void tickSelector(App& app, std::chrono::steady_clock::time_point now) {
     if (popTick(sel.anim, now, moving)) { closeSelector(app); return; }
     if (moving || before != sel.anim.phase) drawSelector(app);
     if (before == kPopIn && sel.anim.phase == kPopOpen) selectorMotion(app);
+    if (sel.onlineProvider == "youtube" && !sel.previewing && now >= sel.kpPollAt) {  // what plays, and Up next as it changes
+        sel.kpPollAt = now + std::chrono::seconds(2);
+        if (sel.onlineState != 1) kpRun({"do", "youtube", "poll", "", sel.onlineQuery}, "youtube");
+    }
 }
 std::chrono::steady_clock::time_point selectorWake(const App& app) {
     if (!app.sel.open() || !app.sel.configured) return std::chrono::steady_clock::time_point::max();
-    return popWake(app.sel.anim.phase, app.sel.anim.settleAt, std::chrono::steady_clock::now());
+    const auto wake = popWake(app.sel.anim.phase, app.sel.anim.settleAt, std::chrono::steady_clock::now());
+    return app.sel.onlineProvider == "youtube" && !app.sel.previewing ? std::min(wake, app.sel.kpPollAt) : wake;
 }
 
+void stopYoutube();
 void rememberWallpaper(App& app, const std::string& wallpaper) {
     Selector& sel = app.sel;
     std::vector<std::string> rec = sel.open() ? sel.recents : readPathList(wpListFile("wallpaper-recent.txt"));
@@ -1608,6 +1704,7 @@ void rememberWallpaper(App& app, const std::string& wallpaper) {
 
 void applyWallpaperDestination(App& app, const std::string& wallpaper, const WallpaperDestination& destination) {
     if (wallpaper.empty()) return;
+    if (wallpaper == app.wallpaper || !destination.connector.empty()) stopYoutube();
     if (destination.connector.empty()) { applyTheme(app, wallpaper); return; }
     if (!app.cfg.perMonitorWallpapers) return;
     Selector& sel = app.sel;
@@ -1635,6 +1732,7 @@ void applyTheme(App& app, const std::string& wallpaper) {
         runPalette(app, wallpaper, true);
         return;
     }
+    if (wallpaper != app.wallpaper) stopYoutube();  // (the same one again: only the colours change, the video plays on)
     rememberWallpaper(app, wallpaper);
     // A video: the shell paints and builds the palette from its first frame, mpvpaper plays the video over it. A picture stops any video.
     std::string picture = wallpaper;
@@ -1713,12 +1811,21 @@ void openFolderTile(App& app, const std::string& key) {
     drawSelector(app);
 }
 
+std::string g_kpWant, g_kpLast;  // g_kpWant: open on this one; the category looked at last: the picker opens on it again when it is Kpopping or YouTube
+void selectCategory(App& app, int idx);
+void kpOpenCategory(App& app) {
+    const std::string want = !g_kpWant.empty() ? g_kpWant : youtubeUp() ? "online:youtube" : g_kpLast == "online:kpopping" || g_kpLast == "online:youtube" ? g_kpLast : "";
+    g_kpWant.clear();
+    for (size_t i = 0; i < app.sel.cats.size(); i++) if (!want.empty() && app.sel.cats[i].second == want) selectCategory(app, static_cast<int>(i));
+}
 void selectCategory(App& app, int idx) {
     Selector& sel = app.sel;
     if (idx < 0 || idx >= static_cast<int>(sel.cats.size())) return;
     if (idx != sel.cat) sel.navAnim.select(idx);
     sel.cat = idx;
     sel.browse.clear();
+    sel.randomPanel = false;
+    g_kpLast = sel.cats[idx].second;
     sel.onlineError.clear();
     sel.onlineNote.clear();
     const std::string& kind = sel.cats[idx].second;
@@ -1762,16 +1869,21 @@ void openSelectorDestination(App& app, const std::string& connector) {
     drawSelector(app);
 }
 
+void kpClick(App& app);
+void kpStripClick(App& app);
+void randomRun(const std::vector<std::string>& args);
 void selectorClick(App& app) {
     Selector& sel = app.sel;
     // While it holds the keyboard, Hyprland sends every pointer event to this surface, even outside the panel
     // (coordinates just fall outside it). A click out there is a click "away": close, like any popup.
     if (popIsOut(sel.anim)) return;
+    if (sel.previewing) { kpStripClick(app); return; }
     if (app.pointerX < 0 || app.pointerY < 0 || app.pointerX >= kSelW || app.pointerY >= kSelH) {
         retractSelector(app);
         return;
     }
     if (sel.anim.phase != kPopOpen) return;
+    if (sel.hoverBtn >= kKpChip || (sel.hoverTile >= 0 && isKpop(sel.onlineProvider))) { kpClick(app); return; }
     if (!sel.confirmPath.empty()) {
         const SelGeom g = selGeom(sel);
         if (sel.hoverBtn == 15) doTrash(app);
@@ -1846,10 +1958,7 @@ void selectorClick(App& app) {
     } else if (sel.hoverBtn == 10) {
         onlineFetch(app, 1, false);
     } else if (sel.hoverBtn == 0) {
-        std::vector<std::string> pool;
-        for (const auto& p : sel.allFiles)
-            if (p != selectorWallpaper(app) && (sel.wallpaperTarget.empty() || !isVideoPath(p))) pool.push_back(p);
-        if (!pool.empty()) chooseSelectorWallpaper(app, pool[std::rand() % pool.size()]);
+        randomRun({"pick"});
     } else if (sel.hoverBtn == 5) {
         retractSelector(app);
         return;
@@ -1865,9 +1974,11 @@ void selectorClick(App& app) {
     drawSelector(app);
 }
 
+void kpStripMotion(App& app);
 void selectorMotion(App& app) {
     Selector& sel = app.sel;
     if (sel.anim.phase != kPopOpen) return;
+    if (sel.previewing) { kpStripMotion(app); return; }
     if (sel.qDrag) {
         const SelGeom sg = selGeom(sel);
         const double left = sg.search.x + 46, right = (sg.targetButton.w > 0 ? sg.targetButton.x : sg.search.x + sg.search.w) - 120;
@@ -1896,7 +2007,7 @@ void selectorMotion(App& app) {
 
 void selectorScroll(App& app, int rows) {
     Selector& sel = app.sel;
-    if (sel.anim.phase != kPopOpen) return;
+    if (sel.anim.phase != kPopOpen || sel.previewing) return;
     const SelGeom sg = selGeom(sel);
     if (sel.wallpaperMenuOpen && selGeom(sel).targetMenu.contains(app.pointerX, app.pointerY)) return;
     if (app.pointerX < kMainX - 8 && app.pointerY >= sg.navTop && app.pointerY <= sg.navBottom) {  // over the sidebar: scrolls its list

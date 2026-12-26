@@ -871,7 +871,8 @@ struct Osd {
     bool open() const { return surface != nullptr; }
 };
 
-struct OnlineItem { std::string id, thumb, full, dl, author, title; int w = 0, h = 0; };
+struct OnlineItem { std::string id, thumb, full, dl, author, title; int w = 0, h = 0; std::string badges, flags; };  // badges, flags: scripts/kpop.py
+struct KpChip { std::string type, label; bool on = false; };  // type "sep": a gap
 
 struct Selector {
     wl_surface* surface = nullptr;
@@ -932,6 +933,14 @@ struct Selector {
     std::set<std::string> downloading;
     std::string msgShown;
     std::chrono::steady_clock::time_point msgAt{};
+    // Kpopping and YouTube (08a_kpop.inc): the chips over the picture, what plays, and the photo being previewed on the desktop.
+    std::vector<KpChip> chips;
+    std::string kpStatus, kpPlaying;
+    std::chrono::steady_clock::time_point kpPollAt{};
+    bool kpKeepScroll = false;
+    bool randomPanel = false;  // the choices of Shuffle are shown instead of its button
+    bool previewing = false, previewReady = false;
+    std::string previewLabel, previewOld;
     std::string confirmPath;
     Bubble bubble;
     bool bubbleMoving = false;
@@ -2221,6 +2230,8 @@ void deskVizIdle(App& app);
 bool deskVizWanted(const App& app);
 void deskVizReopen(App& app);
 void videoPauseSync(App& app, bool askCovered);
+bool videoWallpaperOn();
+bool youtubeUp();
 bool timeZoneSync(App& app);  // the computer's time zone changed: the clocks follow it at once
 void deskVizCheckCovered(App& app);
 void deskRedrawAll(App& app);

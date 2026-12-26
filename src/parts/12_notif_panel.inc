@@ -582,6 +582,7 @@ bool selectorKey(App& app, uint32_t key) {
         drawSelector(app);
         return true;
     }
+    if (kpKey(app, key)) return true;
     if (key == 111 && sel.onlineProvider.empty() && !sel.keyPanel) {
         const int idx = sel.kbFocus ? sel.focusIdx : sel.hoverTile;
         if (idx >= 0 && idx < static_cast<int>(sel.files.size()) && !isFolderTile(sel.files[idx])) { askTrash(app, sel.files[idx]); drawSelector(app); }

@@ -127,6 +127,7 @@ namespace {
 #include "parts/07_wallpaper_bars.inc"
 #include "parts/07b_collage.inc"
 #include "parts/08_shapes_selector.inc"
+#include "parts/08a_kpop.inc"
 #include "parts/13c_compositor.inc"
 #include "parts/08b_capture.inc"
 #include "parts/09_launcher.inc"
@@ -568,7 +569,9 @@ int main(int argc, char** argv) {
                 app.wallpaperAutoFor = app.cfg.wallpaperAutoMin;
                 app.wallpaperAutoNext = before + every;
             }
-            if (before >= app.wallpaperAutoNext) {
+            if (before >= app.wallpaperAutoNext && (youtubeUp() || app.sel.previewing)) {
+                app.wallpaperAutoNext = before + every;  // (a new wallpaper would stop the YouTube one)
+            } else if (before >= app.wallpaperAutoNext) {
                 app.wallpaperAutoNext = before + every;
                 std::vector<std::string> pool = listWallpapers(expandHome(app.cfg.wallpaperDir));
                 if (app.cfg.wallpaperAutoFavs) {
