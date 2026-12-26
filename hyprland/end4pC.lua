@@ -303,8 +303,9 @@ end
 
 -- The window look of the last preset (Settings > Appearance > Presets, only with its switch on). A file of the shell's own, removed again when the switch goes off.
 do
-    local path = os.getenv("HOME") .. "/.local/state/end4pC/hypr-look.lua"
-    local f = io.open(path, "r")
+    local home = os.getenv("HOME")
+    local path = home and (home .. "/.local/state/end4pC/hypr-look.lua")
+    local f = path and io.open(path, "r")
     if f then
         f:close()
         local ok, err = pcall(dofile, path)
