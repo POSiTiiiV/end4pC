@@ -126,6 +126,7 @@ void onPointerEnter(void* d, wl_pointer*, uint32_t serial, wl_surface* surface, 
     g_cheat.over = g_cheat.surface && surface == g_cheat.surface;
     g_trans.over = g_trans.surface && surface == g_trans.surface;
     if (g_trans.over) { app->pointerX = wl_fixed_to_double(x); app->pointerY = wl_fixed_to_double(y); }
+    g_te.over = g_te.surface && surface == g_te.surface;
     app->onConfirm = app->confirm.surface && surface == app->confirm.surface;
     app->onFq = app->fq.surface && surface == app->fq.surface;
     app->onOv = app->ov.surface && surface == app->ov.surface;
@@ -164,6 +165,7 @@ void onPointerEnter(void* d, wl_pointer*, uint32_t serial, wl_surface* surface, 
     if (app->onDmenu) dmenuMotion(*app);
     if (app->onDesk) deskMotion(*app, *app->onDesk);
     if (app->onViz) deskVizMotion(*app);
+    if (g_te.over) tileEditMotion(*app);
     if (app->onDock) dockEnter(*app);
     updateCursor(*app);
 }
@@ -226,6 +228,7 @@ void onPointerLeave(void* d, wl_pointer*, uint32_t, wl_surface*) {
     }
     if (app->onIsland) { app->onIsland = false; app->ic.hover = -1; drawIslandCard(*app); }
     g_cheat.over = g_trans.over = g_trans.drag = false;
+    if (g_te.over) { g_te.over = false; g_te.hover = -1; tileEditTouch(*app); }
     if (app->onQr) { app->onQr = false; app->qr.hover = -1; drawQrCard(*app); }
     if (app->onCf) { app->onCf = false; app->cf.hover = -1; drawConflicts(*app); }
     if (app->onFq) { app->onFq = false; app->fq.hover = -1; drawForceQuit(*app); }
@@ -387,6 +390,7 @@ void onPointerMotion(void* d, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y)
         confirmMotion(*app);
         return;
     }
+    if (g_te.over) { app->pointerX = wl_fixed_to_double(x); app->pointerY = wl_fixed_to_double(y); tileEditMotion(*app); return; }
     if (g_trans.over) { translateMotion(*app, wl_fixed_to_double(x), wl_fixed_to_double(y)); return; }
     if (g_cheat.over) { app->pointerX = wl_fixed_to_double(x); app->pointerY = wl_fixed_to_double(y); return; }
     if (app->onQr) {
@@ -506,6 +510,7 @@ void onPointerButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, 
     }
     if (app->onFq) { fqButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
     if (app->onConfirm) { confirmButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
+    if (g_te.over) { tileEditButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
     if (g_trans.over) { g_trans.drag = state == WL_POINTER_BUTTON_STATE_PRESSED; return; }
     if (g_cheat.over) { if (state == WL_POINTER_BUTTON_STATE_PRESSED && !g_cheat.card.contains(app->pointerX, app->pointerY)) closeCheatsheet(); return; }
     if (app->onQr) { qrButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
@@ -649,6 +654,7 @@ void pointerAxisStep(App* app, bool down) {
         else if (app->hotCorner == 1) runDetached({"wpctl", "set-volume", "-l", volLimit(*app).c_str(), "@DEFAULT_AUDIO_SINK@", volStep(*app, value > 0).c_str()});
         return;
     }
+    if (g_te.over) { tileEditScroll(*app, value); return; }
     if (g_trans.over) { translateZoom(*app, down); return; }
     if (g_cheat.over) { cheatScroll(*app, 90 * value); return; }
     if (app->onCap) { capWindowScroll(*app, value); return; }
@@ -747,6 +753,7 @@ void onKbKeymap(void* d, wl_keyboard*, uint32_t format, int32_t fd, uint32_t siz
 void onKbEnter(void* d, wl_keyboard*, uint32_t, wl_surface* surface, wl_array*) {
     auto* app = static_cast<App*>(d);
     for (DeskWidget* w : deskList(*app)) w->kbFocus = w->surface && surface == w->surface;
+    g_te.kb = g_te.surface && surface == g_te.surface;
     DeskWidget& text = *deskTextWidget();
     if (text.kbFocus && textWTyping(text)) {
         // Release exclusivity as soon as focus arrives so clicks on other windows work.
@@ -756,6 +763,7 @@ void onKbEnter(void* d, wl_keyboard*, uint32_t, wl_surface* surface, wl_array*) 
 void onKbLeave(void* d, wl_keyboard*, uint32_t, wl_surface*) {
     auto* app = static_cast<App*>(d);
     app->repeatKey = 0;
+    g_te.kb = false;
     for (DeskWidget* w : deskList(*app)) {
         const bool hadFocus = w->kbFocus;
         w->kbFocus = false;
@@ -785,6 +793,7 @@ void onKbKey(void* d, wl_keyboard*, uint32_t, uint32_t, uint32_t rawKey, uint32_
         return;
     }
     if (g_trans.surface) { if (key == kKeyEsc) closeTranslate(); return; }
+    if (g_te.kb) { if (key == kKeyEsc) closeTileEdit(*app); return; }
     if (g_cheat.surface) {
         cheatKey(*app, key);
         if (g_cheat.surface && key != kKeyEsc && app->kbRate > 0) {

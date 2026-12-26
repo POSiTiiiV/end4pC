@@ -209,6 +209,7 @@ void kpActivate(App& app, int tile, std::string verb) {
     const OnlineItem* item = onlineItemFor(sel, sel.files[tile]);
     if (!item) return;
     if (sel.onlineProvider == "kpopping" && verb == "ctrl") verb = "click";
+    if (sel.onlineProvider == "kpopping" && verb == "click" && sel.tile) verb = "shift";  // (for a tile: saved and used, without the preview)
     if (sel.onlineProvider == "kpopping" && verb == "click") kpStartPreview(app, *item);
     else kpDo(app, verb, item->id);
 }
@@ -225,7 +226,7 @@ void kpClick(App& app) {
         if (c >= sel.chips.size()) return;
         const std::string type = sel.chips[c].type;
         if (!sel.onlineProvider.empty()) kpSpawn("kpop.py", {"do", sel.onlineProvider, "chip", type, sel.query}, sel.onlineProvider, "", 0, false);
-        else if (type == "pick") randomRun({"pick"});
+        else if (type == "pick") selectorShuffle(app);
         else if (type == "done") { sel.randomPanel = false; sel.hoverBtn = -1; }
         else randomRun({"chip", type, sel.browse});
     } else {
@@ -289,7 +290,9 @@ void kpEvent(App& app, const OnlineEvent& ev) {
             if (sel.open() && std::find(sel.allFiles.begin(), sel.allFiles.end(), arg) == sel.allFiles.end()) sel.allFiles.insert(sel.allFiles.begin(), arg);
             WallpaperDestination to;
             if (sel.open() && app.cfg.perMonitorWallpapers && !isVideoPath(arg)) to.connector = sel.wallpaperTarget;
+            if (sel.tile) to = {sel.tileConnector, sel.tile};
             applyWallpaperDestination(app, arg, to);
+            if (sel.tile && sel.open()) { retractSelector(app); return; }
             continue;
         }
         if (what == "error" && !sel.previewOld.empty() && ev.gen == 0) {  // the photo could not be loaded or saved

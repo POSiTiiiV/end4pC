@@ -220,7 +220,8 @@ void collagePaintNow(cairo_t* cr, Bar& bar, App& app, const CollageSpec& spec) {
 void collageSync(App& app) {
     const CollageSpec now = collageNow(app);
     if (now == app.collageShown) return;
-    transitionWallpaper(app, app.wallpaper, app.collageShown, wallpaperTransitionKind(app));
+    transitionWallpaper(app, app.wallpaper, app.collageShown, collageOnlyMoved(app.collageShown, now) ? "none" : wallpaperTransitionKind(app));
+    tileEditChanged(app);
 }
 
 std::string collageReport(const App& app) {
@@ -297,15 +298,30 @@ std::string monitorCollageCommand(App& app, const std::string& args) {
         pruneCollageCache(app, path, before);
         for (auto& bar : app.bars)
             if (bar->connector == connector)
-                transitionWallpaperOnBar(app, *bar, path, path, before, after, wallpaperTransitionKind(app));
+                transitionWallpaperOnBar(app, *bar, path, path, before, after, collageOnlyMoved(before, after) ? "none" : wallpaperTransitionKind(app));
+        tileEditChanged(app);
     }
     return "ok";
 }
 
+bool collageShared(const App& app, const std::string& connector) { return !app.cfg.perMonitorWallpapers || !app.monitorCollages.contains(connector); }
+void editCollageTile(App& app, const std::string& connector, int id, const std::function<void(CollageNode&)>& change) {
+    const auto root = collageTreeToDraw(collageForOutput(app, connector).tree);
+    std::vector<const CollageNode*> leaves;
+    collectCollageLeaves(*root, leaves);
+    for (const CollageNode* leaf : leaves) if (leaf->id == id) change(const_cast<CollageNode&>(*leaf));
+    const std::string tree = collageTreeText(*root);
+    if (!collageShared(app, connector)) monitorCollageCommand(app, connector + " collageTree " + tree);
+    else if (setConfig(app, "collageTree", tree).empty()) applyConfig(app);
+}
+
+
 std::string collageCommand(App& app, const std::string& arg) {
     if (arg.starts_with("monitor ")) return monitorCollageCommand(app, arg.substr(8));
     if (arg.empty()) return collageReport(app);
-    if (arg != "on" && arg != "off" && arg != "toggle") return "usage: collage [on|off|toggle]";
+    if (arg == "edit") { openTileEdit(app, ""); return g_te.surface ? "editing" : "no monitor"; }
+    if (arg == "done") { closeTileEdit(app); return "ok"; }
+    if (arg != "on" && arg != "off" && arg != "toggle") return "usage: collage [on|off|toggle|edit|done]";
     const int want = arg == "on" ? 1 : arg == "off" ? 0 : (app.cfg.collage ? 0 : 1);
     const std::string err = setConfig(app, "collage", std::to_string(want));
     if (!err.empty()) return err;

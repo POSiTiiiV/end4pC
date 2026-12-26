@@ -944,6 +944,8 @@ struct Selector {
     std::string kpStatus, kpPlaying, kpProgress;  // (kpProgress: "12/30" while albums load)
     std::chrono::steady_clock::time_point kpPollAt{}, kpTypeAt = std::chrono::steady_clock::time_point::max();  // (kpTypeAt: when what was typed is searched)
     bool kpKeepScroll = false;
+    int tile = 0;  // choosing the picture of this tile of the collage, not the wallpaper (0), on this monitor
+    std::string tileConnector;
     bool randomPanel = false;  // the choices of Shuffle are shown instead of its button
     bool previewing = false, previewReady = false;
     std::string previewLabel, previewOld;
@@ -2263,6 +2265,26 @@ void calWTick(App& app, std::chrono::steady_clock::time_point now, int& timeoutM
 void resWTick(App& app, std::chrono::steady_clock::time_point now, int& timeoutMs);
 void deskOpen(App& app, DeskWidget& d);
 bool deskOn(const App& app, const DeskWidget& d);
+// The editor of the collage's tiles on the desktop (14zf_tile_edit.inc).
+struct TileEdit {
+    wl_surface* surface = nullptr;
+    hidpi::SurfaceScale scale;
+    zwlr_layer_surface_v1* layer = nullptr;
+    wl_callback* frame = nullptr;
+    bool configured = false, over = false, kb = false, dirty = false, drag = false;
+    int w = 0, h = 0, hover = -1;
+    std::string connector;
+    int moving = 0;  // the tile whose picture is moved or zoomed (0: none), and where it is by now
+    double fx = 0.5, fy = 0.5, zoom = 1, lastX = 0, lastY = 0;
+    std::chrono::steady_clock::time_point zoomAt{};
+    std::vector<std::pair<int, Rect>> hits;
+    Bubble bubble;
+};
+inline TileEdit g_te;
+inline bool deskHidden(const App& app) { return app.cfg.widgetsHidden || g_te.surface; }  // (the widgets are away while the tiles are edited)
+void openTileEdit(App& app, const std::string& connector);
+void closeTileEdit(App& app);
+void tileEditChanged(App& app);
 void deskVizOpen(App& app);
 void deskVizClose(App& app, bool forget);
 void deskClose(App& app, DeskWidget& d);

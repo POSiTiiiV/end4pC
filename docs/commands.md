@@ -26,7 +26,7 @@ end4pC help                     the built-in summary
 | `set <key> <value>` | Change any key of `config.json` and apply it live |
 | `applytheme [image]` | Regenerate the palette from the wallpaper (no path: the one in use) |
 | `wallpaper <image>` | Change the wallpaper |
-| `collage [args]` | The wallpaper collage |
+| `collage [on\|off\|toggle\|edit\|done]` | The wallpaper collage; `edit` puts buttons on the tiles of the desktop (right-click menu: Wallpaper & style > Edit tiles) |
 | `shapes` | List the Material 3 shapes accepted by the `*Shape` settings |
 | `accentpick` | Pick an accent color from the screen |
 | `update [--check\|-y\|--rollback]` | Update the shell (see [Update](install.md#update)) |

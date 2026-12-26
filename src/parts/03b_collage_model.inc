@@ -198,6 +198,7 @@ struct CollageNode {
     bool leaf = true;
     int id = 0;
     std::string img;
+    bool random = false;
     double fx = 0.5, fy = 0.5, zoom = 1;  // the part of the picture that is seen: 0 left/top, 1 right/bottom
     bool vertical = true;
     double ratio = 0.5;
@@ -240,7 +241,7 @@ bool buildCollageLeaf(const JsonValue& v, CollageBuild& st, CollageNode& node) {
     if (++st.leaves > kCollageMaxTiles) return collageFail(st, "a collage has at most 6 tiles");
     const JsonValue* img = v.find("img");
     if (img && img->kind != JsonValue::Kind::String) return collageFail(st, "\"img\" is the path of a picture, as text (or empty)");
-    const JsonValue* rnd = v.find("rnd");  // the tile gets a random picture at every Shuffle: wallpaper_random.py reads it, nothing here does
+    const JsonValue* rnd = v.find("rnd");  // the tile gets a random picture at every Shuffle (wallpaper_random.py)
     if (rnd && rnd->kind != JsonValue::Kind::Number) return collageFail(st, "\"rnd\" is 1 or 0");
     struct Part { const char* key; double* to; double lo, hi; };
     for (const Part& p : {Part{"x", &node.fx, 0, 1}, Part{"y", &node.fy, 0, 1}, Part{"z", &node.zoom, 1, 4}}) {
@@ -252,6 +253,7 @@ bool buildCollageLeaf(const JsonValue& v, CollageBuild& st, CollageNode& node) {
     node.leaf = true;
     node.id = static_cast<int>(id.number);
     node.img = img ? img->text : "";
+    node.random = rnd && rnd->number != 0;
     return true;
 }
 
@@ -306,6 +308,29 @@ std::unique_ptr<CollageNode> collageTreeToDraw(const std::string& json) {
     return fallback;
 }
 
+// The tree as text again. Not `parts`: without what changes no picture (which part of it is seen, and whether it is random).
+std::string collageTreeText(const CollageNode& n, bool parts = true) {
+    char num[64] = "";
+    if (n.leaf) {
+        if (parts && (n.fx != 0.5 || n.fy != 0.5 || n.zoom != 1)) std::snprintf(num, sizeof num, ",\"x\":%.3f,\"y\":%.3f,\"z\":%.2f", n.fx, n.fy, n.zoom);
+        return "{\"t\":\"leaf\",\"id\":" + std::to_string(n.id) + ",\"img\":\"" + jsonEscape(n.img) + "\"" + (parts && n.random ? ",\"rnd\":1" : "") + num + "}";
+    }
+    std::snprintf(num, sizeof num, "%.3f", n.ratio);
+    return std::string("{\"t\":\"split\",\"d\":\"") + (n.vertical ? "v" : "h") + "\",\"r\":" + num + ",\"a\":" + collageTreeText(*n.a, parts) + ",\"b\":" + collageTreeText(*n.b, parts) + "}";
+}
+// The same pictures in the same places: nothing for a transition to show.
+bool collageOnlyMoved(CollageSpec a, CollageSpec b) {
+    a.tree = collageTreeText(*collageTreeToDraw(a.tree), false);
+    b.tree = collageTreeText(*collageTreeToDraw(b.tree), false);
+    return a == b;
+}
+void setTilePicture(CollageNode& n, const std::string& path) {
+    n.img = path;
+    n.random = false;
+    n.fx = n.fy = 0.5;
+    n.zoom = 1;
+}
+
 void collectCollageLeaves(const CollageNode& n, std::vector<const CollageNode*>& out) {
     if (n.leaf) {
         out.push_back(&n);
@@ -341,6 +366,8 @@ struct CollageTile {
     CollageRect rect;
     std::string img;
     double fx = 0.5, fy = 0.5, zoom = 1;
+    int id = 0;
+    bool random = false;
 };
 struct CollageArea {
     double x0 = 0, y0 = 0, aw = 1, ah = 1, gap = 30;
@@ -366,7 +393,7 @@ void walkCollage(const CollageNode& n, const CollageRect& f, const CollageArea& 
     const double bottom = f.y + f.h > 1 - kCollageEdgeEps ? 0 : half;
     CollageRect rect{area.x0 + f.x * area.aw + left, area.y0 + f.y * area.ah + top,
                      std::max(1.0, f.w * area.aw - left - right), std::max(1.0, f.h * area.ah - top - bottom)};
-    out.push_back({rect, n.img, n.fx, n.fy, n.zoom});
+    out.push_back({rect, n.img, n.fx, n.fy, n.zoom, n.id, n.random});
 }
 
 std::vector<CollageTile> collageTiles(const CollageSpec& spec, int w, int h) {

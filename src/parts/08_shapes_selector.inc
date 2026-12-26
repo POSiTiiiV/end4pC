@@ -347,6 +347,7 @@ void applyTheme(App& app, const std::string& wallpaper);
 
 struct WallpaperDestination {
     std::string connector;
+    int tile = 0;  // of the collage (0: the wallpaper)
 };
 void applyWallpaperDestination(App& app, const std::string& wallpaper, const WallpaperDestination& destination);
 struct OnlineEvent { std::string kind, provider, text, id; int gen = 0; bool append = false, apply = false; WallpaperDestination destination{}; };
@@ -1119,7 +1120,7 @@ void drawSelector(App& app) {
 
         const double tx = h.x + 28;
         const bool ytUp = sel.onlineProvider == "youtube" && !sel.kpPlaying.empty();
-        const std::string badge = ytUp ? "Playing now" : hasOverrides ? "Default wallpaper" : "Now using";
+        const std::string badge = sel.tile ? "For one tile" : ytUp ? "Playing now" : hasOverrides ? "Default wallpaper" : "Now using";
         const double badgeW = hasOverrides || ytUp ? textW(badge, "Sans Bold 9").first + 40 : 112;
         roundedRect(cr, tx, h.y + 26, badgeW, 28, 14);
         setSource(cr, white, 0.16);
@@ -1678,6 +1679,7 @@ void kpOpenCategory(App& app);
 void openSelector(App& app, const std::string& connector = {}) {
     Selector& sel = app.sel;
     if (sel.open()) return;
+    sel.tile = 0;
     closeLauncher(app);
     closeNotifPanel(app);
     const std::string root = expandHome(app.cfg.wallpaperDir);
@@ -1800,6 +1802,11 @@ void rememberWallpaper(App& app, const std::string& wallpaper) {
 
 void applyWallpaperDestination(App& app, const std::string& wallpaper, const WallpaperDestination& destination) {
     if (wallpaper.empty()) return;
+    if (destination.tile) {
+        if (isVideoPath(wallpaper)) app.sel.onlineError = "A tile shows a picture, not a video.";
+        else editCollageTile(app, destination.connector, destination.tile, [&](CollageNode& n) { setTilePicture(n, wallpaper); });
+        return;
+    }
     if (wallpaper == app.wallpaper || !destination.connector.empty()) stopYoutube();
     if (destination.connector.empty()) { applyTheme(app, wallpaper); return; }
     if (!app.cfg.perMonitorWallpapers) return;
@@ -1940,13 +1947,25 @@ void selectCategory(App& app, int idx) {
     rebuildSelectorList(app);
 }
 
+void randomRun(const std::vector<std::string>& args);
 void chooseSelectorWallpaper(App& app, const std::string& path) {
     auto& sel = app.sel;
     WallpaperDestination destination;
     if (app.cfg.perMonitorWallpapers && !isVideoPath(path)) destination.connector = sel.wallpaperTarget;
+    if (sel.tile) destination = {sel.tileConnector, sel.tile};
     sel.wallpaperMenuOpen = false;
     if (const auto* online = onlineItemFor(sel, path)) onlineDownload(app, *online, true, std::move(destination));
     else if (!isOnlineTile(path)) applyWallpaperDestination(app, path, destination);
+    if (sel.tile && !isVideoPath(path)) retractSelector(app);
+}
+
+// Shuffle: a random wallpaper, or the tile being chosen for becomes a random one.
+void selectorShuffle(App& app) {
+    Selector& sel = app.sel;
+    if (!sel.tile || !collageShared(app, sel.tileConnector)) { randomRun({"pick"}); return; }
+    editCollageTile(app, sel.tileConnector, sel.tile, [](CollageNode& n) { n.random = true; });
+    randomRun({"tile", std::to_string(sel.tile)});
+    retractSelector(app);
 }
 
 void chooseWallpaperTarget(App& app, int option) {
@@ -2072,7 +2091,7 @@ void selectorClick(App& app) {
     } else if (sel.hoverBtn == 10) {
         onlineFetch(app, 1, false);
     } else if (sel.hoverBtn == 0) {
-        randomRun({"pick"});
+        selectorShuffle(app);
     } else if (sel.hoverBtn == 5) {
         retractSelector(app);
         return;

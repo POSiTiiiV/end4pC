@@ -183,6 +183,7 @@ namespace {
 #include "parts/14y_game_overlay.inc"
 #include "parts/14z_desk_viz.inc"
 #include "parts/14zb_text_widget.inc"
+#include "parts/14zf_tile_edit.inc"
 #include "parts/15_input.inc"
 #include "parts/16_registry_ipc.inc"
 }
@@ -767,6 +768,7 @@ int main(int argc, char** argv) {
         clockWTick(app, before, timeoutMs);
         dockWTick(app, before, timeoutMs);
         deskGlideTick(app, before, timeoutMs);
+        tileEditTick(app, before, timeoutMs);
         userWTick(app, before, timeoutMs);
         timersWTick(app, before, timeoutMs);
         identifyTick(before, timeoutMs);

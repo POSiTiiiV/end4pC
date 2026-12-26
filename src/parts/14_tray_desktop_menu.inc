@@ -648,6 +648,18 @@ void drawDesktopMenu(App& app) {
         setSource(cr, Color{onPrimary.r * pc + edge.r * (1 - pc), onPrimary.g * pc + edge.g * (1 - pc), onPrimary.b * pc + edge.b * (1 - pc)});
         cairo_fill(cr);
     };
+    auto plainRow = [&](double rx, double ry, double rw, int id, const char* icon, const char* name) {
+        D.subHits.push_back({id, Rect{rx, ry, rw, kDmTogH}});
+        if (D.hoverSub == id) { roundedRect(cr, rx, ry, rw, kDmTogH, 18); setSource(cr, onSurf, 0.08); cairo_fill(cr); }
+        drawIcon(cr, icon, rx + 18, ry + (kDmTogH - 22) / 2, 22, onSurf);
+        font("Sans 11");
+        pango_layout_set_text(layout, name, -1);
+        int tw = 0, th = 0;
+        pango_layout_get_pixel_size(layout, &tw, &th);
+        setSource(cr, onSurf);
+        cairo_move_to(cr, rx + 52, ry + (kDmTogH - th) / 2.0);
+        pango_cairo_show_layout(cr, layout);
+    };
     // The side panel: when it opens (or switches kind) it plays the menu's own animation, quicker.
     if (!D.subOpen) D.subShown = false;
     else if (!D.subShown || D.subShownKind != D.subKind) {
@@ -675,19 +687,7 @@ void drawDesktopMenu(App& app) {
             const double ry = S.y + 12 + (i + 1) * (kDmTogH + 2) + (i >= 2 ? kDmSepH : 0);
             toggleRow(rx, ry, rw, 400 + i, tIcons[i], names[i], states[i]);
         }
-        {   // (a plain row: new spots for the widgets on this wallpaper)
-            const Rect r{rx, S.y + 12 + 14 * (kDmTogH + 2) + kDmSepH, rw, kDmTogH};
-            D.subHits.push_back({413, r});
-            if (D.hoverSub == 413) { roundedRect(cr, r.x, r.y, r.w, r.h, 18); setSource(cr, onSurf, 0.08); cairo_fill(cr); }
-            drawIcon(cr, "magic-stick-3", r.x + 18, r.y + (kDmTogH - 22) / 2, 22, onSurf);
-            font("Sans 11");
-            pango_layout_set_text(layout, "Rearrange", -1);
-            int tw = 0, th = 0;
-            pango_layout_get_pixel_size(layout, &tw, &th);
-            setSource(cr, onSurf);
-            cairo_move_to(cr, r.x + 52, r.y + (kDmTogH - th) / 2.0);
-            pango_cairo_show_layout(cr, layout);
-        }
+        plainRow(rx, S.y + 12 + 14 * (kDmTogH + 2) + kDmSepH, rw, 413, "magic-stick-3", "Rearrange");  // (new spots for the widgets on this wallpaper)
         setSource(cr, app.color("outline_variant"), 0.8);
         cairo_rectangle(cr, rx + 18, S.y + 12 + 3 * (kDmTogH + 2) + kDmSepH / 2 - 2, rw - 36, 1.5);
         cairo_fill(cr);
@@ -710,7 +710,7 @@ void drawDesktopMenu(App& app) {
             pango_layout_set_text(layout, "Color mode", -1);
             int lw = 0, lh = 0;
             pango_layout_get_pixel_size(layout, &lw, &lh);
-            dmPlaceSubmenu(D, std::min(kDmWSubH, 14 + 3 * (lh + 8) + kDmModeH + 6 + 6 + 2 * 36 + 6 + rows * 36 + 6 + 2 * (kDmTogH + 2) + 12));
+            dmPlaceSubmenu(D, std::min(kDmWSubH, 14 + 3 * (lh + 8) + kDmModeH + 6 + 6 + 2 * 36 + 6 + rows * 36 + 6 + 3 * (kDmTogH + 2) + 12));
         }
         const Rect S = D.sub;
         roundedRect(cr, S.x, S.y, S.w, S.h, 26);
@@ -835,6 +835,7 @@ void drawDesktopMenu(App& app) {
         y += 6;
         toggleRow(S.x + 8, y, S.w - 16, 500, "gallery", "Centered wallpaper", app.cfg.centeredWallpaper != 0);
         toggleRow(S.x + 8, y + kDmTogH + 2, S.w - 16, 501, "layers", "Multiple wallpapers", app.cfg.collage != 0);
+        plainRow(S.x + 8, y + 2 * (kDmTogH + 2), S.w - 16, 502, "gallery-edit", "Edit tiles");
     }
     if (subGrown) {
         if (subRev > 0.001) dmSubGroupEnd(cr, subRev, D);
@@ -1110,6 +1111,11 @@ void dmenuClick(App& app) {
             widgetPlacesRun(app, "rearrange");
         } else if (id == 500) {
             if (setConfig(app, "centeredWallpaper", app.cfg.centeredWallpaper ? "0" : "1").empty()) { applyConfig(app); drawAll(app); }
+        } else if (id == 502) {
+            const std::string output = D.connector;
+            retractDesktopMenu(app);
+            openTileEdit(app, output);
+            return;
         } else if (id == 501) {
             collageCommand(app, app.cfg.collage ? "off" : "on");
         } else if (id == 100 || id == 101) {
@@ -1168,6 +1174,14 @@ bool clickable(Hit h) { return (h >= kHitDtp && h < kHitDtp + 100) || h == HitCl
 void updateCursor(App& app) {
     if (!app.cursorMgr || !app.pointer) return;
     if (!app.cursorDev) app.cursorDev = wp_cursor_shape_manager_v1_get_pointer(app.cursorMgr, app.pointer);
+    if (g_te.over) {
+        const int te = g_te.drag ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRABBING : g_te.hover < 0 ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT
+                       : g_te.hover == 10000003 ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT : g_te.hover < 10000000 && g_te.hover % 10 == 0 ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRAB : WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER;
+        if (te == app.cursorShape) return;
+        app.cursorShape = te;
+        wp_cursor_shape_device_v1_set_shape(app.cursorDev, app.enterSerial, te);
+        return;
+    }
     const Hit h = app.hoverBar ? hitTest(*app.hoverBar, app.pointerX, app.pointerY) : HitNone;
     const bool overSelectorItem = (app.onSelector && (app.sel.hoverTile >= 0 || app.sel.hoverChip >= 0 || app.sel.hoverMode >= 0 || app.sel.hoverNav >= 0 || app.sel.hoverBtn >= 0)) ||
                                   (app.onLauncher && (app.launcher.hover >= 0 || app.launcher.btnHover >= 0)) || (app.onPower && app.power.hover >= 0) || (app.onCc && ((app.cc.page == CcPageNone && app.cc.hover != 0 && app.cc.hover != CcMedia) || (app.cc.page != CcPageNone && !app.cc.radio.hover.empty()))) || (app.onNotif && app.np.hoverId != 0) ||
