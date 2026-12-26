@@ -806,10 +806,7 @@ std::string joinQuoted(const std::vector<std::string>& v) {
     return out;
 }
 
-void saveConfig(const App& app) {
-    const std::string tmp = configPath() + ".tmp";
-    {
-        std::ofstream f(tmp);
+void writeConfig(const App& app, std::ostream& f) {
         f << "{\n"
           << "  \"workspaces\": " << app.cfg.workspaces << ",\n"
           << "  \"frame\": " << app.cfg.frame << ",\n"
@@ -1078,6 +1075,12 @@ void saveConfig(const App& app) {
           << "  \"osdTimeout\": " << app.cfg.osdTimeout << ",\n"
           << "  \"iconStyle\": \"" << app.cfg.iconStyle << "\"\n"
           << "}\n";
+}
+void saveConfig(const App& app) {
+    const std::string tmp = configPath() + ".tmp";
+    {
+        std::ofstream f(tmp);
+        writeConfig(app, f);
     }
     std::rename(tmp.c_str(), configPath().c_str());
 }

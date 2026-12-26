@@ -5,6 +5,8 @@
   hyprconf.py --set KEY VALUE ...        save to the overrides file and apply it right away
   hyprconf.py --reset KEY ...            remove the line again (the option goes back to the default on the next reload)
   hyprconf.py --anim-preset NAME         write the animations file (fast | normal | niri | off)
+  hyprconf.py --look KEY VALUE ...       the window look of a preset: replaces the one before it and applies it, in a file of the shell's own
+  hyprconf.py --look-clear               removes that file again and reloads, so the windows look as your own files say
   hyprconf.py --restore                  put the files back as they were before the first change made from here
   hyprconf.py --idle-get [FILE]          print lock=SECONDS, screenOff=..., suspend=... (0 = never) from hypridle.conf
   hyprconf.py --idle NAME SECONDS [FILE] set one of lock | screenOff | suspend (0 removes it) and restart hypridle
@@ -15,6 +17,7 @@ Before its first change this script keeps a copy of both files in ~/.local/state
 
 The file is the same one end4-pC writes: ~/.config/hypr/hyprland/shellOverrides/main.lua (animations.lua for presets).
 If it does not exist it is created, and the shell's own hyprland/end4pC.lua loads it when hyprland.lua does not.
+The look of a preset is not in there: it goes to ~/.local/state/end4pC/hypr-look.lua, which hyprland/end4pC.lua loads last.
 KEY is Hyprland's own "category:option" (e.g. decoration:blur:size).
 """
 import json
@@ -26,6 +29,7 @@ import tempfile
 HOME = os.path.expanduser("~")
 OVERRIDES = HOME + "/.config/hypr/hyprland/shellOverrides/main.lua"
 ANIMATIONS = HOME + "/.config/hypr/hyprland/shellOverrides/animations.lua"
+LOOK = HOME + "/.local/state/end4pC/hypr-look.lua"
 
 BOOL_KEYS = {
     "decoration:blur:enabled", "decoration:shadow:enabled", "decoration:dim_inactive", "animations:enabled",
@@ -144,6 +148,7 @@ def snapshot():  # Keep the user's own setup once per file, before anything here
 
 
 def restore():
+    look_clear()
     if not os.path.isdir(BASELINE):
         return
     for path in (OVERRIDES, ANIMATIONS, MONITORS, HYPRIDLE):
@@ -194,11 +199,35 @@ def edit(sets, resets):
         if k not in done:
             out.append(lua_line(k, v))
     write_atomic(OVERRIDES, "".join(out))
+    look_forget(keys)
     for k, v in sets:  # Apply the values live, without waiting for a reload
         subprocess.run(["hyprctl", "eval", lua_line(k, v).strip()], capture_output=True)
     if "input:accel_profile" in resets:
         # Hyprland's Lua API accepts named profiles but rejects its unset default.
         subprocess.run(["hyprctl", "reload"], capture_output=True)
+
+
+def look(sets):
+    write_atomic(LOOK, "".join(lua_line(k, v) for k, v in sets))
+    subprocess.run(["hyprctl", "reload"], capture_output=True)  # What the look before this one had set and this one does not goes back to your own files
+    for k, v in sets:  # (applied here too: a setup that does not load hyprland/end4pC.lua has it until its next reload)
+        subprocess.run(["hyprctl", "eval", lua_line(k, v).strip()], capture_output=True)
+
+
+def look_clear():
+    if os.path.exists(LOOK):
+        os.remove(LOOK)
+        subprocess.run(["hyprctl", "reload"], capture_output=True)
+
+
+def look_forget(keys):  # An option changed by hand in Settings wins over the look of the preset
+    if not os.path.exists(LOOK):
+        return
+    with open(LOOK) as f:
+        lines = f.readlines()
+    kept = [l for l in lines if not any(marker(k) in l for k in keys)]
+    if kept != lines:
+        write_atomic(LOOK, "".join(kept))
 
 
 def dump(keys):
@@ -441,6 +470,10 @@ def main():
         return
     if a[0] == "--dump":
         dump(a[1:])
+    elif a[0] == "--look" and len(a) > 2:
+        look(list(zip(a[1::2], a[2::2])))
+    elif a[0] == "--look-clear":
+        look_clear()
     elif a[0] == "--restore":
         restore()
     elif a[0] == "--idle-get":

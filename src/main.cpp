@@ -57,6 +57,7 @@
 
 #include <algorithm>
 #include <condition_variable>
+#include <iostream>
 #include <optional>
 #include <utility>
 #include <charconv>
@@ -342,6 +343,12 @@ int main(int argc, char** argv) {
             }
             std::fputs("usage: end4pC selector [toggle|open|close|--all|--monitor CONNECTOR]\n", stderr);
             return 1;
+        }
+        if (first == "config-check") {  // config.json as the shell takes it (scripts/presets.py compares it with a preset)
+            App app;
+            loadConfig(app);
+            writeConfig(app, std::cout);
+            return 0;
         }
         if (first == "dashboard-png" && argc == 4) {
             App app;
