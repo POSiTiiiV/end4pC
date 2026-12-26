@@ -5,6 +5,7 @@ import glob
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -52,9 +53,30 @@ for file in files:
 bad = {"barStyle": "round", "barOpacity": 300, "widgetStyles": "clock=pill,media=none", "_hypr": {"rounding": 99}}
 assert P.shell_refuses(bad) == ["barStyle", "barOpacity", "widgetStyles", "_hypr.rounding"]
 
+# ---- the bar styles
+MODULES = set(re.search(r"kModules = \{(.*?)\}", open(ROOT + "/src/parts/01_types.inc", encoding="utf-8").read())[1].replace('"', "").split(", "))
+seen = {}
+for file in glob.glob(ROOT + "/presets/bars/*.json"):
+    name = os.path.basename(file)[:-5]
+    with open(file, encoding="utf-8") as f:
+        d = json.load(f)
+    side = d["_preset"]["positions"] == "left right"
+    for pos in d["_preset"]["positions"].split():
+        assert pos in ("top", "bottom", "left", "right"), name
+        kind = seen.setdefault(pos, set(d))
+        assert set(d) - {"islandRounding"} == kind - {"islandRounding"}, (name, set(d) ^ kind)
+    assert ("sideLayout" in d) == side and ("layout" in d) != side and not {"barPosition", "theme", "colorMode", "quickActions"} & set(d), name
+    mods = [m for lane in d["sideLayout" if side else "layout"].values() for m in lane]
+    assert set(mods) <= MODULES and len([m for m in mods if m != "divider"]) == len({m for m in mods if m != "divider"}), name
+    assert P.shell_refuses(d) == [], (name, P.shell_refuses(d))
+assert set(seen) == {"top", "bottom", "left", "right"}
+
 # ---- a new setup without a config.json
 assert P.cmd_apply("Nord") == 0 and config()["theme"] == "nord"
 assert P.cmd_undo() == 0 and config() == {}
+P.write_config(P.CONFIG, {"theme": "nord", "barPosition": "bottom", "layout": {"left": ["clock"], "center": [], "right": []}})
+assert P.cmd_apply("bars/Taskbar") == 0 and config()["theme"] == "nord" and config()["barPosition"] == "bottom" and "docktopanel" in config()["layout"]["center"]
+assert P.cmd_undo() == 0 and config()["layout"]["left"] == ["clock"]
 for path in (P.CONFIG, P.UNDO, P.preset_path("Before presets")):
     os.remove(path)
 

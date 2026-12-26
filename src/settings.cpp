@@ -452,6 +452,7 @@ std::vector<Page> makePages() {
     }});
     p.push_back({"Bar", "slider-minimalistic-horizontal", {
         {Choice, "barPosition", "Position", "Which edge of the screen the bar sits on.", {{"top", "Top"}, {"bottom", "Bottom"}, {"left", "Left"}, {"right", "Right"}}},
+        {PresetCards, "barPresets", "Bar styles", "Ready-made bars for the edge it sits on now: the shape, the widgets and their order. Colors, wallpaper and everything else stay. Undo in Appearance, Presets brings the old bar back."},
         {Choice, "barStyle", "Style", "Shape of the bar.", {{"panel", "Panel"}, {"float", "Float"}, {"island", "Island"}, {"hug", "Hug"}, {"notch", "Notch"}, {"split", "Split hug"}}},
         {Slider, "notchWidth", "Notch width", "How wide the Notch bar is, as a share of the screen. 0 makes it only as wide as its widgets need.", {}, 0, 100, 5, "%"},
         {Slider, "islandRounding", "Island rounding", "How round the corners of each island are, as a share of its height. 50 makes them fully round.", {}, 0, 50, 1, "%"},
@@ -1598,7 +1599,7 @@ std::vector<ThemeInfo> g_themes;
 std::string g_themesMode;
 time_t g_themesStamp = 0;
 struct PresetInfo { std::string name, desc, wall, mode, scheme, theme, imported, text; bool builtin = false; };
-std::vector<PresetInfo> g_presets;
+std::vector<PresetInfo> g_presets, g_barPresets;
 std::string g_presetConfirm;
 std::map<std::string, cairo_surface_t*> g_presetThumbs;
 time_t g_presetsStamp = 0;
@@ -1639,6 +1640,30 @@ void loadPresets() {
         for (const auto& p : g_presets) r->opts.push_back({p.name, p.name});
     }
     g.dirty = true;
+}
+
+// The styles of presets/bars that fit the edge the bar is on.
+void loadBarPresets() {
+    Row* r = hyprRow("barPresets");
+    if (!r) return;
+    std::vector<std::pair<int, PresetInfo>> found;
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator(projectDir() + "/presets/bars", ec)) {
+        if (entry.path().extension() != ".json") continue;
+        PresetInfo p;
+        p.text = readFile(entry.path().string());
+        if (jsonString(p.text, "positions", "").find(g.val["barPosition"]) == std::string::npos) continue;
+        p.name = entry.path().stem().string();
+        p.desc = jsonString(p.text, "description", "");
+        p.builtin = true;
+        std::string order;
+        jsonValue(p.text, "order", order);
+        found.emplace_back(std::atoi(order.c_str()), std::move(p));
+    }
+    std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    g_barPresets.clear();
+    r->opts.clear();
+    for (auto& f : found) { r->opts.push_back({"bars/" + f.second.name, f.second.name}); g_barPresets.push_back(std::move(f.second)); }
 }
 
 cairo_surface_t* coverSurface(const std::string& path, int w, int h);
@@ -4184,6 +4209,7 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             const double tw0 = cardW() - 2 * kPadX;
             text(cr, descOf(r), kPadX, rl.y + oy + 22, 12.5, false, variant, tw0);
             const double gy = rl.y + 22 + rl.textH + 16;
+            const std::vector<PresetInfo>& cards = r.key == "barPresets" ? g_barPresets : g_presets;
             if (r.opts.empty()) {
                 rrect(cr, kPadX, gy + oy, tw0, 64, 20);
                 src(cr, chip);
@@ -4193,8 +4219,8 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             }
             const int cols = std::max(1, static_cast<int>((tw0 + kThGap) / (kThW + kThGap)));
             const double tcw = (tw0 - (cols - 1) * kThGap) / cols, tch = (tcw - 20) * 0.5625 + 20 + 68;
-            for (int k = 0; k < static_cast<int>(g_presets.size()) && k < static_cast<int>(r.opts.size()); k++) {
-                const PresetInfo& pr = g_presets[k];
+            for (int k = 0; k < static_cast<int>(cards.size()) && k < static_cast<int>(r.opts.size()); k++) {
+                const PresetInfo& pr = cards[k];
                 const double x = kPadX + (k % cols) * (tcw + kThGap), y0 = gy + (k / cols) * (tch + kThGap), cy0 = y0 + oy;
                 const double bd = 30, bx2 = x + tcw - 14 - bd, bx1 = bx2 - 6 - bd, by = cy0 + tch - 14 - bd;
                 const bool confO = g_presetConfirm == "o|" + pr.name, confD = g_presetConfirm == "d|" + pr.name;
@@ -5590,6 +5616,7 @@ void switchPage(int to) {
     if (g.pages[to].name == "System" || g.pages[to].name == "General" || g.pages[to].name == "Interface") loadSystem();
     if (g.pages[to].name == "System") { loadNet(); netRun({"snapshot"}); }
     if (g.pages[to].name == "Appearance") { loadThemes(); loadPresets(); }
+    if (g.pages[to].name == "Bar") loadBarPresets();
     savePage();
     g.scroll = 0;
     g_scrollEl.over = 0;
@@ -6496,6 +6523,7 @@ int main(int argc, char** argv) {
                 else if (openingPage == "Niri") loadNiri();
                 else if (openingPage == "Mango") loadMango();
                 else if (openingPage == "Appearance") { loadThemes(); loadPresets(); }
+                else if (openingPage == "Bar") loadBarPresets();
             }
         }
         const auto now = Clock::now();
@@ -6558,7 +6586,7 @@ int main(int argc, char** argv) {
             if (mtimeOf(themesDir()) != g_themesStamp || g.val["colorMode"] != g_themesMode) loadThemes();
             else if (g.val["theme"] != g_accFor) loadThemeAccents();
         }
-        if (g.focusRow < 0 && g.dragHit < 0 && !g.drag.on && !tileEditing() && mtimeOf(configPath()) != g.configStamp) { loadConfig(); g.dirty = true; }
+        if (g.focusRow < 0 && g.dragHit < 0 && !g.drag.on && !tileEditing() && mtimeOf(configPath()) != g.configStamp) { loadConfig(); loadBarPresets(); g.dirty = true; }
         if (loadWidgetStates()) g.dirty = true;
         if (collagePickPoll()) g.dirty = true;
         tileZoomSend(false);

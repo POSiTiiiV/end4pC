@@ -31,6 +31,8 @@ Wallpapers are read from `~/Pictures/Wallpapers` by default (Settings > Desktop)
 
 With **Presets change the windows** on (it is off at first) a preset also sets the rounding, gaps, borders and blur of Hyprland. That goes to a file of the shell's own, `~/.local/state/end4pC/hypr-look.lua`, which the shell's `hyprland/end4pC.lua` loads; nothing in `~/.config/hypr` is written, and turning it off deletes the file.
 
+**Settings > Bar > Bar styles** has ready-made bars for the edge the bar sits on (top, bottom, left or right). One changes only the bar's shape, its widgets and their order; `presets.py --undo` or **Undo** in Appearance > Presets brings the old bar back. On the command line: `--apply "bars/Tidy split"`.
+
 **Community presets** lists the looks people made for the older end4-pC shell. Click one to download it and turn it into a preset of yours, as far as this shell can do the same; pictures are not downloaded.
 
 ```bash

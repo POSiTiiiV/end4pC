@@ -1,0 +1,38 @@
+{
+  "notchWidth": 0,
+  "dynamicIsland": 0,
+  "barBackground": 1,
+  "groupStyle": "free",
+  "groupSpacing": 3,
+  "groupFree": "",
+  "groupLooks": "",
+  "barSpacing": 4,
+  "dividerStyle": "dot",
+  "dividerSpacing": 8,
+  "dividerLooks": "",
+  "workspaceStyle": "gnome",
+  "barClock": "dot",
+  "clockDate": 1,
+  "resStyle": "text",
+  "resValue": 1,
+  "barStyle": "notch",
+  "widgetStyles": "activewindow=plain,keyboard=plain,network=plain,settings=plain,aiusage=plain,quickactions=plain,power=plain,tools=plain,launcher=plain,weather=plain,updates=plain,volume=plain,bluetooth=plain,drives=plain,privacy=plain,avatar=plain,battery=m3,notifications=dot,media=plain,visualizer=reflect",
+  "layout": {
+    "left": [
+      "workspaces"
+    ],
+    "center": [
+      "clock"
+    ],
+    "right": [
+      "network",
+      "battery",
+      "notifications"
+    ]
+  },
+  "_preset": {
+    "description": "One short piece in the middle, the rest is free",
+    "order": 6,
+    "positions": "top"
+  }
+}

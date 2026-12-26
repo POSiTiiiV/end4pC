@@ -1,0 +1,38 @@
+{
+  "notchWidth": 85,
+  "dynamicIsland": 0,
+  "barBackground": 1,
+  "groupStyle": "free",
+  "groupSpacing": 3,
+  "groupFree": "",
+  "groupLooks": "",
+  "barSpacing": 4,
+  "dividerStyle": "dot",
+  "dividerSpacing": 8,
+  "dividerLooks": "",
+  "workspaceStyle": "gnome",
+  "barClock": "dot",
+  "clockDate": 0,
+  "resStyle": "text",
+  "resValue": 1,
+  "barStyle": "island",
+  "islandRounding": 50,
+  "widgetStyles": "activewindow=plain,keyboard=plain,network=plain,settings=plain,aiusage=plain,quickactions=plain,power=plain,tools=plain,launcher=plain,weather=plain,updates=plain,volume=plain,bluetooth=plain,drives=plain,privacy=plain,avatar=plain,battery=m3,notifications=dot,media=plain,visualizer=reflect",
+  "layout": {
+    "left": [
+      "workspaces"
+    ],
+    "center": [
+      "clock"
+    ],
+    "right": [
+      "battery",
+      "notifications"
+    ]
+  },
+  "_preset": {
+    "description": "Only workspaces, time and battery",
+    "order": 7,
+    "positions": "top bottom"
+  }
+}

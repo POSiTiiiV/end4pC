@@ -1227,14 +1227,9 @@ std::string clkReadFile(const std::filesystem::path& p) {
     return v;
 }
 
-void clkSampleBattery(App& app) {
-    ClockPanel& P = app.clockP;
+void clkReadBattery(const App& app, ClockPanel& P) {
     P.batWatts = P.batHours = P.batHealth = -1;
     P.batCycles = -1;
-    P.profile = readPerfProfile();
-    P.lastBatPct = app.batPct;
-    P.lastBatChg = app.batCharging;
-    P.lastBatPlugged = app.batPlugged;
     std::error_code ec;
     for (const auto& e : std::filesystem::directory_iterator("/sys/class/power_supply", ec)) {
         if (clkReadFile(e.path() / "type") != "Battery" || clkReadFile(e.path() / "scope") == "Device" ||
@@ -1255,6 +1250,14 @@ void clkSampleBattery(App& app) {
         P.batCycles = static_cast<int>(num("cycle_count"));
         break;
     }
+}
+void clkSampleBattery(App& app) {
+    ClockPanel& P = app.clockP;
+    P.profile = readPerfProfile();
+    P.lastBatPct = app.batPct;
+    P.lastBatChg = app.batCharging;
+    P.lastBatPlugged = app.batPlugged;
+    clkReadBattery(app, P);
 }
 
 void clkSetProfile(App& app, const char* profile) {

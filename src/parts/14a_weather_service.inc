@@ -55,6 +55,8 @@ void wsSaveCache(const WeatherData& w) {
     for (const auto& h : w.hourly) out << h.hour << " " << h.temp << " " << h.code << " " << (h.day ? 1 : 0) << "\n";
     out << w.humidity << " " << w.wind << " " << w.sunrise << " " << w.sunset << " " << w.nDays << "\n";
     for (int i = 0; i < w.nDays; i++) out << w.days[i].year << " " << w.days[i].mon << " " << w.days[i].mday << " " << w.days[i].hi << " " << w.days[i].lo << " " << w.days[i].code << "\n";
+    out << "next " << w.utcOffset << " " << w.next.size() << "\n";
+    for (const auto& h : w.next) out << h.hour << " " << h.temp << " " << h.code << " " << (h.day ? 1 : 0) << " " << h.rain << " " << h.mm << "\n";
     out.close();
     std::filesystem::rename(tmpPath, wsCachePath(), ec);
 }
@@ -82,6 +84,17 @@ bool wsLoadCache(WeatherData& w) {
     if (!(in >> w.humidity >> w.wind >> w.sunrise >> w.sunset >> w.nDays) || w.nDays < 0 || w.nDays > 7) return false;
     for (int i = 0; i < w.nDays; i++)
         if (!(in >> w.days[i].year >> w.days[i].mon >> w.days[i].mday >> w.days[i].hi >> w.days[i].lo >> w.days[i].code)) return false;
+    std::string tag;
+    size_t n = 0;
+    if (in >> tag >> w.utcOffset >> n && tag == "next" && n <= 48) {
+        for (HourW h; n > 0; n--) {
+            int d = 1;
+            if (!(in >> h.hour >> h.temp >> h.code >> d >> h.rain >> h.mm)) break;
+            h.day = d != 0;
+            w.next.push_back(h);
+        }
+    }
+    if (w.next.empty()) w.fetched = 0;  // (written by an older version: ask again soon)
     w.ok = true;
     return true;
 }
@@ -145,7 +158,8 @@ std::string wsEncode(const std::string& s) {
     return o;
 }
 
-bool wsFetch(const std::string& cityCfg, const std::string& unit) {
+// The weather of a city ("": where the computer is), from the network.
+bool wsRead(const std::string& cityCfg, const std::string& unit, WeatherData& w) {
     std::string lat, lon, city;
     if (!cityCfg.empty()) {
         const std::string j = wsCurl("https://geocoding-api.open-meteo.com/v1/search?count=1&name=" + wsEncode(cityCfg));
@@ -158,12 +172,12 @@ bool wsFetch(const std::string& cityCfg, const std::string& unit) {
         wsScalar(j, "city", city);
     }
     const std::string j = wsCurl("https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon +
-        "&current=temperature_2m,apparent_temperature,weather_code,is_day,relative_humidity_2m,wind_speed_10m&hourly=temperature_2m,weather_code,is_day" +
+        "&current=temperature_2m,apparent_temperature,weather_code,is_day,relative_humidity_2m,wind_speed_10m&hourly=temperature_2m,weather_code,is_day,precipitation_probability,precipitation" +
         "&daily=temperature_2m_max,temperature_2m_min,weather_code,sunrise,sunset&forecast_days=7&timezone=auto" + std::string(unit == "fahrenheit" ? "&temperature_unit=fahrenheit" : ""));
     const std::string cur = wsObject(j, "current"), hourly = wsObject(j, "hourly"), daily = wsObject(j, "daily");
     std::string time, t, ft, code, day;
     if (cur.empty() || !wsScalar(cur, "time", time) || !wsScalar(cur, "temperature_2m", t) || !wsScalar(cur, "weather_code", code) || !wsScalar(cur, "is_day", day)) return false;
-    WeatherData w;
+    w = {};
     w.ok = true;
     w.city = city;
     w.unit = unit;
@@ -189,6 +203,12 @@ bool wsFetch(const std::string& cityCfg, const std::string& unit) {
         if (i >= ht.size() || i >= hv.size() || i >= hc.size() || i >= hd.size()) { w.hourly[k] = w.hourly[k - 1]; continue; }
         w.hourly[k] = {std::atoi(ht[i].c_str() + 11), std::atof(hv[i].c_str()), std::atoi(hc[i].c_str()), std::atoi(hd[i].c_str()) != 0};
     }
+    const auto hp = wsArray(hourly, "precipitation_probability"), hm = wsArray(hourly, "precipitation");
+    for (size_t i = idx; i < idx + 24 && i < ht.size() && i < hv.size() && i < hc.size() && i < hd.size(); i++)
+        w.next.push_back({std::atoi(ht[i].c_str() + 11), std::atof(hv[i].c_str()), std::atoi(hc[i].c_str()), std::atoi(hd[i].c_str()) != 0,
+                          i < hp.size() && hp[i] != "null" ? std::atoi(hp[i].c_str()) : -1, i < hm.size() ? std::atof(hm[i].c_str()) : 0});
+    std::string offset;
+    if (wsScalar(j, "utc_offset_seconds", offset)) w.utcOffset = std::atoi(offset.c_str());
     std::string hum, wnd;
     w.humidity = wsScalar(cur, "relative_humidity_2m", hum) ? std::atoi(hum.c_str()) : -1;
     w.wind = wsScalar(cur, "wind_speed_10m", wnd) ? std::atof(wnd.c_str()) : 0;
@@ -202,6 +222,11 @@ bool wsFetch(const std::string& cityCfg, const std::string& unit) {
         w.days[w.nDays++] = {std::atoi(dt[i].c_str()), std::atoi(dt[i].c_str() + 5) - 1, std::atoi(dt[i].c_str() + 8), std::atof(mx[i].c_str()), std::atof(mn[i].c_str()), std::atoi(dc[i].c_str())};
     }
     w.fetched = std::time(nullptr);
+    return true;
+}
+bool wsFetch(const std::string& cityCfg, const std::string& unit) {
+    WeatherData w;
+    if (!wsRead(cityCfg, unit, w)) return false;
     wsSaveCache(w);
     {
         std::lock_guard<std::mutex> lk(g_wsMx);

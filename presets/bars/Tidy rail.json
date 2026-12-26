@@ -1,0 +1,32 @@
+{
+  "notchWidth": 0,
+  "barBackground": 1,
+  "sideBarSpacing": 6,
+  "dividerStyle": "dot",
+  "dividerSpacing": 8,
+  "dividerLooks": "",
+  "barStyle": "hug",
+  "sideWidgetStyles": "activewindow=plain,keyboard=plain,network=plain,settings=plain,aiusage=plain,quickactions=plain,power=plain,tools=plain,launcher=plain,weather=plain,updates=plain,volume=plain,bluetooth=plain,drives=plain,privacy=plain,avatar=plain,battery=m3,notifications=dot,media=plain,visualizer=reflect,clock=pill,workspaces=m3,resources=filled",
+  "sideLayout": {
+    "left": [
+      "launcher",
+      "workspaces"
+    ],
+    "center": [
+      "resources"
+    ],
+    "right": [
+      "network",
+      "battery",
+      "divider",
+      "clock",
+      "notifications",
+      "avatar"
+    ]
+  },
+  "_preset": {
+    "description": "Workspaces first, numbers, then status and time",
+    "order": 9,
+    "positions": "left right"
+  }
+}
