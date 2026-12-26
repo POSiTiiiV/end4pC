@@ -197,7 +197,9 @@ cairo_surface_t* loadThumbSurface(const std::string& file) {
     g_object_unref(pb);
     cairo_surface_t* small = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, kTileW, kTileH);
     cairo_t* cr = mkcr(small);
-    cairo_scale(cr, double(kTileW) / bw, double(kTileH) / bh);
+    const double k = std::max(double(kTileW) / bw, double(kTileH) / bh);  // cover, never stretch
+    cairo_translate(cr, (kTileW - bw * k) / 2, (kTileH - bh * k) / 4);    // (tall photos: faces are near the top)
+    cairo_scale(cr, k, k);
     cairo_set_source_surface(cr, big, 0, 0);
     cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
     cairo_paint(cr);
