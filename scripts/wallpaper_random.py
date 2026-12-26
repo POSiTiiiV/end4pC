@@ -8,7 +8,9 @@
   wallpaper_random.py folders DIR...     set the folders
   wallpaper_random.py tiles              only the tiles of the collage that are set to random (the other picks do these too)
   wallpaper_random.py tile ID            only that tile
+  wallpaper_random.py layout TREE        set this layout, with pictures on its random tiles that have none
 """
+import fcntl
 import json
 import os
 import random
@@ -38,6 +40,8 @@ def toggle(saved, chip):
     kind, _, value = chip.partition(":")
     key = "types" if kind == "type" else "folders"
     old = saved.get(key) or []
+    if key == "folders" and value and value not in old:  # a folder has all that is under it: choosing one inside it (or around it) replaces it
+        old = [v for v in old if not value.startswith(v + "/") and not v.startswith(value + "/")]
     saved[key] = [] if not value else [v for v in old if v != value] if value in old else old + [value]
     return saved
 
@@ -64,7 +68,8 @@ def chips(saved, top, open_dir):
 
 
 def shuffle_tiles(node, files, only=None):
-    """Gives the random tiles ("rnd") pictures from `files`, all different while they last. True when something changed."""
+    """Gives the random tiles ("rnd") pictures from `files`, all different while they last. True when something changed.
+    only: None = all of them, an id = that tile, "empty" = those without a picture."""
     leaves, todo = [], [node]
     while todo:
         n = todo.pop()
@@ -72,25 +77,29 @@ def shuffle_tiles(node, files, only=None):
             leaves.append(n)
         else:
             todo += [n["a"], n["b"]]
-    turn = [n for n in leaves if n.get("rnd") and only in (None, n["id"])]
+    turn = [n for n in leaves if n.get("rnd") and (not n.get("img") if only == "empty" else only in (None, n["id"]))]
     fresh = [f for f in files if f not in {n.get("img") for n in leaves}] or files
     if not turn or not files:
         return False
     picks = random.sample(fresh, min(len(turn), len(fresh)))
     for i, n in enumerate(turn):
         n["img"] = picks[i % len(picks)]
+        for key in "xyz":  # (the part of the old picture that was seen)
+            n.pop(key, None)
     return True
 
 
-def shuffle_collage(files, only=None):
+def shuffle_collage(files, only=None, layout=None):
     """Returns the pictures now on the tiles, so the wallpaper itself can be another one."""
+    lock = open(STATE + ".collage-lock", "w")  # two shuffles at once: the second starts from what the first made
+    fcntl.flock(lock, fcntl.LOCK_EX)
     try:
         with open(os.path.expanduser("~/.local/share/end4pC/config.json")) as f:
             config = json.load(f)
-        tree = json.loads(config["collageTree"])
+        tree = json.loads(layout or config["collageTree"])
     except (OSError, ValueError, KeyError):
         return set()
-    if (config.get("collage") or only) and shuffle_tiles(tree, files, only):
+    if (config.get("collage") or only) and shuffle_tiles(tree, files, only) or layout:
         subprocess.run([SHELL, "set collageTree " + json.dumps(tree, ensure_ascii=False, separators=(",", ":"))])
     return {n for n in re.findall(r'"img": "([^"]+)"', json.dumps(tree, ensure_ascii=False))} if config.get("collage") else set()
 
@@ -120,11 +129,12 @@ def main(a):
             print("chip", kind, label, int(on), sep="\t")
         print("status", f"{len(files)} wallpapers for Shuffle and Super+Shift+W", sep="\t")
         return
-    if a[:1] in ([], ["pick"], ["tiles"], ["tile"]):
-        on_tiles = shuffle_collage(pool(saved.get("folders") or [top], ["image"]), int(a[1]) if a[:1] == ["tile"] else None)
-    if a[:1] in (["tiles"], ["tile"]):
+    if a[:1] in ([], ["pick"], ["tiles"], ["tile"], ["layout"]):
+        now = subprocess.run([SHELL, "wallpaper"], capture_output=True, text=True).stdout.strip()
+        images = [f for f in pool(saved.get("folders") or [top], ["image"]) if f != now]
+        on_tiles = shuffle_collage(images, int(a[1]) if a[:1] == ["tile"] else "empty" if a[:1] == ["layout"] else None, a[1] if a[:1] == ["layout"] else None)
+    if a[:1] in (["tiles"], ["tile"], ["layout"]):
         return
-    now = subprocess.run([SHELL, "wallpaper"], capture_output=True, text=True).stdout.strip()
     files = [f for f in files if f != now and f not in on_tiles] or [f for f in files if f != now]
     if not files:
         subprocess.run(["notify-send", "-a", "Wallpaper", "No wallpapers to pick from", "Nothing matches the Shuffle choices in the wallpaper picker (right-click Shuffle)."])

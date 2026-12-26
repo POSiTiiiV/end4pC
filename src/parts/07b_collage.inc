@@ -80,11 +80,12 @@ void pruneCollageCache(const App& app, const std::string& oldPath, const Collage
     std::erase_if(g_collageCache, [&](const auto& entry) { return !keep.count(entry.second.path); });
 }
 
-void paintCollageCover(cairo_t* cr, cairo_surface_t* img, double x, double y, double w, double h) {
+// shortcut: pictures are decoded at the size of the screen, so a big tile with a lot of zoom gets soft; decode at the zoom if that is ever seen
+void paintCollageCover(cairo_t* cr, cairo_surface_t* img, double x, double y, double w, double h, double fx = 0.5, double fy = 0.5, double zoom = 1) {
     const double iw = cairo_image_surface_get_width(img), ih = cairo_image_surface_get_height(img);
-    const double k = std::max(w / iw, h / ih);
+    const double k = std::max(w / iw, h / ih) * zoom;
     cairo_save(cr);
-    cairo_translate(cr, x + (w - iw * k) / 2, y + (h - ih * k) / 2);
+    cairo_translate(cr, x + (w - iw * k) * fx, y + (h - ih * k) * fy);
     cairo_scale(cr, k, k);
     cairo_set_source_surface(cr, img, 0, 0);
     cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
@@ -155,11 +156,12 @@ void collageRoundRectPath(cairo_t* cr, const CollageRect& r, double rad) {
     cairo_close_path(cr);
 }
 
-void paintCollageTile(cairo_t* cr, const CollageRect& r, double radius, cairo_surface_t* img) {
+void paintCollageTile(cairo_t* cr, const CollageTile& t, double radius, cairo_surface_t* img) {
+    const CollageRect& r = t.rect;
     cairo_save(cr);
     collageRoundRectPath(cr, r, std::min({radius, r.w / 2, r.h / 2}));
     cairo_clip(cr);
-    paintCollageCover(cr, img, r.x, r.y, r.w, r.h);
+    paintCollageCover(cr, img, r.x, r.y, r.w, r.h, t.fx, t.fy, t.zoom);
     cairo_restore(cr);
 }
 
@@ -184,7 +186,7 @@ bool paintCollage(cairo_t* cr, int w, int h, const std::string& wallpaper, const
     if (primary) paintCollageBackdrop(cr, w, h, primary.get(), spec.blur);
     for (const CollageTile& tile : tiles) {
         const CollageImage img = pictureOf(tile.img);
-        if (img) paintCollageTile(cr, tile.rect, spec.radius, img.get());
+        if (img) paintCollageTile(cr, tile, spec.radius, img.get());
     }
     return complete;
 }

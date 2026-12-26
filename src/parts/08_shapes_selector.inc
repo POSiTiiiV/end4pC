@@ -692,6 +692,50 @@ void rebuildSelectorList(App& app) {
     sel.hoverTile = -1;
 }
 
+// ---- the tree of folders in the sidebar ----------------------------------------------------------------------------------------------------------
+std::set<std::string> g_openDirs;  // the unfolded ones: kept until the shell restarts
+
+void readFolderTree(Selector& sel, const std::string& root) {
+    sel.dirRoot = root;
+    sel.dirKids.clear();
+    std::set<std::string> seen;
+    for (const std::string& p : sel.allFiles) {
+        if (p.rfind(root + "/", 0) != 0) continue;
+        for (std::string d = dirName(p); d.size() > root.size() && seen.insert(d).second; d = dirName(d)) sel.dirKids[dirName(d)].push_back(d);
+    }
+    for (auto& [dir, kids] : sel.dirKids) std::sort(kids.begin(), kids.end(), [](const std::string& a, const std::string& b) { return strcasecmp(a.c_str(), b.c_str()) < 0; });
+}
+bool isDirCat(const std::string& key) { return key.rfind("dir:", 0) == 0; }
+int dirDepth(const Selector& sel, const std::string& key) {
+    return static_cast<int>(std::count(key.begin(), key.end(), '/') - std::count(sel.dirRoot.begin(), sel.dirRoot.end(), '/')) - 1;
+}
+// Puts the folders that can be seen among the categories. A category that was folded away gives its place to the folder it is in.
+void layoutFolderRows(App& app) {
+    Selector& sel = app.sel;
+    const std::string was = sel.cats[std::clamp(sel.cat, 0, static_cast<int>(sel.cats.size()) - 1)].second;
+    sel.cats.erase(std::remove_if(sel.cats.begin(), sel.cats.end(), [](const auto& c) { return isDirCat(c.second); }), sel.cats.end());
+    std::vector<std::pair<std::string, std::string>> rows;
+    std::function<void(const std::string&)> add = [&](const std::string& dir) {
+        const auto kids = sel.dirKids.find(dir);
+        if (kids == sel.dirKids.end()) return;
+        for (const std::string& d : kids->second) {
+            rows.push_back({baseName(d, false), "dir:" + d});
+            if (g_openDirs.count(d)) add(d);
+        }
+    };
+    add(sel.dirRoot);
+    const auto online = std::find_if(sel.cats.begin(), sel.cats.end(), [](const auto& c) { return c.second.rfind("online:", 0) == 0; });
+    sel.cats.insert(online, rows.begin(), rows.end());
+    for (std::string key = was;; key = dirName(key)) {
+        const auto it = std::find_if(sel.cats.begin(), sel.cats.end(), [&](const auto& c) { return c.second == key; });
+        if (it == sel.cats.end() && isDirCat(key) && dirDepth(sel, key) > 0) continue;
+        const int now = it == sel.cats.end() ? 0 : static_cast<int>(it - sel.cats.begin());
+        if (now != sel.cat) { sel.cat = now; sel.navAnim.snap(now); }
+        if (key != was) rebuildSelectorList(app);
+        break;
+    }
+}
+
 bool isKpop(const std::string& provider) { return provider == "kpopping" || provider == "youtube"; }
 bool kpChipsShown(const Selector& sel) { return isKpop(sel.onlineProvider) || (sel.onlineProvider.empty() && sel.randomPanel); }
 std::vector<Rect> kpLayoutChips(const Selector& sel, const Rect& hero);
@@ -747,8 +791,9 @@ SelGeom selGeom(const Selector& sel) {
         const std::string& k = sel.cats[i].second;
         if (k.rfind("dir:", 0) == 0 && !seenDir) { seenDir = true; g.labels.push_back({y + 6, "FOLDERS"}); y += 32; }
         if (k.rfind("online:", 0) == 0 && !seenOnline) { seenOnline = true; g.labels.push_back({y + 6, "ONLINE"}); y += 32; }
-        g.nav.push_back({24, y, 192, 40});
-        y += 44;
+        const double rowH = isDirCat(k) && dirDepth(sel, k) > 0 ? 34 : 40;
+        g.nav.push_back({24, y, 192, rowH});
+        y += rowH + (rowH < 40 ? 2 : 4);
     }
     g.navMax = std::max(0.0, y + sel.navScroll - g.navBottom);
     if (kpChipsShown(sel)) {
@@ -972,6 +1017,8 @@ void drawSelector(App& app) {
         setSource(cr, app.color("secondary_container"));
         cairo_fill(cr);
     }
+    std::vector<std::string> picked;  // (the folders Shuffle picks from, while they are being chosen)
+    if (sel.randomPanel) for (const KpChip& c : sel.chips) if (c.on && isDirCat(c.type) && c.type.size() > 4) picked.push_back(c.type);
     for (size_t i = 0; i < G.nav.size(); i++) {
         const Rect& r = G.nav[i];
         const bool on = navSliding ? std::fabs(sel.navAnim.pos - static_cast<double>(i)) < 0.5 : static_cast<int>(i) == sel.cat;
@@ -987,8 +1034,23 @@ void drawSelector(App& app) {
         }
         const Color ink = app.color(on ? "on_secondary_container" : "on_surface_variant");
         const char* ic = kind == "all" ? "gallery" : kind == "fav" ? "star" : kind == "recent" ? "history" : kind.rfind("online:", 0) == 0 ? "global" : "folder";
-        drawIcon(cr, ic, r.x + 14, r.y + 10, 20, ink, on);
-        text(sel.cats[i].first, "Sans 10", r.x + 46, r.y + 11, app.color(on ? "on_secondary_container" : "on_surface"), 1.0, r.w - 58);
+        const bool dir = isDirCat(kind), kids = dir && sel.dirKids.count(kind.substr(4));
+        const int depth = dir ? dirDepth(sel, kind) : 0;
+        const double iy = r.y + (r.h - 20) / 2, tx = 46 + (depth > 0 ? 6 + 12 * (std::min(depth, 4) - 1) : 0);
+        if (dir && sel.randomPanel) {
+            const bool ticked = std::find(picked.begin(), picked.end(), kind) != picked.end();
+            const bool some = std::any_of(picked.begin(), picked.end(), [&](const std::string& p) { return p.rfind(kind + "/", 0) == 0; });
+            if (ticked || some) drawIcon(cr, ticked ? "check-circle" : "minus-circle", r.x + 14, iy, 20, app.color("primary"), ticked);
+            else {
+                cairo_new_path(cr);
+                cairo_arc(cr, r.x + 24, iy + 10, 8, 0, 2 * M_PI);
+                setSource(cr, ink, 0.6);
+                cairo_set_line_width(cr, 1.5);
+                cairo_stroke(cr);
+            }
+        } else if (depth == 0) drawIcon(cr, ic, r.x + 14, iy, 20, ink, on);
+        if (kids) drawIcon(cr, g_openDirs.count(kind.substr(4)) ? "alt-arrow-down" : "alt-arrow-right", r.x + r.w - 28, r.y + (r.h - 16) / 2, 16, ink);
+        text(sel.cats[i].first, "Sans 10", r.x + tx, r.y + (r.h - 18) / 2, app.color(on ? "on_secondary_container" : "on_surface"), 1.0, r.w - tx - (kids ? 32 : 12));
     }
     if (G.navMax > 0) {  // a thin bar says the list goes on
         const double trackH = G.navBottom - G.navTop, thumbH = std::max(24.0, trackH * trackH / (trackH + G.navMax));
@@ -1070,7 +1132,7 @@ void drawSelector(App& app) {
         text(title, "Sans Bold 26", tx, h.y + 72, white, 1.0, h.w - 56);
         std::string detail;
         if (sel.heroW > 0) detail = std::to_string(sel.heroW) + " × " + std::to_string(sel.heroH);
-        if (kpChipsShown(sel)) detail = sel.onlineProvider.empty() ? sel.kpStatus : ytUp ? "YouTube" : detail;
+        if (kpChipsShown(sel)) detail = sel.onlineProvider.empty() ? sel.kpStatus + (sel.dirKids.empty() || sel.kpStatus.empty() ? "" : "  ·  Tick folders on the left") : ytUp ? "YouTube" : detail;
         else if (!wallpaper.empty()) detail += (detail.empty() ? "" : "  ·  ") + baseName(dirName(wallpaper), false);
         text(detail, "Sans 10", tx, h.y + 112, white, 0.78, h.w - 56);
         if (hasOverrides && !kpChipsShown(sel)) {
@@ -1633,10 +1695,10 @@ void openSelector(App& app, const std::string& connector = {}) {
         for (const std::string& f : videos)
             if (std::find(sel.allFiles.begin(), sel.allFiles.end(), f) == sel.allFiles.end()) { sel.allFiles.push_back(f); sel.videoOnly.insert(f); }
     }
-    for (const std::string& dir : wallpaperFolders(root)) {
+    for (const std::string& dir : wallpaperFolders(root))
         for (const auto& f : collectWallpapersDeep(dir)) sel.allFiles.push_back(f);
-        if (app.cfg.selectorFolders == "sidebar") sel.cats.push_back({baseName(dir, false), "dir:" + dir});
-    }
+    sel.dirKids.clear();
+    if (app.cfg.selectorFolders == "sidebar") readFolderTree(sel, root);
     for (const auto& [id, name] : kOnlineProviders) sel.cats.push_back({name, "online:" + id});
     sortNewestFirst(sel.allFiles);
     sel.favs = readPathList(wpListFile("wallpaper-favorites.txt"));
@@ -1658,6 +1720,7 @@ void openSelector(App& app, const std::string& connector = {}) {
     sel.onlineError.clear();
     sel.modeT = sel.modeTarget = app.cfg.colorMode == "dark" ? 1 : 0;
     layoutSelector(app);
+    layoutFolderRows(app);
     rebuildSelectorList(app);
     sel.kbFocus = false;
     for (size_t i = 0; i < sel.files.size(); i++)
@@ -1905,6 +1968,24 @@ void openSelectorDestination(App& app, const std::string& connector) {
 void kpClick(App& app);
 void kpStripClick(App& app);
 void randomRun(const std::vector<std::string>& args);
+// A row of the sidebar. A folder opens and unfolds, its arrow (or a second click) only folds or unfolds; while Shuffle's folders are chosen a click ticks it.
+void navClick(App& app) {
+    Selector& sel = app.sel;
+    const std::string key = sel.cats[sel.hoverNav].second, dir = isDirCat(key) ? key.substr(4) : "";
+    const bool kids = !dir.empty() && sel.dirKids.count(dir);
+    const Rect r = selGeom(sel).nav[sel.hoverNav];
+    const bool arrow = kids && app.pointerX >= r.x + r.w - 36;
+    if (!dir.empty() && sel.randomPanel && !arrow) { randomRun({"chip", key, sel.browse}); return; }
+    if (arrow || (kids && sel.hoverNav == sel.cat)) { if (!g_openDirs.erase(dir)) g_openDirs.insert(dir); }
+    else {
+        selectCategory(app, sel.hoverNav);
+        if (kids) g_openDirs.insert(dir);
+    }
+    if (!kids) return;
+    layoutFolderRows(app);
+    sel.navScroll = std::clamp(sel.navScroll, 0.0, selGeom(sel).navMax);
+    selectorMotion(app);
+}
 void selectorClick(App& app) {
     Selector& sel = app.sel;
     // While it holds the keyboard, Hyprland sends every pointer event to this surface, even outside the panel
@@ -1972,7 +2053,7 @@ void selectorClick(App& app) {
             applyTheme(app, app.wallpaper);
         }
     } else if (sel.hoverNav >= 0) {
-        selectCategory(app, sel.hoverNav);
+        navClick(app);
     } else if (sel.hoverBtn >= 20 && sel.hoverBtn < 30) {
         const size_t i = static_cast<size_t>(sel.hoverBtn - 20);
         if (i < kWallhavenSorts.size() && kWallhavenSorts[i].second != sel.onlineSort) { sel.onlineSort = kWallhavenSorts[i].second; saveOnlinePrefs(sel); onlineSearch(app); }

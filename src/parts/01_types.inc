@@ -913,6 +913,8 @@ struct Selector {
     int gridY = 0;
     std::vector<std::pair<std::string, std::string>> cats;
     int cat = 0;
+    std::string dirRoot;  // the wallpaper folder, and the folders with pictures in each folder under it: the tree of the sidebar
+    std::map<std::string, std::vector<std::string>> dirKids;
     std::string query;
     size_t qCur = 0, qAnc = 0;
     textsel::Clicks qClicks;

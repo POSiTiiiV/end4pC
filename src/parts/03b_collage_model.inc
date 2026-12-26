@@ -198,6 +198,7 @@ struct CollageNode {
     bool leaf = true;
     int id = 0;
     std::string img;
+    double fx = 0.5, fy = 0.5, zoom = 1;  // the part of the picture that is seen: 0 left/top, 1 right/bottom
     bool vertical = true;
     double ratio = 0.5;
     std::unique_ptr<CollageNode> a, b;
@@ -231,7 +232,7 @@ bool checkCollageFields(const JsonValue& obj, std::initializer_list<const char*>
 }
 
 bool buildCollageLeaf(const JsonValue& v, CollageBuild& st, CollageNode& node) {
-    if (!checkCollageFields(v, {"t", "id", "img", "rnd"}, {"t", "id"}, st)) return false;
+    if (!checkCollageFields(v, {"t", "id", "img", "rnd", "x", "y", "z"}, {"t", "id"}, st)) return false;
     const JsonValue& id = *v.find("id");
     if (id.kind != JsonValue::Kind::Number || id.number != std::floor(id.number) || id.number < 1 || id.number > 999999)
         return collageFail(st, "a tile id is a whole number from 1");
@@ -241,6 +242,13 @@ bool buildCollageLeaf(const JsonValue& v, CollageBuild& st, CollageNode& node) {
     if (img && img->kind != JsonValue::Kind::String) return collageFail(st, "\"img\" is the path of a picture, as text (or empty)");
     const JsonValue* rnd = v.find("rnd");  // the tile gets a random picture at every Shuffle: wallpaper_random.py reads it, nothing here does
     if (rnd && rnd->kind != JsonValue::Kind::Number) return collageFail(st, "\"rnd\" is 1 or 0");
+    struct Part { const char* key; double* to; double lo, hi; };
+    for (const Part& p : {Part{"x", &node.fx, 0, 1}, Part{"y", &node.fy, 0, 1}, Part{"z", &node.zoom, 1, 4}}) {
+        const JsonValue* n = v.find(p.key);
+        if (!n) continue;
+        if (n->kind != JsonValue::Kind::Number || !(n->number >= p.lo && n->number <= p.hi)) return collageFail(st, "\"x\" and \"y\" are from 0 to 1, \"z\" (zoom) from 1 to 4");
+        *p.to = n->number;
+    }
     node.leaf = true;
     node.id = static_cast<int>(id.number);
     node.img = img ? img->text : "";
@@ -332,6 +340,7 @@ struct CollageRect {
 struct CollageTile {
     CollageRect rect;
     std::string img;
+    double fx = 0.5, fy = 0.5, zoom = 1;
 };
 struct CollageArea {
     double x0 = 0, y0 = 0, aw = 1, ah = 1, gap = 30;
@@ -357,7 +366,7 @@ void walkCollage(const CollageNode& n, const CollageRect& f, const CollageArea& 
     const double bottom = f.y + f.h > 1 - kCollageEdgeEps ? 0 : half;
     CollageRect rect{area.x0 + f.x * area.aw + left, area.y0 + f.y * area.ah + top,
                      std::max(1.0, f.w * area.aw - left - right), std::max(1.0, f.h * area.ah - top - bottom)};
-    out.push_back({rect, n.img});
+    out.push_back({rect, n.img, n.fx, n.fy, n.zoom});
 }
 
 std::vector<CollageTile> collageTiles(const CollageSpec& spec, int w, int h) {

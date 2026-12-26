@@ -123,9 +123,10 @@ std::string readFile(const std::string& path) {
 bool widgetEnabled(const std::string& name) {  // The shell writes these files under ~/.local/state; XDG_STATE_HOME is not followed.
     return readFile(homeDir() + "/.local/state/end4pC/" + name + ".txt").find("enabled\t1") != std::string::npos;
 }
-time_t mtimeOf(const std::string& path) {
+// In nanoseconds: the shell, a script and this window can all write within one second.
+long long mtimeOf(const std::string& path) {
     struct stat st{};
-    return stat(path.c_str(), &st) == 0 ? st.st_mtime : 0;
+    return stat(path.c_str(), &st) == 0 ? st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec : 0;
 }
 
 bool widgetEnabled(const std::string& name);
@@ -843,7 +844,7 @@ struct App {
     int animDir = 1;
     Clock::time_point animStart;
     double scroll = 0;
-    time_t colorsStamp = 0, configStamp = 0;
+    long long colorsStamp = 0, configStamp = 0;
     std::string iconStyle = "broken";
 
     double px = 0, py = 0;
@@ -5485,14 +5486,14 @@ void render() {
     }
     hidpi::present(g.surface, buf, hf, g.scale);
     g.dirty = false;
-    if (!g.drag.on && g.dragHit < 0 && g.animT >= 1) motion();
+    if (!g.drag.on && !g_tileDrag.on && g.dragHit < 0 && g.animT >= 1) motion();
 }
 
 void updateCursor() {
     if (!g.cursorMgr || !g.pointer) return;
     if (!g.cursorDev) g.cursorDev = wp_cursor_shape_manager_v1_get_pointer(g.cursorMgr, g.pointer);
     int shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT;
-    if ((g.drag.on && g.drag.moved) || (g_mapDrag.on && g_mapDrag.moved)) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRABBING;
+    if ((g.drag.on && g.drag.moved) || (g_mapDrag.on && g_mapDrag.moved) || (g_tileDrag.on && g_tileDrag.moved)) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRABBING;
     else if (g.hoverSide >= 0 || g.hoverClose || g.hoverWin || g.hoverSearch || g.hoverResult) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER;
     else if (g.hoverHit >= 0 && g.hoverHit < static_cast<int>(g.hits.size()))
         shape = g.hits[g.hoverHit].kind == Text ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_TEXT : (g.hits[g.hoverHit].kind == Widgets || (g.hits[g.hoverHit].kind == DisplayMap && g.hits[g.hoverHit].opt < 100)) ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRAB : WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER;
@@ -5727,6 +5728,7 @@ void mapClick(int opt) {
     }
 }
 void motion() {
+    if (g_tileDrag.on) { tileDragMotion(); updateCursor(); return; }
     if (g_mapDrag.on) { mapDragMotion(); return; }
     if (g.selDrag) { dragSelect(); return; }
     if (g.drag.on) { dragMotion(); return; }
@@ -5909,7 +5911,7 @@ void click() {
         g.dirty = true;
         return;
     }
-    if (h.kind == CollageLayout) { commitText(); clickCollage(h.opt); g.dirty = true; return; }
+    if (h.kind == CollageLayout) { commitText(); clickCollage(h.opt, h.r); g.dirty = true; return; }
     if (h.kind == Gallery) {
         commitText();
         if (h.opt >= 0 && h.opt < static_cast<int>(g_gal.size())) sendSet("avatarPicture", g_gal[h.opt]);
@@ -6207,6 +6209,7 @@ void onPButton(void*, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t
         return;
     }
     if (button != 0x110) return;
+    if (state != WL_POINTER_BUTTON_STATE_PRESSED && g_tileDrag.on) { tileDragFinish(); updateCursor(); return; }
     if (state != WL_POINTER_BUTTON_STATE_PRESSED && g_mapDrag.on) { mapDragFinish(); return; }
     if (state != WL_POINTER_BUTTON_STATE_PRESSED && g.selDrag) { g.selDrag = false; g.dirty = true; return; }
     if (state == WL_POINTER_BUTTON_STATE_PRESSED) click();
@@ -6237,6 +6240,9 @@ void onPAxis(void*, wl_pointer*, uint32_t, uint32_t axis, wl_fixed_t value) {
         g.dirty = true;
         return;
     }
+    if (g_tileDrag.on) return;
+    if (g.hoverHit >= 0 && g.hoverHit < static_cast<int>(g.hits.size()) && g.xkbState && xkb_state_mod_name_is_active(g.xkbState, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0)
+        if (const Hit& over = g.hits[g.hoverHit]; over.kind == CollageLayout && over.opt >= kCgOptBase) { tileZoom((over.opt - kCgOptBase) / kCgOptSub, -d / 45); return; }
     const Layout L = layoutPage(g.page);
     g_scrollEl.pos = g.scroll;
     g_scrollEl.max = maxScroll(L);
@@ -6415,7 +6421,7 @@ int main(int argc, char** argv) {
             const auto nextFrame = frameStart + std::chrono::milliseconds(16);
             timeout = std::clamp<long>(std::chrono::ceil<std::chrono::milliseconds>(nextFrame - before).count(), 0, 16);
         }
-        else if (g.focusRow >= 0 || g.searchOpen || g.createPid > 0 || g.updChecking || collagePickBusy()) timeout = 200;
+        else if (g.focusRow >= 0 || g.searchOpen || g.createPid > 0 || g.updChecking || collagePickBusy() || tileEditing()) timeout = 200;
         if (g_sysBundle.valid() || g_aboutPending.valid() || g_avatarPending.valid()) timeout = std::min(timeout, 32);
         if (g.repeatKey) timeout = std::min<long>(timeout, std::max<long>(1, std::chrono::duration_cast<std::chrono::milliseconds>(g.repeatAt - before).count()));
 
@@ -6497,9 +6503,10 @@ int main(int argc, char** argv) {
             if (mtimeOf(themesDir()) != g_themesStamp || g.val["colorMode"] != g_themesMode) loadThemes();
             else if (g.val["theme"] != g_accFor) loadThemeAccents();
         }
-        if (g.focusRow < 0 && g.dragHit < 0 && !g.drag.on && mtimeOf(configPath()) != g.configStamp) { loadConfig(); g.dirty = true; }
+        if (g.focusRow < 0 && g.dragHit < 0 && !g.drag.on && !tileEditing() && mtimeOf(configPath()) != g.configStamp) { loadConfig(); g.dirty = true; }
         if (loadWidgetStates()) g.dirty = true;
         if (collagePickPoll()) g.dirty = true;
+        tileZoomSend(false);
         if (refreshUptime()) g.dirty = true;
         if (refreshHostname()) g.dirty = true;
         if (g.pages[g.page].about && g_sys.loaded && now - g_sys.stamp > std::chrono::seconds(3)) { refreshSysLive(g_sys); g.dirty = true; }
@@ -6528,6 +6535,7 @@ int main(int argc, char** argv) {
         if (g_scrollEl.step() | g_searchEl.step()) g.dirty = true;
         if (g.dirty) { frameStart = Clock::now(); render(); }
     }
+    tileZoomSend(true);
 
     if (g.focusRow >= 0) commitText();
     for (auto& frame : g_settingsMenuFrames) frame.clear();
