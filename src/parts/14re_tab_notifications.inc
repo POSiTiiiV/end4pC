@@ -191,7 +191,7 @@ void dashNotificationsPaint(DashCtx& X) {
         cairo_fill_preserve(cr);
         setSource(cr, app.color("on_secondary_container"), X.hot(kNtClear) ? 0.1 : 0);
         cairo_fill(cr);
-        drawIcon(cr, "delete_sweep", cx + 14, 14, 18, app.color("on_secondary_container"), true);
+        drawIcon(cr, "broom", cx + 14, 14, 18, app.color("on_secondary_container"), true);
         X.text(clear, 13, true, cx + 38, 23, "on_secondary_container");
     }
 

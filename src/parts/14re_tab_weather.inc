@@ -390,7 +390,7 @@ bool dashWxTick(App& app) {
 }
 void dashWxShow(App& app, bool on) {
     DashWx& S = g_dashWx;
-    weatherSvcWant(app, inBarLayout(app, "weather") || app.weather.open());  // (this tab counts by itself: 14a_weather_service.inc)
+    weatherSvcWant(app, inBarLayout(app, "weather") || app.weather.open() || (app.deskClock.open() && app.cfg.clockStyle == "daily"));  // (this tab counts by itself: 14a_weather_service.inc)
     S.field = {};
     if (!on) return;
     if (!S.read) {

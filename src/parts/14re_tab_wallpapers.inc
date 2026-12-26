@@ -218,7 +218,7 @@ void wpLooks(DashCtx& X) {
     X.textIn(scheme.empty() ? i18n::tr("From the theme") : i18n::tr(schemeLabel(scheme).c_str()), 12, false, kWpRx + 70, 193, "on_surface_variant", kWpRw - 72, 1, 2);
 
     X.text(i18n::tr("Theme"), 12, true, kWpRx + 2, 309, "on_surface");
-    constexpr double tw = 76, th = 66, ty = kWpH - th;
+    constexpr double tw = 96, th = 66, ty = kWpH - th;
     const size_t n = S.themes.size() + 1;
     S.themeMax = std::max(0.0, n * (tw + 6) - 6 - kWpRw);
     S.themeX = std::clamp(S.themeX, 0.0, S.themeMax);
@@ -240,7 +240,7 @@ void wpLooks(DashCtx& X) {
         cairo_fill(cr);
         if (T) for (int k = 0; k < 3; k++) {
             cairo_new_path(cr);
-            cairo_arc(cr, x + 20 + k * 18, ty + 22, 7, 0, 2 * M_PI);
+            cairo_arc(cr, x + tw / 2 + (k - 1) * 20, ty + 22, 7, 0, 2 * M_PI);
             setSource(cr, T->c[static_cast<size_t>(k) + 1]);
             cairo_fill(cr);
         }
@@ -327,7 +327,7 @@ void dashWallpapersClick(App& app, int id, double, double, uint32_t button) {
 }
 bool dashWallpapersScroll(App&, int id, int dir) {
     DashWp& S = g_dashWp;
-    if (id >= kWpTheme && id < kWpScreen) S.themeX = std::clamp(S.themeX + dir * 82.0, 0.0, S.themeMax);
+    if (id >= kWpTheme && id < kWpScreen) S.themeX = std::clamp(S.themeX + dir * 102.0, 0.0, S.themeMax);
     else if (id >= kWpPic || id < 0) { if (S.max <= 0) return false; S.scroll = std::clamp(S.scroll + dir * 57.0, 0.0, S.max); }
     else return false;
     return true;
@@ -401,6 +401,7 @@ void dashWallpapersShow(App& app, bool on) {
             for (std::string& p : readPathList(wpListFile(file))) if (p[0] == '/' && access(p.c_str(), R_OK) == 0) to->push_back(std::move(p));
         return L;
     });
+    S.schemes = dmSchemeColors();  // (those of the last time, until the new ones are worked out)
     dashWallpapersTick(app);
 }
 const DashTab kDashWallpapers{"wallpapers", "gallery", "Wallpapers", kWpW, kWpH, dashWallpapersPaint, dashWallpapersClick, nullptr, dashWallpapersScroll, dashWallpapersKey, dashWallpapersTick, dashWallpapersShow};
