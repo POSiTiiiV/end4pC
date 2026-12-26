@@ -280,7 +280,7 @@ void todoLoadBoard(Todo& T) {
             if (known[i] || T.items[i].text.compare(0, std::string::npos, line, static_cast<size_t>(n) + 1) != 0) continue;
             known[i] = true;
             T.items[i].doing = doing != 0;
-            if (due > 19000000) T.items[i].due = due;
+            if (whentext::isDay(due / 10000, due / 100 % 100, due % 100)) T.items[i].due = due;
             break;
         }
     }

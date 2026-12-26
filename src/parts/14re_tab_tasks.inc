@@ -16,11 +16,12 @@ struct TasksTab {
 TasksTab g_tasks;
 enum { kTkView = 1, kTkAdd = 5, kTkAddGo, kTkUndo, kTkEdit, kTkRow = 1000, kTkCheck = 2000, kTkFocus = 3000, kTkPen = 4000, kTkDrop = 5000 };
 constexpr double kTkH = 380, kTkTop = 60, kTkRowH = 44, kTkSlot = 48, kTkListW = 616, kTkCardH = 56, kTkCardSlot = 62, kTkHead = 46, kTkColW = 268;
+constexpr size_t kTkMost = 1000;  // shortcut: a list longer than this shows its first thousand (the ids above), page it if anybody gets there
 
 int tkColumn(const TodoItem& t) { return t.done ? 2 : t.doing ? 1 : 0; }
 std::vector<size_t> tkOf(const Todo& T, int column) {
     std::vector<size_t> out;
-    for (size_t i = 0; i < T.items.size(); i++) if (tkColumn(T.items[i]) == column) out.push_back(i);
+    for (size_t i = 0; i < std::min(T.items.size(), kTkMost); i++) if (tkColumn(T.items[i]) == column) out.push_back(i);
     return out;
 }
 void tkSave(App& app) { deskSave(app.todo); deskDraw(app, app.todo); }
@@ -32,11 +33,16 @@ int tkEdited(const std::vector<TodoItem>& items) {
     for (size_t i = 0; i < items.size(); i++) if (items[i].text == K.editing) return static_cast<int>(i);
     return -1;
 }
+std::string tkEditText(const TodoItem& t) {  // its text, with the day it is due
+    char day[40] = "";
+    if (t.due) std::snprintf(day, sizeof day, " %04d-%02d-%02d", t.due / 10000, t.due / 100 % 100, t.due % 100);
+    return t.text + day;
+}
 void tkEditDone(App& app, bool keep) {
     const int i = tkEdited(app.todo.items);
     g_tasks.edit.focus = false;
     const whentext::When W = whentext::parse(g_tasks.edit.text, clkLocalTm(), true);
-    if (i < 0 || !keep || W.title.empty()) return;
+    if (i < 0 || !keep || W.title.empty() || g_tasks.edit.text == tkEditText(app.todo.items[static_cast<size_t>(i)])) return;  // (nothing was typed: a "tomorrow" in an old text stays there)
     app.todo.items[static_cast<size_t>(i)].text = W.title;
     app.todo.items[static_cast<size_t>(i)].due = W.day;
     tkSave(app);
@@ -68,7 +74,13 @@ void tkPaintCheck(DashCtx& X, const TodoItem& t, int i, double cx, double cy, co
     shapePath(X.cr, t.done ? "Cookie9Sided" : "Circle", cx - 11, cy - 11, 22);
     setSource(X.cr, X.app.color(accent), t.done ? 1 : X.hot(kTkCheck + i) ? 0.45 : 0.22);
     cairo_fill(X.cr);
-    if (t.done || X.hot(kTkCheck + i)) drawIcon(X.cr, "check-read", cx - 7, cy - 7, 14, X.app.color(t.done ? onAccent : accent), true);
+    if (!t.done && !X.hot(kTkCheck + i)) return;
+    cairo_move_to(X.cr, cx - 4.5, cy + 0.5); cairo_rel_line_to(X.cr, 3, 3); cairo_rel_line_to(X.cr, 6, -6.5);
+    cairo_set_line_width(X.cr, 2);
+    cairo_set_line_cap(X.cr, CAIRO_LINE_CAP_ROUND);
+    cairo_set_line_join(X.cr, CAIRO_LINE_JOIN_ROUND);
+    setSource(X.cr, X.app.color(t.done ? onAccent : accent));
+    cairo_stroke(X.cr);
 }
 void tkPaintRow(DashCtx& X, const TodoItem& t, int i, double x, double y, double w, bool lifted) {
     if (i == tkEdited(X.app.todo.items)) { dashFieldPaint(X, g_tasks.edit, kTkEdit, "pen", "", x, y, w, kTkRowH); return; }
@@ -84,7 +96,7 @@ void tkPaintRow(DashCtx& X, const TodoItem& t, int i, double x, double y, double
 void tkPaintList(DashCtx& X) {
     TasksTab& K = g_tasks;
     const std::vector<TodoItem>& items = X.app.todo.items;
-    const int n = static_cast<int>(items.size()), fits = static_cast<int>((X.h - kTkTop + kTkSlot - kTkRowH) / kTkSlot);
+    const int n = static_cast<int>(std::min(items.size(), kTkMost)), fits = static_cast<int>((X.h - kTkTop + kTkSlot - kTkRowH) / kTkSlot);
     K.scroll[0] = std::clamp(K.scroll[0], 0, std::max(0, n - fits));
     const bool drag = K.moved && K.from >= 0 && K.from < n;
     std::vector<int> order;
@@ -235,10 +247,7 @@ void dashTasksClick(App& app, int id, double, double, uint32_t button) {
     else if (id >= kTkPen || id < kTkCheck) {
         K.editing = items[i].text;
         K.editAt = i;
-        const int due = items[i].due;
-        char day[16] = "";
-        if (due) std::snprintf(day, sizeof day, " %04d-%02d-%02d", due / 10000, due / 100 % 100, due % 100);
-        K.edit = {K.editing + day, true, false};
+        K.edit = {tkEditText(items[i]), true, false};
     }
     else if (id >= kTkFocus) focusStart(app, items[i].text);
     else { items[i].done = !items[i].done; tkSave(app); }
@@ -268,9 +277,10 @@ void dashTasksDrag(App& app, int id, double x, double y, bool done) {
         TodoItem t = items[static_cast<size_t>(K.from)];
         items.erase(items.begin() + K.from);
         size_t at = static_cast<size_t>(K.target);
-        if (K.view == 1) {  // before the card that is there now, or after the last one of the column
+        if (K.view == 1) {  // between the cards it was dropped between; its place in the list changes no more than that needs
             const std::vector<size_t> in = tkOf(app.todo, K.column);
-            at = in.empty() ? items.size() : at < in.size() ? in[at] : in.back() + 1;
+            const size_t slot = std::min(at, in.size());
+            at = std::clamp(static_cast<size_t>(K.from), slot ? in[slot - 1] + 1 : 0, slot < in.size() ? in[slot] : items.size());
             t.done = K.column == 2;
             if (!t.done) t.doing = K.column == 1;
         }
