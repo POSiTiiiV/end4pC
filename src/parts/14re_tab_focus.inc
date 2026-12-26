@@ -33,9 +33,9 @@ void focusStart(App& app, const std::string& name) {
     if (T.running) clkKeep(T); else clkToggle(T);
     focusView(app, 0);
 }
-std::string focusSpan(double secs) {  // "1 h 25", "40 min"
+std::string focusSpan(double secs) {  // "1 h 05", "40 min"
     const int m = static_cast<int>(secs / 60);
-    return m < 60 ? std::to_string(m) + " min" : std::to_string(m / 60) + " h" + (m % 60 ? " " + std::to_string(m % 60) : "");
+    return m < 60 ? std::to_string(m) + " min" : std::to_string(m / 60) + " h" + (m % 60 ? (m % 60 < 10 ? " 0" : " ") + std::to_string(m % 60) : "");
 }
 
 void focusPaintPomodoro(DashCtx& X) {
@@ -79,9 +79,8 @@ void focusPaintPomodoro(DashCtx& X) {
         const double py = y + i * 58;
         const bool on = i == now;
         X.hit(kFoPhase + i, x, py, rw, 52);
+        X.card(x, py, rw, 52, on ? accent : "surface_container_high", on ? 26 : 16);
         roundedRect(X.cr, x, py, rw, 52, on ? 26 : 16);
-        setSource(X.cr, X.app.color(on ? accent : "surface_container_high"));
-        cairo_fill_preserve(X.cr);
         const char* c = on ? onAccent : "on_surface";
         setSource(X.cr, X.app.color(c), X.down(kFoPhase + i) ? 0.14 : X.hot(kFoPhase + i) ? 0.08 : 0);
         cairo_fill(X.cr);
@@ -177,10 +176,8 @@ void focusPaintStopwatch(DashCtx& X) {
     planTime(X, focusTenths(t), px * 0.45, 30 + dw, y + 112 + px * 0.2, 0, "on_tertiary_container", 0, 0.75);
     const double gy = y + h - 80;
     planButton(X, kFoSwGo, 24, gy, 200, 56, T.swRunning ? "pause" : "play", i18n::tr(T.swRunning ? "Pause" : t > 0 ? "Resume" : "Start"), "tertiary", "on_tertiary");
-    if (t > 0) {
-        planButton(X, kFoSwLap, 232, gy, 120, 56, "flag", i18n::tr("Lap"), "surface", "on_surface");
-        planButton(X, kFoSwReset, 360, gy, 72, 56, "restart", "", "surface", "on_surface");
-    }
+    if (T.swRunning) planButton(X, kFoSwLap, 232, gy, 120, 56, "flag", i18n::tr("Lap"), "surface", "on_surface");
+    if (t > 0) planButton(X, kFoSwReset, T.swRunning ? 360 : 232, gy, 72, 56, "restart", "", "surface", "on_surface");
     const double x = w + 12, rw = X.w - x, slot = 48;
     X.card(x, y, rw, h, "surface_container_high", 28);
     X.text(i18n::tr("Laps"), 16, true, x + 20, y + 28, "on_surface");
@@ -328,6 +325,7 @@ void focusAddTimer(App& app) {
     std::string length, name;
     in >> length;
     std::getline(in, name);
+    if (name.rfind(" min", 0) == 0 && (name.size() == 4 || name[4] == ' ')) name.erase(0, 4);  // ("5 min tea")
     if (!length.empty() && length.find_first_not_of("0123456789") == std::string::npos) length += "m";  // (a number alone is minutes here)
     if (std::atoi(timersCommand(app, "timer", "add " + length + name).c_str()) <= 0) return;
     F.timer.text.clear();

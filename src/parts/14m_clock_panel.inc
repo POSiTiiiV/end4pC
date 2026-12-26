@@ -92,7 +92,9 @@ void clkRestore(ClockTimer& T) {
     if (!length(n.focus) || !length(n.shortBreak) || !length(n.longBreak) || n.cycle < 0 || n.cycle >= n.cycles || !(n.left >= 0 && n.left <= 4 * 3600) || !(n.done >= 0)) return;
     in.ignore();
     std::getline(in, n.task);
-    if (n.running) n.end = steady_clock::now() + milliseconds(std::clamp(end - duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count(), 0LL, static_cast<long long>(n.left * 1000)));
+    const long long left = end - duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
+    if (n.running && left < -60000) { n.running = false; n.left = clkLap(n); }  // (it ended while the computer was off: it does not go on by itself the next day)
+    if (n.running) n.end = steady_clock::now() + milliseconds(std::clamp(left, 0LL, static_cast<long long>(n.left * 1000)));
     T = n;
 }
 

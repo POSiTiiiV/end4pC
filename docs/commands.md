@@ -127,7 +127,7 @@ end4pC "timer add 25:00 pomodoro"     # 5m, 1h30m, 90 (seconds) or MM:SS
 end4pC "timer extend 1 5m"             # five more minutes for timer 1
 end4pC "timer pause|resume|reset|remove|clear|list"
 end4pC "stopwatch start|pause|reset|lap|get"
-end4pC "reminder add 08:30 weekdays stand up"   # once | daily | weekdays | YYYY-MM-DD
+end4pC "reminder add 08:30 weekdays stand up"   # once | daily | weekdays | on:mon,wed | YYYY-MM-DD
 end4pC "reminder remove|toggle|list"
 ```
 
