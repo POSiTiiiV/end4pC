@@ -20,6 +20,8 @@ struct FakePlayer {
         return sd_bus_reply_method_return(message, "");
     }
     static int get(sd_bus*, const char*, const char*, const char* property, sd_bus_message* reply, void*, sd_bus_error*) {
+        if (std::string(property) == "Shuffle") return sd_bus_message_append(reply, "b", 1);
+        if (std::string(property) == "LoopStatus") return sd_bus_message_append(reply, "s", "Track");
         if (std::string(property) == "Volume") return sd_bus_message_append(reply, "d", 0.2);
         // Include an unrelated variant before trackid to exercise dictionary traversal.
         return sd_bus_message_append(reply, "a{sv}", 2, "xesam:title", "s", "Song", "mpris:trackid", "o", "/test/current_track");
@@ -28,6 +30,14 @@ struct FakePlayer {
         double level = 0;
         if (sd_bus_message_read(value, "d", &level) < 0) return -EINVAL;
         static_cast<FakePlayer*>(data)->record("volume\n" + std::to_string(level));
+        return 1;
+    }
+    static int mode(sd_bus*, const char*, const char*, const char* property, sd_bus_message* value, void* data, sd_bus_error*) {
+        const bool shuffle = std::string(property) == "Shuffle";
+        int on = 0;
+        const char* word = "";
+        if ((shuffle ? sd_bus_message_read(value, "b", &on) : sd_bus_message_read(value, "s", &word)) < 0) return -EINVAL;
+        static_cast<FakePlayer*>(data)->record(shuffle ? "shuffle\n" + std::to_string(on) : "loop\n" + std::string(word));
         return 1;
     }
     FakePlayer(std::string name, const std::filesystem::path& logPath) : instance(std::move(name)), log(logPath) {
@@ -45,6 +55,8 @@ struct FakePlayer {
                 SD_BUS_METHOD("SetPosition", "ox", "", method, SD_BUS_VTABLE_UNPRIVILEGED),
                 SD_BUS_PROPERTY("Metadata", "a{sv}", get, 0, 0),
                 SD_BUS_WRITABLE_PROPERTY("Volume", "d", get, volume, 0, 0),
+                SD_BUS_WRITABLE_PROPERTY("Shuffle", "b", get, mode, 0, 0),
+                SD_BUS_WRITABLE_PROPERTY("LoopStatus", "s", get, mode, 0, 0),
                 SD_BUS_VTABLE_END
             };
             if (sd_bus_open_user(&bus) < 0 ||

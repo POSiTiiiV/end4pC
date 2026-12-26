@@ -120,6 +120,9 @@ endif
 # The Freeform board of the Tools window: shapes, concept links, undo and the file form (src/freeform.h): `meson test -C build`, or tests/freeform/run.sh
 test('freeform', executable('freeform-test', 'tests/freeform/test_freeform.cpp', install: false))
 
+# The widget grid of the dashboard's Home tab (src/dashgrid.h): `meson test -C build dashgrid`
+test('dashgrid', executable('dashgrid-test', 'tests/desk/test_dashgrid.cpp', install: false))
+
 # The per-monitor hot corner rules (src/hotcorners.h): `meson test -C build`, or tests/hotcorners/run.sh
 test('hotcorners', executable('hotcorners-test', 'tests/hotcorners/test_hotcorners.cpp', install: false))
 

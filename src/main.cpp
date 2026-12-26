@@ -16,6 +16,7 @@
 #include "bubble.h"
 #include "elastic.h"
 #include "tabanim.h"
+#include "dashgrid.h"
 #include "deskplace.h"
 #include "textsel_pango.h"
 #include "settingsearch.h"
@@ -168,7 +169,6 @@ namespace {
 #include "parts/14p_audio_menu.inc"
 #include "parts/14q_bt_menu.inc"
 #include "parts/14r_island_card.inc"
-#include "parts/14rd_dashboard.inc"
 #include "parts/14r_identify.inc"
 #include "parts/14t_accessibility.inc"
 #include "parts/14u_timers.inc"
@@ -188,6 +188,7 @@ namespace {
 #include "parts/14z_desk_viz.inc"
 #include "parts/14zb_text_widget.inc"
 #include "parts/14zf_tile_edit.inc"
+#include "parts/14rd_dashboard.inc"
 #include "parts/15_input.inc"
 #include "parts/16_registry_ipc.inc"
 }

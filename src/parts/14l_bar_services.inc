@@ -51,6 +51,7 @@ void aiLoop() {
 }
 
 void aiSvcWant(const App& app, bool want) {
+    want = want || dashShows("home");
     const bool wantResets = want && app.cfg.aiCodex && app.cfg.aiCodexResets;
     const bool changed = g_aiResetsWanted.exchange(wantResets) != wantResets;
     const bool visibilityChanged = g_aiWanted.exchange(want) != want;
