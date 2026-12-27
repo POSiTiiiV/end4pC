@@ -520,7 +520,7 @@ void dashShelfClick(App& app, int id, double, double, uint32_t button) {
     else if (part == ShPath) { copyToClipboard(i.value); shelfSay(id); }
     else if (part == ShPhone) std::thread([path = i.value, id] {  // straight to a phone that KDE Connect reaches, else with a QR code
         const std::string name = phoneSend("any", {path});
-        dashPost([=](App&) { if (name.empty()) shelfSend(path); else shelfSay(id + ShPhone); });
+        dashPost([=](App&) { if (name.empty()) shelfSend(path); else shelfSay(id); });
     }).detach();
 }
 void dashShelfDrag(App& app, int id, double x, double y, bool done) {
