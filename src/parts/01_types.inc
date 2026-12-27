@@ -1950,6 +1950,7 @@ struct App {
     std::chrono::steady_clock::time_point vizNext{};
     int workspace = 1;  // fed by Hyprland socket2
     std::set<int> occupied;
+    std::set<int> tiled;  // the ones the smart dock hides on: floating windows do not count
     int wsCount = 0;
     // The workspace each screen (connector) has in use. The focused one is in `workspace`; this keeps the others right when the
     // bar of a screen that is not in focus draws its workspaces.

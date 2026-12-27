@@ -88,8 +88,8 @@ void dockUpright(cairo_t* cr, const DockState& D, double cx, double cy, Paint pa
     cairo_restore(cr);
 }
 
-// Auto-hide has three modes: 0 off, 1 always hides, 2 smart: the dock shows while the workspace in view has no windows and hides when one is open.
-// (In modes 1 and 2 the dock never takes room from the windows: it is on top, and it is only ever visible over an empty workspace or under the pointer.)
+// Auto-hide has three modes: 0 off, 1 always hides, 2 smart: the dock shows while the workspace in view has no windows, or only floating ones.
+// (In modes 1 and 2 the dock never takes room from the windows: it is on top, and it is only ever visible over a workspace without tiled windows or under the pointer.)
 // A special workspace (scratchpad) open on the dock's own screen covers it, so it counts like a window.
 bool dockScreenHasSpecial(const App& app) {
     std::string connector = app.cfg.dockScreen;
@@ -101,7 +101,7 @@ bool dockScreenHasSpecial(const App& app) {
 
 bool dockWantsHidden(const App& app) {
     if (app.cfg.dockAutoHide == 1) return true;
-    return app.cfg.dockAutoHide == 2 && (app.occupied.count(app.workspace) > 0 || dockScreenHasSpecial(app));
+    return app.cfg.dockAutoHide == 2 && (app.tiled.count(app.workspace) > 0 || dockScreenHasSpecial(app));
 }
 
 int dockPeakPx(const App& app) {

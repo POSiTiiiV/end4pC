@@ -164,6 +164,17 @@ inline OccupiedWorkspaces occupiedWorkspaces(std::string_view json) {
     return out;
 }
 
+// Workspaces with a window that fills room: tiled, or a floating one made big (from "j/clients").
+inline std::set<int> tiledWorkspaces(std::string_view json) {
+    std::set<int> ids;
+    detail::forObjects(json, [&](std::string_view obj) {
+        if (detail::field(obj, "mapped").starts_with("false")) return;
+        if (detail::field(obj, "floating").starts_with("true") && detail::intField(obj, "fullscreen") == 0) return;
+        if (const int id = detail::intField(detail::objectField(obj, "workspace"), "id"); id != 0) ids.insert(id);
+    });
+    return ids;
+}
+
 inline size_t closedSpecialCount(const MonitorWorkspaces& monitors, const std::set<std::string>& occupied) {
     return std::count_if(occupied.begin(), occupied.end(), [&](const auto& name) {
         return !monitors.openSpecialKeys.contains(name);

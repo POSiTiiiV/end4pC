@@ -132,12 +132,24 @@ static void occupiedSpecialWorkspaces() {
     CHECK(closedSpecialCount(both, {}) == 0);
 }
 
+static void floatingWindowsLeaveRoom() {
+    CHECK(tiledWorkspaces(R"([
+        {"mapped":true,"floating":false,"fullscreen":0,"title":"{\"floating\":true}","workspace":{"address":"1","id":1,"name":"1"}},
+        {"mapped":true,"floating":true,"fullscreen":0,"workspace":{"id":1,"name":"1"}},
+        {"mapped":true,"floating":true,"fullscreen":0,"workspace":{"id":2,"name":"2"}},
+        {"mapped":true,"floating":true,"fullscreen":1,"workspace":{"id":3,"name":"3"}},
+        {"mapped":false,"floating":false,"fullscreen":0,"workspace":{"id":4,"name":"4"}}
+    ])") == (std::set<int>{1, 3}));
+    CHECK(tiledWorkspaces("[]").empty());
+}
+
 int main() {
     groups();
     parsing();
     specialWorkspaces();
     specialLaunchTarget();
     occupiedSpecialWorkspaces();
+    floatingWindowsLeaveRoom();
     std::printf("%d checks, %d failed\n", g_run, g_fail);
     return g_fail ? 1 : 0;
 }

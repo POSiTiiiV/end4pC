@@ -345,8 +345,9 @@ void refreshOccupied(App& app) {
         auto occupied = wsmon::occupiedWorkspaces(json);
         app.occupied = std::move(occupied.ids);
         app.occupiedSpecial = std::move(occupied.special);
+        app.tiled = wsmon::tiledWorkspaces(hyprRequest("j/clients"));
         app.closedSpecial = wsmon::closedSpecialCount(app.monitorWorkspaces, app.occupiedSpecial);
-    } else app.occupied = wmOccupiedWorkspaces();
+    } else app.tiled = app.occupied = wmOccupiedWorkspaces();
     app.wsCount = wmWorkspaceCount();
     if (wmKind() == Wm::Mango && app.wsCount > app.cfg.workspaces) app.wsCount = app.cfg.workspaces;  // the bar shows the configured number of tags (of tag_num)
 }
@@ -506,7 +507,8 @@ void wmClassifyEvent(const std::string& line, WmEvents& e, std::string& hyprActi
         return;
     }
     const auto starts = [&line](const char* p) { return line.rfind(p, 0) == 0; };
-    if (starts("createworkspace>>") || starts("destroyworkspace>>") || starts("openwindow>>") || starts("closewindow>>") || starts("movewindow>>"))
+    if (starts("createworkspace>>") || starts("destroyworkspace>>") || starts("openwindow>>") || starts("closewindow>>") || starts("movewindow>>") ||
+        starts("changefloatingmode>>") || starts("fullscreen>>"))
         e.occupied = true;
     if (starts("closewindow>>") || starts("openwindow>>") || starts("workspace>>"))
         e.window = true;
