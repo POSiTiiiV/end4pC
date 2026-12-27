@@ -427,6 +427,7 @@ void shelfCard(DashCtx& X, size_t k, double x, double y) {
     const char* on = i.selected ? "on_secondary_container" : "on_surface";
     std::string name = i.kind == Dropped::Text ? std::string(i18n::tr("Text")) : shelfName(i), sub;
     if (S.said == id + ShPath) sub = i18n::tr("Copied");
+    else if (S.said == id + ShPhone) sub = i18n::tr("Sent");
     else if (over) sub = i18n::tr(over);
     else if (i.kind == Dropped::Link) sub = i18n::tr("Link");
     else if (i.kind == Dropped::Text) sub = std::to_string(g_utf8_strlen(i.value.c_str(), static_cast<gssize>(i.value.size()))) + " " + i18n::tr("characters");
@@ -517,7 +518,10 @@ void dashShelfClick(App& app, int id, double, double, uint32_t button) {
     else if (part == ShDrop) shelfRemove([&](const ShelfItem& o) { return &o == &i; });
     else if (part == ShFolder) { openFil3s(i.value); if (!g_dash.pinned) retractIslandCard(app); }
     else if (part == ShPath) { copyToClipboard(i.value); shelfSay(id); }
-    else if (part == ShPhone) shelfSend(i.value);
+    else if (part == ShPhone) std::thread([path = i.value, id] {  // straight to a phone that KDE Connect reaches, else with a QR code
+        const std::string name = phoneSend("any", {path});
+        dashPost([=](App&) { if (name.empty()) shelfSend(path); else shelfSay(id + ShPhone); });
+    }).detach();
 }
 void dashShelfDrag(App& app, int id, double x, double y, bool done) {
     Shelf& S = g_shelf;

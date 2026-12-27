@@ -42,6 +42,7 @@ The build looks for the protocol XML files in `/usr/share/wayland-protocols` and
 | Online wallpaper keys | `libsecret` (`secret-tool`) and a keyring such as `gnome-keyring` |
 | Clipboard history | `cliphist` |
 | File choosers, thumbnails | `zenity`, `imagemagick` |
+| Dashboard > Phone | `kdeconnect`, `sshfs` (the phone's files), `python` |
 | File search | `fd` |
 | Removable drives | `udisks2` |
 | Weather | `curl` (Open-Meteo, no key; the city is found by your IP unless you set one) |
