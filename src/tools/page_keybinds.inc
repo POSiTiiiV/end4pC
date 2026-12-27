@@ -104,8 +104,15 @@ struct KeybindsPage final : ToolPage {
     }
     void say(const std::string& s) { toast = s; toastUntil = Clock::now() + std::chrono::milliseconds(4500); }
     void commit(const std::string& msg) {
-        if (kbSave(rows)) { kbApply(); say(msg); }
-        else say(kbT("Could not save the keybinds"));
+        if (!kbSave(rows)) say(kbT("Could not save the keybinds"));
+        else if (!kbLive()) { kbApply(); say(msg); }
+        else {
+            const auto changes = [&] { return std::count_if(rows.begin(), rows.end(), [](const Kb& b) { return b.changed; }); };
+            const auto wanted = changes();
+            if (kbReloadLive()) rows = kbLoad();
+            if (changes() < wanted) canUndo = false;
+            say(changes() < wanted ? kbT("Hyprland did not take that shortcut") : msg);
+        }
     }
 
     // ---- small pieces -------------------------------------------------------------------------------------------------------------
@@ -255,7 +262,8 @@ struct KeybindsPage final : ToolPage {
         xr -= 42;
         const Rect sw{xr - 42, r.y + (r.h - 24) / 2, 42, 24};
         xr -= 54;
-        iconBtn(cr, del, "trash-bin-minimalistic", g.color("error"), hot(del, RowDel, i));
+        if (b.id.empty()) iconBtn(cr, del, "trash-bin-minimalistic", g.color("error"), hot(del, RowDel, i));
+        else if (b.changed) iconBtn(cr, del, "undo-left-round", g.color("primary"), hot(del, RowDel, i));  // (a bind of the config files can not be deleted here, only changed back)
         iconBtn(cr, edit, "pen", g.color("on_surface_variant"), hot(edit, RowEdit, i));
         toggle(cr, sw, !off, hot(sw, RowToggle, i));
         // the keys
@@ -487,10 +495,10 @@ struct KeybindsPage final : ToolPage {
         pill(cr, save, saveL, nullptr, ok ? g.color("primary") : g.color("surface_container_highest"), ok ? g.color("on_primary") : g.color("on_surface_variant"), ok && hot(save, DlgSave), ok ? 1 : 0.6);
         if (!ok) hits.push_back({save, DlgSave + 100, 0});
         pill(cr, cancel, cancelL, nullptr, g.color("surface_container_highest"), g.color("on_surface"), hot(cancel, DlgCancel));
-        if (dlgIdx >= 0) {
-            const std::string dl = kbT("Delete");
+        if (dlgIdx >= 0 && (d.id.empty() || d.changed)) {
+            const std::string dl = kbT(d.id.empty() ? "Delete" : "Reset");
             const Rect del{card.x + pad, fy + 6, pillW(dl, true) + 8, 48};
-            pill(cr, del, dl, "trash-bin-minimalistic", g.color("surface_container_highest"), g.color("error"), hot(del, DlgDelete));
+            pill(cr, del, dl, d.id.empty() ? "trash-bin-minimalistic" : "undo-left-round", g.color("surface_container_highest"), g.color(d.id.empty() ? "error" : "primary"), hot(del, DlgDelete));
         }
         // the form (scrolls when it is taller than the card)
         dlgInner = {card.x, card.y + 64, card.w, fy - 8 - (card.y + 64)};
@@ -690,8 +698,10 @@ struct KeybindsPage final : ToolPage {
         if (capturing) stopCapture();
         const KbKind* k = kbKind(d.kind);
         if (d.desc.empty()) d.desc = k ? k->label : d.kind;
+        if (dlgIdx < 0 || d.kind != rows[static_cast<size_t>(dlgIdx)].kind || d.arg != rows[static_cast<size_t>(dlgIdx)].arg) d.keep = false;
         if (k && !k->argLabel) d.arg.clear();
-        d.set('m', d.kind == "drag" || d.kind == "resize");
+        d.changed = true;
+        if (!d.keep) d.set('m', d.kind == "drag" || d.kind == "resize");
         if (dlgIdx < 0) rows.push_back(d);
         else rows[static_cast<size_t>(dlgIdx)] = d;
         dlg = false;
@@ -699,6 +709,11 @@ struct KeybindsPage final : ToolPage {
         commit(kbT(dlgIdx < 0 ? "Keybind added" : "Keybind saved"));
     }
     void removeRow(int i) {
+        if (!rows[static_cast<size_t>(i)].id.empty()) {
+            rows[static_cast<size_t>(i)].changed = canUndo = false;
+            commit(kbT("The shortcut is back as it was"));
+            return;
+        }
         undoRow = rows[static_cast<size_t>(i)];
         undoPos = i;
         rows.erase(rows.begin() + i);
@@ -708,9 +723,9 @@ struct KeybindsPage final : ToolPage {
     void restoreDefaults() {
         if (Clock::now() >= restoreArmed) { restoreArmed = Clock::now() + std::chrono::milliseconds(4000); return; }
         restoreArmed = {};
-        unlink(kbUserPath().c_str());
+        if (kbLive()) { unlink(kbChangesPath().c_str()); kbReloadLive(); }
+        else { unlink(kbUserPath().c_str()); kbApply(); }
         rows = kbLoad();
-        kbApply();
         canUndo = false;
         catSel = -1;
         say(kbT("The original keybinds are back"));
@@ -751,7 +766,7 @@ struct KeybindsPage final : ToolPage {
             case Cat: catSel = h.arg; listScroll.reset(); break;
             case Alt: showAlt = !showAlt; listScroll.reset(); break;
             case Row: case RowEdit: openEditor(h.arg); break;
-            case RowToggle: { Kb& b = rows[static_cast<size_t>(h.arg)]; b.set('d', !b.has('d')); canUndo = false; commit(kbT(b.has('d') ? "Keybind turned off" : "Keybind turned on")); break; }
+            case RowToggle: { Kb& b = rows[static_cast<size_t>(h.arg)]; b.set('d', !b.has('d')); b.changed = true; canUndo = false; commit(kbT(b.has('d') ? "Keybind turned off" : "Keybind turned on")); break; }
             case RowDel: removeRow(h.arg); break;
             case Undo:
                 if (canUndo) { rows.insert(rows.begin() + std::min<size_t>(static_cast<size_t>(undoPos), rows.size()), undoRow); canUndo = false; commit(kbT("Keybind restored")); }

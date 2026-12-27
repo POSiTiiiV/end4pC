@@ -4,6 +4,8 @@
 
 struct Kb {
     std::string cat, keys, kind, arg, desc, flags, rng;
+    std::string id, was;                 // a bind of the user's Lua files (kbLive): its keys and its name there
+    bool changed = false, keep = false;  // here it is different; its action is still the one of the files
     bool has(char c) const { return flags.find(c) != std::string::npos; }
     void set(char c, bool on) {
         const size_t p = flags.find(c);
@@ -27,7 +29,7 @@ const std::vector<KbKind>& kbKinds() {
         {"exec", "Run a command", "code", "Command", true, true, {}},
         {"shell", "Shell action", "settings", "Action", true, true,
          {{"settings", "Settings"}, {"tools", "Tools"}, {"tasks", "Task Manager"}, {"play3r", "Play3r"}, {"fil3s", "Fil3s"}, {"t3xt", "T3xt"}, {"t3rminal", "T3rminal"}, {"imag3s", "Imag3s"}, {"calculat3", "Calculat3"}, {"view3r", "View3r"}, {"diskmanag3r", "Disk Manag3r"}, {"vid3os", "Vid3os"}, {"softwar3", "Softwar3"}, {"overview", "Overview"}, {"launcher toggle", "Launcher"},
-          {"launcher clipboard", "Clipboard history"}, {"launcher emoji", "Emoji picker"}, {"selector toggle", "Wallpaper"}, {"media toggle", "Media"},
+          {"dashboard toggle", "Dashboard"}, {"cheatsheet", "Cheatsheet"}, {"launcher clipboard", "Clipboard history"}, {"launcher emoji", "Emoji picker"}, {"selector toggle", "Wallpaper"}, {"media toggle", "Media"},
           {"panel toggle", "Notifications"}, {"control toggle", "Control center"}, {"control wifi", "Wi-Fi"}, {"control bt", "Bluetooth"},
           {"clockpanel toggle", "Calendar"}, {"weatherpanel toggle", "Weather"}, {"aipanel toggle", "AI chat"}, {"respanel toggle", "Resources"},
           {"batterypanel toggle", "Battery"}, {"power toggle", "Power menu"}, {"game toggle", "Game overlay"}, {"osk toggle", "Keyboard"},
@@ -55,6 +57,8 @@ const std::vector<KbKind>& kbKinds() {
         {"resize", "Resize the window", "maximize-square-2", nullptr, false, true, {}},
         {"layout", "Layout command", "widget-2", "Command (splitratio +0.1)", true, true, {}},
         {"lua", "Lua", "code", "Lua expression", true, false, {}},
+        {"action", "Hyprland action", "window-frame", nullptr, false, false, {}},           // (these two only come from Lua files, and stay as they are)
+        {"function", "Script in your config files", "code-file", nullptr, false, false, {}},
     };
     return k;
 }
@@ -86,19 +90,21 @@ std::string kbUnescape(const std::string& s) {
     return o;
 }
 
+std::vector<std::string> kbFields(const std::string& line) {
+    std::vector<std::string> f;
+    for (size_t i = 0;;) {
+        const size_t t = line.find('\t', i);
+        f.push_back(kbUnescape(line.substr(i, t == std::string::npos ? std::string::npos : t - i)));
+        if (t == std::string::npos) return f;
+        i = t + 1;
+    }
+}
 std::vector<Kb> kbParse(const std::string& text) {
     std::vector<Kb> out;
     std::istringstream in(text);
     for (std::string line; std::getline(in, line);) {
         if (line.empty() || line[0] == '#') continue;
-        std::vector<std::string> f;
-        size_t i = 0;
-        while (true) {
-            const size_t t = line.find('\t', i);
-            f.push_back(kbUnescape(line.substr(i, t == std::string::npos ? std::string::npos : t - i)));
-            if (t == std::string::npos) break;
-            i = t + 1;
-        }
+        std::vector<std::string> f = kbFields(line);
         if (f.size() < 3 || f[1].empty()) continue;
         f.resize(7);
         out.push_back({f[0], f[1], f[2], f[3], f[4], f[5], f[6]});
@@ -106,21 +112,78 @@ std::vector<Kb> kbParse(const std::string& text) {
     return out;
 }
 bool kbHasUserFile() { return access(kbUserPath().c_str(), R_OK) == 0; }
+
+// A setup whose binds are written in Lua: hyprland/live-binds.lua lists them here at every reload, and reads the changes of this page.
+std::string kbLivePath() { return envDir("XDG_STATE_HOME", homeDir() + "/.local/state") + "/end4pC/live-binds.tsv"; }
+std::string kbChangesPath() { return envDir("XDG_CONFIG_HOME", homeDir() + "/.config") + "/hypr/keybind-changes.tsv"; }
+bool kbLive() {
+    const char* hypr = std::getenv("HYPRLAND_INSTANCE_SIGNATURE");
+    return hypr && *hypr && access(kbLivePath().c_str(), R_OK) == 0;
+}
+std::vector<Kb> kbParseLive(const std::string& text) {
+    static const std::map<std::string, std::string> same = {{"Apps", "App"}, {"Widgets", "Wallpaper"}};  // (as in the cheatsheet)
+    std::vector<Kb> out;
+    std::istringstream in(text);
+    for (std::string line; std::getline(in, line);) {
+        const std::vector<std::string> f = kbFields(line);
+        if (f.size() != 8) continue;
+        Kb b{"Other", f[2], f[3], f[4], f[5], f[6], ""};
+        if (const size_t c = b.desc.find(": "); c != std::string::npos && c > 0 && c < 24) {  // "Window: Close"
+            b.cat = b.desc.substr(0, c);
+            b.desc.erase(0, c + 2);
+            if (const auto s = same.find(b.cat); s != same.end()) b.cat = s->second;
+        }
+        b.id = f[0];
+        b.was = f[1];
+        b.changed = !f[7].empty();
+        b.keep = f[7] != "changed";
+        out.push_back(std::move(b));
+    }
+    static const std::vector<std::string> order = {"Shell", "App", "Window", "Workspace", "Column", "Media", "Wallpaper", "Utilities", "Screen", "Session"};
+    const auto place = [](const Kb& b) { return b.cat == "Other" ? order.size() + 1 : static_cast<size_t>(std::find(order.begin(), order.end(), b.cat) - order.begin()); };
+    std::stable_sort(out.begin(), out.end(), [&](const Kb& a, const Kb& b) { return place(a) < place(b); });
+    return out;
+}
+std::string kbLiveText(const std::vector<Kb>& rows) {
+    std::string s =
+        "# Changes made in Tools > Keybinds to the key binds of ~/.config/hypr (hyprland/live-binds.lua of end4pC applies them).\n"
+        "# keys and name in the config files, then: keys  action (= as in the files)  argument  name  flags (d: off). Delete this file to undo them all.\n";
+    for (const Kb& b : rows) {
+        if (!b.changed) continue;
+        const std::string desc = b.desc.empty() || b.cat == "Other" ? b.desc : b.cat + ": " + b.desc;
+        s += kbEscape(b.id) + "\t" + kbEscape(b.was) + "\t" + kbEscape(b.keys) + "\t" + (b.keep ? "=" : kbEscape(b.kind)) + "\t" + (b.keep ? "" : kbEscape(b.arg)) + "\t" + kbEscape(desc) + "\t" + b.flags + "\n";
+    }
+    return s;
+}
+// Hyprland reads its config again; true when the new list is there.
+bool kbReloadLive() {
+    struct stat before{}, now{};
+    stat(kbLivePath().c_str(), &before);
+    trRunSync({"hyprctl", "reload"}, "", nullptr, 3000);
+    for (int i = 0; i < 60; i++) {
+        if (stat(kbLivePath().c_str(), &now) == 0 && (now.st_ino != before.st_ino || now.st_mtim.tv_nsec != before.st_mtim.tv_nsec || now.st_mtim.tv_sec != before.st_mtim.tv_sec)) return true;
+        usleep(25000);
+    }
+    return false;
+}
+
 std::vector<Kb> kbLoad() {
+    if (kbLive()) return kbParseLive(readFile(kbLivePath()));
     std::string t = kbHasUserFile() ? readFile(kbUserPath()) : std::string();
     if (t.empty()) t = readFile(kbDefaultPath());
     return kbParse(t);
 }
 
 bool kbSave(const std::vector<Kb>& rows) {
-    std::string s =
+    const bool live = kbLive();
+    std::string s = live ? kbLiveText(rows) :
         "# end4pC keybinds (edited in Tools > Keybinds). One bind per line, fields separated by a tab:\n"
         "#   category  keys  action  argument  name  flags  repeat\n"
         "# flags: l works when locked, r repeats when held, e on key release, m mouse bind, n keeps the key for the app, h alternate, d disabled\n"
         "# Delete this file to go back to the binds that ship with end4pC.\n";
-    for (const Kb& b : rows)
+    if (!live) for (const Kb& b : rows)
         s += kbEscape(b.cat) + "\t" + kbEscape(b.keys) + "\t" + kbEscape(b.kind) + "\t" + kbEscape(b.arg) + "\t" + kbEscape(b.desc) + "\t" + b.flags + "\t" + b.rng + "\n";
-    const std::string path = kbUserPath(), tmp = path + ".tmp";
+    const std::string path = live ? kbChangesPath() : kbUserPath(), tmp = path + ".tmp";
     mkdir((path.substr(0, path.rfind('/'))).c_str(), 0755);
     {
         std::ofstream f(tmp, std::ios::trunc);
