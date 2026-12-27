@@ -11,6 +11,7 @@
 #include "gpuinfo.h"
 #include "procstat.h"
 #include "syshistory.h"
+#include "launchgrid.h"
 #include "hotcorners.h"
 #include "wsmonitors.h"
 #include "oled.h"

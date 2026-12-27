@@ -214,7 +214,7 @@ void dockPaintGrid(cairo_t* cr, App& app) {
             DockItem it;
             it.key = e.id;
             it.name = e.name;
-            it.icon = dockIcon(app, e.icon.empty() ? e.id : e.icon);
+            it.icon = gridIcon(app, e.icon.empty() ? e.id : e.icon);
             const double cx = cell.x + cell.w / 2, cy = cell.y + 8 + kGridIcon / 2;
             dockPaintIcon(cr, app, it, cx - size / 2, cy - size / 2, size);
             pango_layout_set_text(layout, e.name.c_str(), -1);

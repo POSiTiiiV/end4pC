@@ -138,6 +138,8 @@ test('gpuinfo', executable('gpuinfo-test', 'tests/gpu/test_gpuinfo.cpp', install
 
 # The programs that use the processor most, from /proc (src/procstat.h): `meson test -C build`, or tests/procstat/run.sh
 test('procstat', executable('procstat-test', 'tests/procstat/test_procstat.cpp', install: false))
+# The keys in the launcher's grid of apps (src/launchgrid.h)
+test('launchgrid', executable('launchgrid-test', 'tests/launchgrid/test_launchgrid.cpp', install: false))
 # The last hour and the laptop's sensors (src/syshistory.h)
 test('syshistory', executable('syshistory-test', 'tests/syshistory/test_syshistory.cpp', install: false))
 
