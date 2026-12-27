@@ -5,6 +5,7 @@
 #   end4pC update              look for a newer version; show what changed and ask before applying it
 #   end4pC update --check      only say whether there is one
 #   end4pC update -y           apply it without asking
+#   end4pC update --install-app <id>  build and register an optional app from the current checkout
 #   end4pC update --rollback   go back to the version and the build that ran before the last update
 # It follows the `stable` branch of the checkout's own `origin` (`main` when there is no `stable`); END4PC_BRANCH picks another.
 set -euo pipefail
@@ -19,15 +20,22 @@ die() { echo "${R}error:${N} $*" >&2; exit 1; }
 say() { echo "${B}==>${N} $*"; }
 git() { command git --no-pager -C "$PROJECT" "$@"; }  # (no pager: a machine without less would fail on git log)
 
-CHECK=0 YES=0 BACK=0
-for a in "$@"; do
-    case "$a" in
+CHECK=0 YES=0 BACK=0 INSTALL_APP=
+APP_LIST=installer/packages/shell-apps.txt
+while [ "$#" -gt 0 ]; do
+    case "$1" in
         --check) CHECK=1 ;;
         -y|--yes) YES=1 ;;
         --rollback) BACK=1 ;;
-        -h|--help) sed -n '2,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        *) die "unknown option: $a (try --help)" ;;
+        --install-app)
+            [ "$#" -ge 2 ] && [[ "$2" =~ ^[a-z0-9]+$ ]] || die "--install-app requires an app ID"
+            [ -z "$INSTALL_APP" ] || die "install one app at a time"
+            INSTALL_APP="$2"
+            shift ;;
+        -h|--help) sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) die "unknown option: $1 (try --help)" ;;
     esac
+    shift
 done
 
 restore_bins() { for b in "${BINS[@]}"; do [ -f "$ROLLBACK/$b" ] && install -m755 "$ROLLBACK/$b" "$BUILD/$b"; done; return 0; }
@@ -48,6 +56,45 @@ version() { tr -d '[:space:]' < "$PROJECT/VERSION" 2>/dev/null || git rev-parse 
 [ -d "$PROJECT/.git" ] || die "$PROJECT is not a git checkout: install with  git clone <repository> ~/.config/end4pC  and run installer/install.sh"
 command -v git >/dev/null || die "git is needed"
 command -v ninja >/dev/null || die "ninja is needed (the installer sets it up)"
+
+configured_apps() {
+    meson introspect "$BUILD" --buildoptions | python3 -c '
+import json, sys
+apps = next(option for option in json.load(sys.stdin) if option["name"] == "apps")
+print(",".join(apps["value"]))
+'
+}
+
+install_app() {
+    local app="$1" apps
+    if ! awk -F ' *[|] *' -v id="$app" '$1 == id { found = 1 } END { exit !found }' "$PROJECT/$APP_LIST"; then
+        die "unknown optional app '$app'; see $PROJECT/$APP_LIST for app IDs"
+    fi
+    [ -f "$BUILD/meson-info/intro-buildoptions.json" ] || die "run the installer first"
+    apps="$(configured_apps)" || die "could not read the current app selection"
+    local selection="$apps"
+    if [[ ",$apps," != *",$app,"* ]]; then
+        selection="${apps:+$apps,}$app"
+    fi
+
+    say "building $app"
+    if ! meson setup --reconfigure "$BUILD" "$PROJECT" "-Dapps=$selection" ||
+       ! ninja -C "$BUILD" "end4pC-$app"; then
+        if [ "$selection" != "$apps" ]; then
+            meson configure "$BUILD" "-Dapps=$apps" || die "could not restore the original app selection"
+        fi
+        die "could not build $app; check the Meson output for missing dependencies"
+    fi
+    "$PROJECT/scripts/install-desktop-entries.sh" || die "could not register the application menu entries"
+    say "$app is available in your application menu"
+}
+
+if [ -n "$INSTALL_APP" ]; then
+    [ "$CHECK" = 0 ] && [ "$BACK" = 0 ] && [ "$YES" = 0 ] ||
+        die "--install-app cannot be combined with --check, --rollback, or --yes"
+    install_app "$INSTALL_APP"
+    exit 0
+fi
 
 if [ "$BACK" = 1 ]; then
     [ -f "$ROLLBACK/commit" ] || die "there is no previous version to go back to"
@@ -97,18 +144,13 @@ if [ "$YES" = 0 ]; then
 fi
 # Compare app IDs in the two revisions before pulling. A renamed description
 # or an app the user previously skipped should not be offered again.
-APP_LIST=installer/packages/shell-apps.txt
 ADDED_APPS=()
 PREVIOUS_APPS=
 if [ "$YES" = 0 ] && [ -f "$BUILD/meson-info/intro-buildoptions.json" ]; then
     old_apps="$(git show "HEAD:$APP_LIST" 2>/dev/null || true)"
     new_apps="$(git show "$TARGET:$APP_LIST" 2>/dev/null || true)"
     if [ -n "$old_apps" ] && [ "$old_apps" != "$new_apps" ]; then
-        PREVIOUS_APPS="$(meson introspect "$BUILD" --buildoptions | python3 -c '
-import json, sys
-apps = next(option for option in json.load(sys.stdin) if option["name"] == "apps")
-print(",".join(apps["value"]))
-')" || die "could not read the current app selection"
+        PREVIOUS_APPS="$(configured_apps)" || die "could not read the current app selection"
         previous_ids="$(awk -F' *[|] *' '/^[a-z0-9]+[[:space:]]*\|/ {print $1}' <<<"$old_apps")"
         while IFS='|' read -r app name description <&3; do
             app="${app//[[:space:]]/}"
