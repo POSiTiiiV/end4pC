@@ -277,6 +277,9 @@ void clkHero(ClkCtx& X, double x, double y, const std::tm& tm) {
     }
 }
 
+bool dashHas(const App& app, const char* tab);  // (14rd_dashboard.inc, and dashInstead)
+bool dashInstead(App& app, const char* tab, Bar* bar = nullptr);
+int clkTabCount(const App& app, int kind) { return kind == 0 ? (dashHas(app, "focus") ? 2 : 3) : kind == 3 ? 4 : 2; }  // (the pomodoro is in the dashboard's Focus tab)
 void clkTabs(ClkCtx& X, double x, double y) {
     cairo_t* cr = X.cr;
     static const char* kClockNames[4] = {"Calendar", "World", "Pomodoro", ""};
@@ -284,7 +287,7 @@ void clkTabs(ClkCtx& X, double x, double y) {
     static const char* kAiNames[4] = {"Claude Code", "Codex", "", ""};
     static const char* kResNames[4] = {"CPU", "Memory", "Disk", "Network"};
     const char* const* kNames = X.P.kind == 1 ? kWeatherNames : X.P.kind == 2 ? kAiNames : X.P.kind == 3 ? kResNames : kClockNames;
-    const int count = X.P.kind == 0 ? 3 : X.P.kind == 3 ? 4 : 2;
+    const int count = clkTabCount(X.app, X.P.kind);
     const double w = kClkW - 2 * kClkPad, seg = (w - 8) / count;
     roundedRect(cr, x, y, w, kClkTabsH, kClkTabsH / 2);
     setSource(cr, X.app.color("surface_container_high"));
@@ -1767,7 +1770,7 @@ bool clkIpcTab(App& app, const std::string& a) {
     if (a.rfind("tab ", 0) != 0) return false;
     ClockPanel& P = app.clockP;
     if (P.open() && P.phase < 2) {
-        clkSelectTab(P, std::max(0, std::atoi(a.c_str() + 4)));
+        clkSelectTab(P, std::clamp(std::atoi(a.c_str() + 4), 0, clkTabCount(app, P.kind) - 1));
         P.adding = false;
         P.query.clear();
         drawClockPanel(app);

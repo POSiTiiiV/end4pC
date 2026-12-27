@@ -68,6 +68,9 @@ void closeAllPopups(App& app) {
 // What a hot corner opens (a click on it, or the pointer entering it when that is turned on).
 void hotCornerAct(App& app, int corner, const std::string& output) {
     const auto act = app.cfg.cornerAction(corner, app.outputs.size() > 1 ? output : "");
+    Bar* bar = nullptr;
+    for (auto& b : app.bars) if (b->connector == output) bar = b.get();
+    if ((act == "controlcenter" && dashInstead(app, "controls", bar)) || (act == "media" && dashInstead(app, "media", bar)) || (act == "notifications" && dashInstead(app, "notifications", bar))) return;
     if (act == "controlcenter") toggleControlCenter(app, false, output);
     else if (act == "media") toggleMediaPanel(app);
     else if (act == "wallpapers") toggleSelector(app, output);
@@ -610,9 +613,9 @@ void onPointerButton(void* d, wl_pointer*, uint32_t serial, uint32_t, uint32_t b
     } else if (hit >= kHitAi && hit < kHitAi + 2) {
         toggleClockPanel(*app, app->hoverBar, 2, hit - kHitAi);
     } else if (hit == HitMedia) {
-        toggleMediaPanel(*app, app->hoverBar);
+        if (!dashInstead(*app, "media", app->hoverBar)) toggleMediaPanel(*app, app->hoverBar);
     } else if (hit == HitNotif) {
-        toggleNotifPanel(*app, app->hoverBar);
+        if (!dashInstead(*app, "notifications", app->hoverBar)) toggleNotifPanel(*app, app->hoverBar);
     } else if (hit == HitPrev) {
         mediaSend(*app, {"previous"});
     } else if (hit == HitPlay) {
@@ -620,7 +623,7 @@ void onPointerButton(void* d, wl_pointer*, uint32_t serial, uint32_t, uint32_t b
     } else if (hit == HitNext) {
         mediaSend(*app, {"next"});
     } else if (hit == HitAvatar) {
-        toggleControlCenter(*app, true);
+        if (!dashInstead(*app, "controls", app->hoverBar)) toggleControlCenter(*app, true);
     } else if (hit == kHitStatus) {
         quickAction(*app, 1);
         drawAll(*app);

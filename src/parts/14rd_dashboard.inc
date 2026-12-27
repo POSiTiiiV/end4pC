@@ -339,6 +339,19 @@ bool dashOpen(App& app, const std::string& tab, Bar* bar) {
     syncCatcher(app);
     return true;
 }
+// Is there a dashboard, with this tab in it?
+bool dashHas(const App& app, const char* tab) {
+    if (!islandActive(app)) return false;
+    for (const DashTab* t : dashShown(app.cfg.dashTabs)) if (std::string(t->id) == tab) return true;
+    return false;
+}
+// What opened a popup of its own (a button of the bar, a hot corner) opens or closes the tab that does the same. False: there is no such tab, the popup it is.
+bool dashInstead(App& app, const char* tab, Bar* bar) {
+    if (!dashHas(app, tab)) return false;
+    if (app.ic.open() && g_dash.on && !popIsOut(app.ic.anim) && g_dash.tab == tab) { retractIslandCard(app); return true; }
+    return dashOpen(app, tab, bar);
+}
+
 std::string dashCommand(App& app, const std::string& a) {
     const bool open = app.ic.open() && g_dash.on && !popIsOut(app.ic.anim);
     if (a == "list") {

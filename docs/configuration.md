@@ -48,6 +48,8 @@ A preset is a small JSON file with settings of `config.json`; the ones it leaves
 
 **Settings > Bar** has **Dynamic island**, **Expand island on click** (`islandClick`: open the card with a click instead of by resting on it) and **Lyrics in the island** (`islandLyrics`, on at first; songs are looked up at the lyrics source of Services). `dashTabs` is the order of the dashboard's tabs, `-name` hides one: `end4pC set dashTabs home,calendar,-weather`; `-` alone is the default order.
 
+A tab of the dashboard takes the place of the popup that does the same: with the notch on the bar, its notification button, avatar and media widget (and the hot corners for them) open the Notifications, Controls and Media tabs, and the clock popup has no Pomodoro while there is a Focus tab. Hide a tab and its popup is back.
+
 ### Wallpaper collages
 
 The arrows on a tile (Settings → Desktop, the current layout) make it **random**: it gets another picture at every shuffle (Super+Shift+W, Pick random, Change automatically), from the folders of Shuffle. Drag a tile's picture to choose the part that is seen, Ctrl+scroll zooms it (`x`, `y` and `z` of the tile in `collageTree`). A new layout keeps the pictures; tiles it adds are random.

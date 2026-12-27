@@ -240,7 +240,7 @@ void dockMenuAction(App& app, const DockItem& it, DockMenuKind kind) {
         case DockMenuNew: dockNewInstance(app, it); break;
         case DockMenuPrev: mediaSend(app, {"previous"}); break;
         case DockMenuNext: mediaSend(app, {"next"}); break;
-        case DockMenuPlayer: toggleMediaPanel(app); break;
+        case DockMenuPlayer: if (!dashInstead(app, "media")) toggleMediaPanel(app); break;
         case DockMenuClose:
             if (!it.addresses.empty()) dockClose(it.addresses[0]);
             break;

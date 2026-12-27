@@ -139,7 +139,7 @@ std::vector<Kb> kbParseLive(const std::string& text) {
         b.keep = f[7] != "changed";
         out.push_back(std::move(b));
     }
-    static const std::vector<std::string> order = {"Shell", "App", "Window", "Workspace", "Column", "Media", "Wallpaper", "Utilities", "Screen", "Session"};
+    static const std::vector<std::string> order = {"Shell", "Dashboard", "App", "Window", "Workspace", "Column", "Media", "Wallpaper", "Utilities", "Screen", "Session"};
     const auto place = [](const Kb& b) { return b.cat == "Other" ? order.size() + 1 : static_cast<size_t>(std::find(order.begin(), order.end(), b.cat) - order.begin()); };
     std::stable_sort(out.begin(), out.end(), [&](const Kb& a, const Kb& b) { return place(a) < place(b); });
     return out;

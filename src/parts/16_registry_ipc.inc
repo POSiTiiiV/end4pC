@@ -37,7 +37,7 @@ void popupTabStep(App& app, int dir) {
     ClockPanel& P = app.clockP;
     const bool clockTabs = P.open() && P.phase < 2 && !(P.kind == 4 || P.kind == 5 || (P.kind == 2 && aiShown(app).size() < 2));
     if (clockTabs) {
-        const int count = P.kind == 0 ? 3 : P.kind == 3 ? 4 : 2;
+        const int count = clkTabCount(app, P.kind);
         clkSelectTab(P, (P.tab + dir + count) % count);
         P.adding = false;
         P.query.clear();

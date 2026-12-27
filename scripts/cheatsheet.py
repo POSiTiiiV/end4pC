@@ -12,7 +12,7 @@ KEYS = {"slash": "/", "comma": ",", "period": ".", "return": "Enter", "escape": 
         "up": "↑", "down": "↓", "page_up": "PgUp", "page_down": "PgDn", "mouse:272": "Left drag", "mouse:273": "Right button", "mouse:275": "Mouse back",
         "mouse:276": "Mouse forward", "mouse_up": "Scroll down", "mouse_down": "Scroll up", "super_l": "", "super_r": "", "delete": "Del",
         "xf86audioplay": "Play key", "xf86audiopause": "Pause key", "xf86audionext": "Next key", "xf86audioprev": "Previous key", "xf86audiostop": "Stop key"}
-ORDER = ["Shell", "App", "Window", "Workspace", "Column", "Media", "Wallpaper", "Utilities", "Screen", "Session"]
+ORDER = ["Shell", "Dashboard", "App", "Window", "Workspace", "Column", "Media", "Wallpaper", "Utilities", "Screen", "Session"]
 ENDPC_ONLY = "left sidebar|panel family"  # binds of the old shell that do nothing in this one
 SAME = {"Apps": "App", "Widgets": "Wallpaper"}
 
