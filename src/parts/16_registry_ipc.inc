@@ -929,6 +929,7 @@ bool readWmEvents(App& app, int fd, std::string& pending, std::string& hyprActiv
         const int id = wmActiveWorkspace();
         if (id > 0 && id != app.workspace) { app.workspace = id; changed = true; }
     }
+    if (ev.activeTitle) appInFront(app, ev.activeTitle->first);
     if (ev.occupied || ev.window || ev.focus) {  // the apps of the bar's dock panel
         const bool had = !app.dtp.items.empty();
         dtpMarkDirty(app);

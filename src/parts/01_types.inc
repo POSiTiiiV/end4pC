@@ -551,7 +551,7 @@ struct AppEntry {
     bool terminal = false;
     std::vector<AppAction> actions;
 };
-enum ResultKind { ResApp, ResMath, ResCommand, ResWeb, ResAction, ResClip, ResEmoji, ResKeybind, ResFile, ResQr, ResConv, ResSetting };
+enum ResultKind { ResApp, ResMath, ResCommand, ResWeb, ResAction, ResClip, ResEmoji, ResKeybind, ResFile, ResQr, ResConv, ResSetting, ResControl };
 enum PopPhase { kPopOpen = 0, kPopIn = 1, kPopOut = 2, kPopGone = 3 };
 
 struct PopAnim {
@@ -1865,7 +1865,6 @@ struct DockState {
     std::vector<int> gridApps;
     std::vector<int> gridShown;
     std::string gridText;
-    size_t gridAppsFor = 0;
     Rect gridCard;
     Rect mediaPlay, mediaNext;
     std::vector<std::pair<Rect, int>> gridCells;

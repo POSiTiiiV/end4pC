@@ -37,11 +37,7 @@ void dockGridFilter(App& app) {
 void dockGridCollect(App& app) {
     DockState& D = app.dock;
     ensureApps(app);
-    if (D.gridAppsFor == app.apps.size() && !D.gridApps.empty()) { dockGridFilter(app); return; }
-    D.gridApps.clear();
-    for (size_t i = 0; i < app.apps.size(); i++) D.gridApps.push_back(static_cast<int>(i));
-    std::sort(D.gridApps.begin(), D.gridApps.end(), [&](int a, int b) { return dockLower(app.apps[a].name) < dockLower(app.apps[b].name); });
-    D.gridAppsFor = app.apps.size();
+    D.gridApps = appsByUse(app);
     dockGridFilter(app);
 }
 

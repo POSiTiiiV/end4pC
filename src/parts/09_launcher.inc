@@ -680,6 +680,49 @@ std::vector<const SettingEntry*> searchSettings(const std::string& query, size_t
     return out;
 }
 
+const AppEntry* dockEntryFor(const App& app, const std::string& key);
+std::string appUsesFile() { return stateDir() + "/app-uses.txt"; }
+appusage::Uses& appUses() {
+    static appusage::Uses uses = [] { std::ifstream f(appUsesFile()); return appusage::parse({std::istreambuf_iterator<char>(f), {}}); }();
+    return uses;
+}
+// A window of this class has the focus (also said again when its title changes).
+void appInFront(App& app, const std::string& cls) {
+    static std::string last;
+    if (cls == last) return;
+    last = cls;
+    if (cls.empty()) return;
+    ensureApps(app);
+    const AppEntry* e = dockEntryFor(app, cls);
+    if (!e || !appusage::note(appUses(), e->id, std::time(nullptr))) return;
+    std::error_code ec;
+    std::filesystem::create_directories(stateDir(), ec);
+    { std::ofstream f(appUsesFile() + ".tmp", std::ios::trunc); f << appusage::text(appUses()); if (!f.flush()) return; }
+    std::filesystem::rename(appUsesFile() + ".tmp", appUsesFile(), ec);
+}
+// The apps for a grid (places in app.apps): two rows with the most used ones, filled up with the pinned ones while little is known, then all others by name.
+std::vector<int> appsByUse(const App& app) {
+    constexpr size_t kFirst = 2 * launchgrid::kCols;
+    std::vector<std::string> first = appusage::top(appUses(), std::time(nullptr), kFirst);
+    std::istringstream pins(app.cfg.dockPinned);
+    for (std::string pin; std::getline(pins, pin, ',');) if (const AppEntry* e = dockEntryFor(app, trimmed(pin))) first.push_back(e->id);
+    std::vector<int> out, rest;
+    std::set<std::string> taken;
+    for (const std::string& id : first)
+        for (size_t i = 0; i < app.apps.size() && out.size() < kFirst; i++) if (app.apps[i].id == id && taken.insert(id).second) out.push_back(static_cast<int>(i));
+    for (size_t i = 0; i < app.apps.size(); i++) if (!taken.count(app.apps[i].id)) rest.push_back(static_cast<int>(i));
+    std::stable_sort(rest.begin(), rest.end(), [&](int a, int b) { return strcasecmp(app.apps[a].name.c_str(), app.apps[b].name.c_str()) < 0; });
+    out.insert(out.end(), rest.begin(), rest.end());
+    return out;
+}
+
+// The switches of Dashboard > Controls (14re_tab_controls.inc). exact: every word typed is a whole word of the switch.
+struct ControlHit { LauncherResult row; bool exact; };
+std::vector<ControlHit> controlRows(App& app, const std::string& query);
+void controlRun(App& app, const std::string& id);
+bool controlsRead(App& app);
+bool launcherHasControls(const Launcher& L) { return std::any_of(L.results.begin(), L.results.end(), [](const auto& r) { return r.kind == ResControl; }); }
+
 LauncherResult appResult(const AppEntry& e) {
     LauncherResult r;
     r.kind = ResApp; r.name = e.name; r.type = "App"; r.verb = "Open"; r.icon = e.icon; r.payload = e.id; r.comment = e.comment;
@@ -697,8 +740,7 @@ void updateLauncherResults(App& app, bool keepSelection = false) {
     if (q.empty()) {
         if (!keepSelection) { L.selected = -1; L.scroll = 0; }
         if (!launcherGrid(app)) return;
-        for (const AppEntry& e : app.apps) L.results.push_back(appResult(e));
-        std::stable_sort(L.results.begin(), L.results.end(), [](const auto& a, const auto& b) { return strcasecmp(a.name.c_str(), b.name.c_str()) < 0; });
+        for (const int i : appsByUse(app)) L.results.push_back(appResult(app.apps[static_cast<size_t>(i)]));
         return;
     }
     const char first = q[0];
@@ -834,11 +876,12 @@ void updateLauncherResults(App& app, bool keepSelection = false) {
         else if (web) webRow(true);
         std::vector<LauncherResult> appRows;
         size_t sureApps = 0;       // the ones that have the word itself, not just its letters spread over a name (300 and less in fuzzyScore)
-        bool appLeads = false;     // an app whose name is or starts with what is typed
+        bool appLeads = false, appNamed = false;  // an app whose name starts with what is typed, or is just that
         for (const auto& [score, e] : searchApps(app, cleanPrefix(q, kPfxApp))) {
             appRows.push_back(appResult(*e));
             sureApps += score > 300;
             appLeads = appLeads || score > 800;
+            appNamed = appNamed || score >= 1000;
         }
         std::vector<LauncherResult> settingRows;
         if (!math && !shell && !web && first != kPfxApp)
@@ -849,8 +892,14 @@ void updateLauncherResults(App& app, bool keepSelection = false) {
             }
         constexpr size_t kAppsBeforeFiles = 4, kSettingsBeforeFiles = 4;  // the best apps, the best settings, then the files, then the other apps and settings
         size_t appAt = 0, settingAt = 0;
+        std::vector<ControlHit> controls;
+        if (!math && !shell && !web && first != kPfxApp) controls = controlRows(app, q);
+        const auto controlsNow = [&](bool exact) { for (ControlHit& c : controls) if (c.exact == exact) push(std::move(c.row)); };
+        if (!appNamed) controlsNow(true);
         if (!appLeads && !settingRows.empty() && lowerCopy(settingRows[0].name) == lowerCopy(trimmed(q))) push(settingRows[settingAt++]);  // (its exact name was typed)
         for (; appAt < sureApps && appAt < kAppsBeforeFiles; appAt++) push(appRows[appAt]);
+        if (appNamed) controlsNow(true);
+        controlsNow(false);
         for (; settingAt < settingRows.size() && settingAt < kSettingsBeforeFiles; settingAt++) push(settingRows[settingAt]);
         if (!math && !shell && !web && app.cfg.launcherFiles) {  // files: the ones used lately that match, then what `fd` has found
             const std::string needle = trimmed(cleanPrefix(q, kPfxApp));
@@ -943,6 +992,12 @@ void launcherActivate(App& app, int index) {
     switch (r.kind) {
         case ResFile: runDetached({"xdg-open", r.payload.c_str()}); break;
         case ResSetting: toggleSettings(r.payload); break;
+        case ResControl:
+            if (r.terminal) { closeLauncher(app); controlRun(app, r.payload); return; }  // (it needs the screen for itself)
+            controlRun(app, r.payload);
+            updateLauncherResults(app, true);
+            drawLauncher(app);
+            return;
         case ResApp:
             if (const AppEntry* e = findApp(app, r.payload)) {
                 if (e->terminal) {
@@ -1861,6 +1916,14 @@ void tickLauncher(App& app, std::chrono::steady_clock::time_point now) {
         updateLauncherResults(app);
         drawLauncher(app);
     }
+    if (launcherHasControls(L) && now >= L.convPoll) {  // what the switches say follows the real state
+        L.convPoll = now + std::chrono::milliseconds(200);
+        const auto said = [&] { std::string s; for (const auto& r : L.results) if (r.kind == ResControl) s += r.type + r.verb + r.icon; return s; };
+        const std::string before = said();
+        controlsRead(app);
+        updateLauncherResults(app, true);
+        if (said() != before) drawLauncher(app);
+    }
     bool moving = false, prevMoving = false;
     if (popTick(L.anim, now, moving)) { closeLauncher(app); return; }
     if (popTick(L.prev, now, prevMoving)) { L.prev.phase = kPopOpen; L.prev.reveal = 0; prevMoving = true; }  // (the preview faded out: idle)
@@ -1873,7 +1936,7 @@ std::chrono::steady_clock::time_point launcherWake(const App& app) {
     const auto now = std::chrono::steady_clock::now();
     if (app.launcher.redrawPending && !app.launcher.frameCallback) return now;
     auto wake = std::min(popWake(app.launcher.anim.phase, app.launcher.anim.settleAt, now), popWake(app.launcher.prev.phase, app.launcher.prev.settleAt, now));
-    if (launcherWaitsForRates(app.launcher)) wake = std::min(wake, app.launcher.convPoll);
+    if (launcherWaitsForRates(app.launcher) || launcherHasControls(app.launcher)) wake = std::min(wake, app.launcher.convPoll);
     if (app.launcher.previewOpen && app.launcher.prevBand.busy()) wake = std::min(wake, now + std::chrono::milliseconds(16));
     return wake;
 }

@@ -458,3 +458,54 @@ void dashControlsShow(App& app, bool on) {
     startAudioDevicesJob(app);
 }
 const DashTab kDashControls{"controls", "tuning", "Controls", kCtW, kCtH, dashControlsPaint, dashControlsClick, dashControlsDrag, dashControlsScroll, nullptr, dashControlsTick, dashControlsShow};
+
+// ---- The same switches in the launcher
+constexpr const char* kCtWords[kCtCount] = {"wifi wlan internet", "bluetooth bt", "power profile performance balanced", "do not disturb dnd silent", "night light blue", "dark light mode theme",
+    "keep awake caffeine sleep", "mute mic microphone", "record screen recording", "screenshot", "pick color colour picker", "keyboard onscreen", "game overlay"};
+std::vector<ControlHit> controlRows(App& app, const std::string& query) {
+    static std::chrono::steady_clock::time_point asked{};
+    std::string q;
+    for (const char c : lowerCopy(query)) if (c != '-') q += c;
+    std::vector<std::string> typed;
+    std::istringstream in(q);
+    for (std::string w; in >> w;) typed.push_back(w);
+    std::vector<ControlHit> out;
+    if (q.size() < 2 || typed.empty()) return out;
+    for (int i = 0; i < kCtCount; i++) {
+        size_t begun = 0, whole = 0;
+        for (const std::string& t : typed) {
+            std::istringstream words(kCtWords[i]);
+            bool starts = false, is = false;
+            for (std::string w; words >> w;) { starts = starts || w.rfind(t, 0) == 0; is = is || w == t; }
+            begun += starts;
+            whole += is;
+        }
+        if (begun < typed.size()) continue;
+        const std::string id = kCtTiles[i].id;
+        const bool action = id == "record" || id == "screenshot" || id == "picker" || id == "game" || id == "keyboard";
+        if (out.empty() && std::chrono::steady_clock::now() - asked > std::chrono::seconds(6)) {  // (nobody looked lately: ask how things are)
+            asked = std::chrono::steady_clock::now();
+            dashControlsShow(app, true);
+        }
+        const CtState st = ctState(app, i);
+        if (!st.here) continue;
+        LauncherResult r;
+        r.kind = ResControl;
+        r.name = i18n::tr(kCtTiles[i].name);
+        r.type = i18n::tr("Quick control") + std::string(st.sub.empty() ? "" : "  ·  " + st.sub);
+        r.verb = i18n::tr(id == "power" ? "Next" : id == "record" ? (st.on ? "Stop" : "Start") : id == "mic" ? (st.on ? "Unmute" : "Mute") : action && !st.on ? "Open" : st.on ? "Turn off" : "Turn on");
+        r.icon = st.icon ? st.icon : kCtTiles[i].icon;
+        r.payload = id;
+        r.terminal = action;
+        out.push_back({r, whole == typed.size()});
+    }
+    return out;
+}
+void controlRun(App& app, const std::string& id) {
+    for (int i = 0; i < kCtCount; i++)
+        if (id == kCtTiles[i].id) {
+            if (id == "wifi" || id == "bluetooth") ccToggleRadio(app, id == "wifi");
+            else ctTileClick(app, i, 0);
+        }
+}
+bool controlsRead(App& app) { return dashControlsTick(app); }
