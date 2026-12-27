@@ -766,9 +766,6 @@ if [ "$DO_BUILD" = 1 ]; then
         if [ "${#built[@]}" -gt 0 ]; then
             "$PROJECT/scripts/install-desktop-entries.sh" >/dev/null && echo "    installed: ${built[*]}: find them in the launcher, or run  end4pC <name>  (play3r, fil3s, t3xt, t3rminal, imag3s, calculat3, view3r, vid3os, softwar3, diskmanag3r)"
         fi
-        if [[ " ${SHELL_APPS[*]} " == *" t3rminal "* ]] && [ ! -x build/end4pC-t3rminal ]; then
-            warn "T3rminal needs libvterm (Arch: libvterm; Fedora/Void: libvterm-devel). After installing it, reconfigure the build and run scripts/install-desktop-entries.sh after building."
-        fi
         [ "${#missing[@]}" -eq 0 ] || warn "not built (a library is missing): ${missing[*]}  (install it, then run  ninja -C build)"
     fi
 fi
