@@ -21,9 +21,10 @@ full = {P + "old": {"name": {"data": "Old"}, "isPaired": {"data": True}, "isReac
         P + "new": {"name": {"data": "Pixel\tX"}, "isPaired": {"data": True}, "isReachable": {"data": near}},
         P + "new/battery": {"charge": {"data": 72}, "isCharging": {"data": True}},
         P + "new/connectivity_report": {"cellularNetworkType": {"data": "5G"}, "cellularNetworkStrength": {"data": 3}},
-        P + "new/notifications/1": note("Chat", "Sam", "Are you\nthere?", True), P + "new/notifications/2": note("System", "USB", "", False), P + "new/notifications/3": note("Empty", "", "", True)}
+        P + "new/notifications/1": note("Chat", "Sam", "Are you\nthere?", True), P + "new/notifications/2": note("System", "USB", "", False), P + "new/notifications/3": note("Empty", "", "", True),
+        P + "new/notifications/4": note("Pictures", "Same", "Same", True)}
 if method == "devices": out = ["old", "stranger", "new"]
-elif method == "activeNotifications": out = ["1", "2", "3"]
+elif method == "activeNotifications": out = ["1", "2", "3", "4"]
 elif method == "mountAndWait": out = True
 elif method == "getDirectories": out = {"/run/phone/storage": {"data": "All files"}}
 elif method == "GetAll" and path in full: out = full[path]
@@ -43,7 +44,7 @@ with tempfile.TemporaryDirectory() as home:
         return r.returncode, [x.split("\t") for x in r.stdout.splitlines()]
 
     new, old = ["device", "new", "Pixel X", "1", "72", "1", "5G", "3"], ["device", "old", "Old", "0", "-1", "0", "-", "-1"]
-    assert phone("list") == (0, [new, old, ["note", "new", "1", "Chat", "Sam", "Are you there?", "1"], ["note", "new", "2", "System", "USB", "-", "0"]]), phone("list")
+    assert phone("list") == (0, [new, old, ["note", "new", "1", "Chat", "Sam", "Are you there?", "1"], ["note", "new", "2", "System", "USB", "-", "0"], ["note", "new", "4", "Pictures", "Same", "-", "1"]]), phone("list")
     assert phone("browse", "new") == (0, [["/run/phone/storage"]])
     assert phone("send", "any", "/a b.txt", "/c") == (0, [["Pixel X"]]) and phone("send", "old", "/a") == (1, [])
     assert phone("ring", "new")[0] == phone("clipboard", "new")[0] == phone("dismiss", "new", "1")[0] == 0

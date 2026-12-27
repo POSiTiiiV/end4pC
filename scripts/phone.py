@@ -89,6 +89,8 @@ def show():
         for number in (call(base, API + ".notifications", "activeNotifications") or [])[:30]:
             n = facts(f"{base}/{number}", API + ".notifications.notification")
             title, text = n.get("title") or "", n.get("text") or n.get("ticker") or ""
+            if text == title:  # (some apps send the same line twice)
+                text = ""
             if title or text:
                 line("note", ident, number, n.get("appName") or "-", title or "-", text[:300] or "-", int(bool(n.get("dismissable"))))
 
