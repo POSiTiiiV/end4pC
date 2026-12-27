@@ -309,17 +309,31 @@ def layout(image_path, screen_width, screen_height, widgets, avoid, gap=24, padd
             put(i, int(xs[j]) + dx, int(ys[j]) + dy, looks[i])
     # the rest on their own, biggest first
     for i in sorted((i for i in range(len(widgets)) if out[i] is None), key=lambda i: -widgets[i]["w"] * widgets[i]["h"]):
-        # roomy margins first; tighter ones if that is where the quiet is or the screen is getting full;
-        # overlap only as a last resort
-        # the clock ("alone") never hugs an edge or sits in a corner, unless nothing else fits
-        tries = ([(paddings[0], True, CLOCK_CORNER), (CLOCK_EDGE, True, CLOCK_CORNER), (CLOCK_EDGE, False, CLOCK_CORNER)]
-                 if widgets[i].get("alone") else [(pad, True, 0) for pad in paddings]) + [(0, False, 0)]
-        levels = [[f for f in ((k, *spots(w, h, bool(widgets[i].get("busiest")), pad, use_taken, corner))
-                               for k, (w, h) in enumerate(sizes[i])) if len(f[1])]
-                  for pad, use_taken, corner in tries]
-        best = min(f[1].min() for found in levels[:-1] for f in found) if any(levels[:-1]) else None
-        found = next(found for found in levels if found and (best is None or min(f[1].min() for f in found) <= best + slack))
-        best = min(f[1].min() for f in found)
+        # roomy margins first; tighter ones if that is where the quiet is or the screen is getting full
+        alone = bool(widgets[i].get("alone"))
+
+        def levels(tries):
+            out = [[f for f in ((k, *spots(w, h, bool(widgets[i].get("busiest")), pad, use_taken, corner))
+                                for k, (w, h) in enumerate(sizes[i])) if len(f[1])]
+                   for pad, use_taken, corner in tries]
+            return [found for found in out if found]
+
+        def lowest(found):
+            return min(f[1].min() for f in found)
+
+        def covers(f):  # how much of the subject its best spot takes, 0..1
+            j = f[1].argmin()
+            return mean(si, f[2][j], f[3][j], *sizes[i][f[0]])
+
+        # the clock ("alone") never hugs an edge or sits in a corner, unless it would cover the subject or nothing else fits
+        fits = levels([(paddings[0], True, CLOCK_CORNER), (CLOCK_EDGE, True, CLOCK_CORNER)] if alone else [(pad, True, 0) for pad in paddings])
+        if alone and (not fits or covers(min((f for found in fits for f in found), key=lambda f: f[1].min())) > 0.3):  # (a person counts 0.6 to 1, what only stands out up to 0.25)
+            fits += levels([(margin, True, 0)])
+        # on top of another widget only when there is no free spot at all
+        fits = fits or levels([(0, True, 0)]) or levels([(CLOCK_EDGE, False, CLOCK_CORNER)] if alone else []) or levels([(0, False, 0)])
+        best = min(map(lowest, fits))
+        found = next(found for found in fits if lowest(found) <= best + slack)
+        best = lowest(found)
         look, score, xs, ys = rng.choice([f for f in found if f[1].min() <= best + slack])
         j = rng.choice(np.flatnonzero(score <= best + slack))
         put(i, int(xs[j]), int(ys[j]), look)
@@ -404,6 +418,15 @@ def _layout_self_test():
         x, y = r["center_x"] - 120, r["center_y"] - 120
         assert min(x, y, 1920 - 240 - x, 1080 - 240 - y) >= CLOCK_EDGE, r
         assert min(x, 1920 - 240 - x) >= CLOCK_CORNER or min(y, 1080 - 240 - y) >= CLOCK_CORNER, r
+    # the clock never goes on top of another widget while there is a free spot, not even when only that one's place is quiet
+    pocket = np.random.default_rng(3).integers(0, 255, (1080, 1920, 3), dtype=np.uint8)
+    pocket[300:760, 1200:1660] = 128
+    pocket_path = os.path.join(tempfile.mkdtemp(), "p.png")
+    cv2.imwrite(pocket_path, pocket)
+    for seed in range(5):
+        res = layout(pocket_path, 1920, 1080, [{"w": 400, "h": 400}, {"w": 240, "h": 240, "alone": True}], [], seed=seed)
+        a, b = ((r["center_x"] - w // 2, r["center_y"] - w // 2, w, w) for r, w in zip(res, (400, 240)))
+        assert apart(a, b), (a, b)
     # the subject is avoided even when it is calmer than the rest: here a "person" on the plain half
     global subject_mask
     real = subject_mask
