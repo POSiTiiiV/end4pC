@@ -918,7 +918,11 @@ bool readWmEvents(App& app, int fd, std::string& pending, std::string& hyprActiv
         pending.erase(0, nl + 1);
         wmClassifyEvent(line, ev, hyprActiveWindow);
     }
-    if (ev.workspace > 0 && ev.workspace != app.workspace) { app.workspace = ev.workspace; changed = true; }
+    if (ev.workspace > 0 && ev.workspace != app.workspace) {
+        app.workspace = ev.workspace;
+        changed = true;
+        retractDesktopMenu(app);  // (it belongs to the desktop it was opened on)
+    }
     if (ev.workspace > 0 || ev.monitors || ev.occupied)
         changed = refreshMonitorWorkspaces(app) || changed;
     if (app.ov.surface && changed) ovWorkspaceChanged(app);
