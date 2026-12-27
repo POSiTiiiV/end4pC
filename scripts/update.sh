@@ -30,6 +30,11 @@ for a in "$@"; do
     esac
 done
 
+restore_apps() {
+    if [ -f "$ROLLBACK/apps" ]; then
+        meson configure "$BUILD" "-Dapps=$(cat "$ROLLBACK/apps")"
+    fi
+}
 restore_bins() { for b in "${BINS[@]}"; do [ -f "$ROLLBACK/$b" ] && install -m755 "$ROLLBACK/$b" "$BUILD/$b"; done; return 0; }
 restart_hint() { echo "Restart the shell to load it: SUPER + R, or  end4pC restart"; }
 version() { tr -d '[:space:]' < "$PROJECT/VERSION" 2>/dev/null || git rev-parse --short HEAD; }
@@ -38,9 +43,19 @@ version() { tr -d '[:space:]' < "$PROJECT/VERSION" 2>/dev/null || git rev-parse 
 command -v git >/dev/null || die "git is needed"
 command -v ninja >/dev/null || die "ninja is needed (the installer sets it up)"
 
+configured_apps() {
+    meson introspect "$BUILD" --buildoptions | python3 -c '
+import json, sys
+apps = next(option for option in json.load(sys.stdin) if option["name"] == "apps")
+field = sys.argv[1]
+print(",".join(sorted({"diskmanag3r" if app == "part3d" else app for app in apps[field]})))
+' "$1"
+}
+
 if [ "$BACK" = 1 ]; then
     [ -f "$ROLLBACK/commit" ] || die "there is no previous version to go back to"
     git reset --hard "$(cat "$ROLLBACK/commit")" >/dev/null
+    restore_apps
     restore_bins
     "$PROJECT/scripts/install-desktop-entries.sh" >/dev/null 2>&1 || true
     say "went back to $(version)"
@@ -95,15 +110,36 @@ rm -rf "$ROLLBACK"; mkdir -p "$ROLLBACK"
 echo "$PREV" > "$ROLLBACK/commit"
 for b in "${BINS[@]}"; do [ -f "$BUILD/$b" ] && cp -p "$BUILD/$b" "$ROLLBACK/$b"; done
 
+# Carry an older full app selection forward. Keep custom subsets (including no apps).
+PREVIOUS_APPS=
+LEGACY_ALL=calculat3,diskmanag3r,fil3s,imag3s,play3r,softwar3,t3xt,vid3os,view3r
+if [ -f "$BUILD/meson-info/intro-buildoptions.json" ]; then
+    case ",$(configured_apps choices)," in
+        *,t3rminal,*) ;;
+        *) PREVIOUS_APPS="$(configured_apps value)" ;;
+    esac
+fi
+
 say "pulling"
 git merge --ff-only --quiet "$TARGET" || { [ "$STASHED" = 1 ] && git stash pop --quiet; die "the fast-forward was refused"; }
 
 say "building"
 cd "$PROJECT"
-if ! { [ -d "$BUILD" ] || meson setup "$BUILD"; } || ! ninja -C "$BUILD"; then
+build_shell() {
+    if [ ! -d "$BUILD" ]; then
+        meson setup "$BUILD" || return
+    elif [ "$PREVIOUS_APPS" = "$LEGACY_ALL" ] && [ -f assets/end4pC-t3rminal.desktop ]; then
+        say "adding T3rminal to the full app selection"
+        echo "$PREVIOUS_APPS" > "$ROLLBACK/apps" || return
+        meson configure "$BUILD" "-Dapps=$PREVIOUS_APPS,t3rminal" || return
+    fi
+    ninja -C "$BUILD"
+}
+if ! build_shell; then
     echo "${R}the build failed:${N} going back to the previous version" >&2
     git reset --hard "$PREV" >/dev/null
     [ "$STASHED" = 1 ] && git stash pop --quiet
+    restore_apps
     restore_bins
     exit 1
 fi
@@ -116,6 +152,10 @@ if [ -x "$BUILD/end4pC-play3r" ]; then
     echo "The programs you chose (Play3r, Fil3s, T3xt...) are in your application menu: look for them in the launcher, or run  end4pC play3r / fil3s / t3xt / t3rminal / imag3s / calculat3 / view3r / diskmanag3r / vid3os / softwar3"
 elif [[ "$chosen" == *play3r* ]]; then
     echo "Play3r (the music player) was not built: it needs ffmpeg, taglib and the PipeWire headers (Arch: pacman -S ffmpeg taglib pipewire; Fedora: dnf install ffmpeg-free-devel taglib-devel pipewire-devel), then  end4pC update  or  ninja -C $BUILD"
+fi
+if [[ " $chosen " == *" t3rminal "* ]] && [ ! -x "$BUILD/end4pC-t3rminal" ]; then
+    echo "T3rminal was selected but could not be built. Install libvterm (Arch: libvterm; Fedora/Void: libvterm-devel), then run:"
+    printf '  meson setup --reconfigure %q && ninja -C %q end4pC-t3rminal && %q\n' "$BUILD" "$BUILD" "$PROJECT/scripts/install-desktop-entries.sh"
 fi
 if [ "$STASHED" = 1 ]; then
     echo "Your changes to the shell's files were set aside, not lost. To see them:  git -C \"$PROJECT\" stash show -p"

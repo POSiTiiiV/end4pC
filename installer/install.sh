@@ -716,7 +716,7 @@ choose_shell_apps() {
             elif [[ "$token" =~ ^[0-9]+$ ]] && [ "${#ids[@]}" -le 9 ]; then picks=(); for ((i = 0; i < ${#token}; i++)); do picks+=("${token:$i:1}"); done
             else picks=(x); fi
             for digit in "${picks[@]}"; do
-                if [[ "$digit" =~ ^[1-9]$ ]] && [ "$digit" -le "${#ids[@]}" ]; then
+                if [[ "$digit" =~ ^[1-9][0-9]*$ ]] && [ "$digit" -le "${#ids[@]}" ]; then
                     [[ "$seen" == *" $digit "* ]] || { seen+="$digit "; SHELL_APPS+=("${ids[$((digit - 1))]}"); }
                 else bad=1; fi
             done
@@ -765,6 +765,9 @@ if [ "$DO_BUILD" = 1 ]; then
         done
         if [ "${#built[@]}" -gt 0 ]; then
             "$PROJECT/scripts/install-desktop-entries.sh" >/dev/null && echo "    installed: ${built[*]}: find them in the launcher, or run  end4pC <name>  (play3r, fil3s, t3xt, t3rminal, imag3s, calculat3, view3r, vid3os, softwar3, diskmanag3r)"
+        fi
+        if [[ " ${SHELL_APPS[*]} " == *" t3rminal "* ]] && [ ! -x build/end4pC-t3rminal ]; then
+            warn "T3rminal needs libvterm (Arch: libvterm; Fedora/Void: libvterm-devel). After installing it, reconfigure the build and run scripts/install-desktop-entries.sh after building."
         fi
         [ "${#missing[@]}" -eq 0 ] || warn "not built (a library is missing): ${missing[*]}  (install it, then run  ninja -C build)"
     fi
