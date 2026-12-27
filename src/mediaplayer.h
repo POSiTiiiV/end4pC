@@ -142,11 +142,20 @@ private:
         }
         return false;
     }
+    // A phone on KDE Connect says again, seconds late, what Spotify plays here. Its player counts when it is the only one that plays, something else.
+    bool echo(const std::string& name, const Player& phone) const {
+        const auto remote = [](const std::string& n) { return n.starts_with("kdeconnect."); };
+        const auto title = [](const Player& p) { return p.line.substr(p.line.rfind('\t') + 1); };
+        return remote(name) && std::any_of(players.begin(), players.end(), [&](const auto& other) {
+            const Player& p = other.second;
+            return !remote(other.first) && !p.silent && !p.stopped && (p.active || !phone.active || title(p) == title(phone));
+        });
+    }
     std::string pick() const {
         const Player* best = nullptr;
         int bestRank = 0;
         for (const auto& [name, p] : players) {
-            if (p.preview || twin(name)) continue;
+            if (p.preview || twin(name) || (name != chosen && echo(name, p))) continue;
             const int rank = name == chosen ? 5 : p.silent ? 1 : p.stopped ? 2 : !preferred.empty() && (name == preferred || name.starts_with(preferred + ".")) ? 4 : 3;
             if (!best || rank > bestRank || (rank == bestRank && p.used > best->used)) { best = &p; bestRank = rank; }
         }

@@ -102,6 +102,20 @@ void testPlayerChoice() {
     CHECK(p.gone("nobody").empty());  // only the stuck preview is left: nothing to show or control
     CHECK(feed("0.0", "42", "https://www.youtube.com/watch?v=x", bridge + "\tPlaying\t\t\tClip", 13s) == bridge);  // a video muted by hand
     CHECK(p.feed("", t0 + 14s).empty() && p.gone("x").empty());
+    // A phone on KDE Connect repeats what Spotify plays here, late.
+    const std::string phone = "kdeconnect.mpris_1";
+    p.preferred.clear();
+    CHECK(feed("1", "", "", "spotify\tPlaying\t\tA\tOne", 20s) == "spotify");
+    CHECK(feed("1", "", "", phone + "\tPlaying\t\tA\tOne", 21s) == "spotify");
+    CHECK(feed("1", "", "", "spotify\tPlaying\t\tB\tTwo", 30s) == "spotify");
+    CHECK(feed("1", "", "", phone + "\tPaused\t\tA\tOne", 31s) == "spotify");  // (a song that ends by itself: the phone stops and starts with the old one)
+    CHECK(feed("1", "", "", phone + "\tPlaying\t\tA\tOne", 32s) == "spotify");
+    CHECK(feed("1", "", "", phone + "\tPlaying\t\tB\tTwo", 42s) == "spotify");
+    CHECK(feed("1", "", "", "spotify\tPaused\t\tB\tTwo", 50s) == "spotify");  // (the phone still says that it plays)
+    CHECK(feed("1", "", "", phone + "\tPaused\t\tB\tTwo", 55s) == "spotify");
+    CHECK(feed("1", "", "", phone + "\tPlaying\t\tC\tOn the phone", 60s) == phone);  // something else, only there
+    CHECK(p.choose("spotify", t0 + 61s).starts_with("spotify\t") && p.choose(phone, t0 + 62s).starts_with(phone));
+    CHECK(p.gone(phone).starts_with("spotify\t"));
 }
 
 int main(int argc, char** argv) {
