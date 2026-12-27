@@ -52,7 +52,7 @@ A tab of the dashboard takes the place of the popup that does the same: with the
 
 ### Wallpaper collages
 
-The arrows on a tile (Settings → Desktop, the current layout) make it **random**: it gets another picture at every shuffle (Super+Shift+W, Pick random, Change automatically), from the folders of Shuffle. Drag a tile's picture to choose the part that is seen, Ctrl+scroll zooms it (`x`, `y` and `z` of the tile in `collageTree`). A new layout keeps the pictures; tiles it adds are random.
+The arrows on a tile (Settings → Desktop, the current layout) make it **random**: it gets another picture at every shuffle (Super+Shift+W, Pick random, Change automatically), from the folders of Shuffle. Drag a tile's picture to choose the part that is seen, Ctrl+scroll zooms it (`x`, `y` and `z` of the tile in `collageTree`). A new layout keeps the pictures; tiles it adds are random. While multiple wallpapers are on, the desktop widgets are hidden (the visualizer stays); switching back brings the same ones back.
 
 The wallpaper picker has **Single** and **Multiple** at the top. With Multiple, the small screen shows the tiles: click one, then the picture for it. **Sets** has the wallpapers you used together before (the desktop's right-click menu shows the latest too), **Layouts** has every arrangement. The square button shows the whole picture in the tile instead of filling it (`"fit":1` in `collageTree`). The picture of the starred tile is also the wallpaper itself: the backdrop, the colours and the lock screen follow it. When no tile is random, Shuffle changes all of them.
 

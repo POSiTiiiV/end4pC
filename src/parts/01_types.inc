@@ -2317,7 +2317,8 @@ struct TileEdit {
     Bubble bubble;
 };
 inline TileEdit g_te;
-inline bool deskHidden(const App& app) { return app.cfg.widgetsHidden || g_te.surface; }  // (the widgets are away while the tiles are edited)
+inline bool deskVizHidden(const App& app) { return app.cfg.widgetsHidden || g_te.surface; }  // (away while the tiles are edited)
+inline bool deskHidden(const App& app) { return deskVizHidden(app) || app.cfg.collage; }  // (on several wallpapers the widgets would cover someone's face)
 void openTileEdit(App& app, const std::string& connector);
 void closeTileEdit(App& app);
 void tileEditChanged(App& app);

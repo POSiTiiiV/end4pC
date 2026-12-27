@@ -860,11 +860,13 @@ void deskSync(App& app) {
         if (lastHidden) {
             if (deskTextWidget()->open()) deskTextWidget()->blur(app, *deskTextWidget());  // (what was being typed is kept)
             for (DeskWidget* d : deskList(app)) deskDropSurface(app, *d);
-            if (app.dv.surface) deskVizClose(app, false);
-        } else {
-            deskRestore(app);
-            if (app.dv.enabled) deskVizOpen(app);
-        }
+        } else deskRestore(app);
+    }
+    static bool lastVizHidden = false;
+    if (lastVizHidden != deskVizHidden(app)) {
+        lastVizHidden = deskVizHidden(app);
+        if (!lastVizHidden && app.dv.enabled) deskVizOpen(app);
+        else if (lastVizHidden && app.dv.surface) deskVizClose(app, false);
     }
     deskVizSync(app);
     static std::string lastKey;
