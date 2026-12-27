@@ -1,5 +1,6 @@
-// Dashboard > System: processor, memory, both graphics cards, network, battery, disks and the busiest programs. Everything is read once a second,
-// and only while the tab shows; a graphics card that sleeps is left alone (updateResources).
+// Dashboard > System, three views. Now: processor, memory, both graphics cards, network, battery, disks and the busiest programs, read once a second and
+// only while it shows; a graphics card that sleeps is left alone (updateResources). Last hour: graphs of one small sample every 30 seconds, kept in
+// memory. Laptop: fans, temperatures and switches, only to look at (there when the computer has fans it can tell about).
 struct DashSys {
     ClockPanel P;  // (what the resources popup reads, read here again so both can be open)
     std::deque<double> cpu, down, up;
@@ -10,6 +11,11 @@ struct DashSys {
 };
 DashSys g_dashSys;
 constexpr size_t kSysHistory = 60;
+constexpr double kSysHead = 52;
+enum { kSyBody = 1, kSyView = 10 };
+int g_sysView = 0;
+std::deque<syshistory::Point> g_sysHour;
+struct { syshistory::Laptop seen; bool read = false; std::future<syshistory::Laptop> job; std::chrono::steady_clock::time_point next{}; } g_sysLaptop;
 constexpr double kSysGap = 10, kSysTopH = 222, kSysLowH = 156;
 
 // Calm while there is room, warm when it gets tight.
@@ -226,8 +232,176 @@ void sysPrograms(DashCtx& X, double x, double y, double w, double h) {
     }
 }
 
+// Called on every turn of the main loop; says when it wants the next one.
+std::chrono::steady_clock::time_point sysHistoryTick(App& app, std::chrono::steady_clock::time_point now) {
+    static std::chrono::steady_clock::time_point next{};
+    static unsigned long long idleBefore = 0, allBefore = 0;
+    if (now < next) return next;
+    next = now + std::chrono::seconds(syshistory::kEvery);
+    syshistory::Point p;
+    p.at = std::time(nullptr);
+    std::ifstream stat("/proc/stat");
+    std::string word;
+    stat >> word;
+    unsigned long long idle = 0, all = 0, v = 0;
+    for (int i = 0; i < 8 && stat >> v; i++) { all += v; if (i == 3 || i == 4) idle += v; }
+    const bool first = !allBefore;
+    if (all > allBefore) p.cpu = 1.0 - static_cast<double>(idle - std::min(idle, idleBefore)) / static_cast<double>(all - allBefore);
+    idleBefore = idle;
+    allBefore = all;
+    std::ifstream mem("/proc/meminfo");
+    double total = 0, free = 0;
+    for (std::string line; std::getline(mem, line);) {
+        if (line.rfind("MemTotal:", 0) == 0) total = std::atof(line.c_str() + 9);
+        else if (line.rfind("MemAvailable:", 0) == 0) { free = std::atof(line.c_str() + 13); break; }
+    }
+    if (total > 0) p.ram = 1 - free / total;
+    if (app.res.tempPath.empty()) app.res.tempPath = findCpuTempPath();
+    if (!app.res.tempPath.empty()) if (const double t = syshistory::number(app.res.tempPath); t > 0) p.temp = t / 1000;
+    for (const auto& f : syshistory::fans()) p.fan = std::max(p.fan, f.second);
+    if (!first) syshistory::add(g_sysHour, p);  // (the first one would be the average since the computer started)
+    return next;
+}
+
+// One graph of the last hour; f gives the value of a point, less than 0 when it has none.
+template <class F> void sysHourCard(DashCtx& X, double x, double y, double w, double h, const char* icon, const char* name, const char* unit, double peak, const char* role, F f) {
+    X.card(x, y, w, h, "surface_container_high", 28);
+    const syshistory::Point* top = nullptr;
+    double last = -1;
+    for (const auto& p : g_sysHour) if (const double v = f(p); v >= 0) { last = v; if (!top || v >= f(*top)) top = &p; }
+    const auto say = [&](double v) { return std::to_string(std::lround(v)) + unit; };
+    sysHead(X, x, y, w, icon, i18n::tr(name), last < 0 ? "" : say(last), "on_surface");
+    if (!top) { X.text(i18n::tr("The graph starts in a minute"), 13, false, x, y + h / 2 + 8, "on_surface_variant", 1, w, 1); return; }
+    peak = std::max(peak, f(*top) * 1.08);
+    const double gx = x + 16, gw = w - 32, gy = y + 48, gh = h - 82;
+    const std::time_t now = g_sysHour.back().at;
+    cairo_set_line_width(X.cr, 1);
+    for (int i = 0; i <= 2; i++) {
+        const double ly = std::floor(gy + gh * i / 2) + 0.5;
+        cairo_move_to(X.cr, gx, ly);
+        cairo_line_to(X.cr, gx + gw, ly);
+    }
+    setSource(X.cr, X.app.color("on_surface"), 0.09);
+    cairo_stroke(X.cr);
+    const auto px = [&](const syshistory::Point& p) { return gx + gw * (1 - static_cast<double>(now - p.at) / syshistory::kSpan); };
+    const auto py = [&](const syshistory::Point& p) { return gy + gh * (1 - std::min(1.0, f(p) / peak)); };
+    for (size_t i = 0; i < g_sysHour.size();) {  // each stretch without a hole (the computer slept) is a line of its own
+        if (f(g_sysHour[i]) < 0) { i++; continue; }
+        size_t end = i + 1;
+        while (end < g_sysHour.size() && f(g_sysHour[end]) >= 0 && g_sysHour[end].at - g_sysHour[end - 1].at <= 4 * syshistory::kEvery) end++;
+        for (const bool fill : {true, false}) {
+            cairo_move_to(X.cr, px(g_sysHour[i]), py(g_sysHour[i]));
+            for (size_t k = i + 1; k < end; k++) cairo_line_to(X.cr, px(g_sysHour[k]), py(g_sysHour[k]));
+            if (fill) {
+                cairo_line_to(X.cr, px(g_sysHour[end - 1]), gy + gh);
+                cairo_line_to(X.cr, px(g_sysHour[i]), gy + gh);
+                cairo_close_path(X.cr);
+                setSource(X.cr, X.app.color(role), 0.2);
+                cairo_fill(X.cr);
+            } else {
+                cairo_set_line_width(X.cr, 2.5);
+                cairo_set_line_join(X.cr, CAIRO_LINE_JOIN_ROUND);
+                cairo_set_line_cap(X.cr, CAIRO_LINE_CAP_ROUND);
+                setSource(X.cr, X.app.color(role));
+                cairo_stroke(X.cr);
+            }
+        }
+        i = end;
+    }
+    cairo_set_line_cap(X.cr, CAIRO_LINE_CAP_BUTT);
+    cairo_arc(X.cr, px(*top), py(*top), 4.5, 0, 2 * G_PI);
+    setSource(X.cr, X.app.color(role));
+    cairo_fill(X.cr);
+    std::tm tm{};
+    localtime_r(&top->at, &tm);
+    char at[16];
+    std::strftime(at, sizeof at, X.app.cfg.clock24 ? "%H:%M" : "%I:%M %p", &tm);
+    X.text(i18n::tr("1 h ago"), 11, false, gx, y + h - 17, "on_surface_variant");
+    X.text(std::string(i18n::tr("Highest")) + " " + say(f(*top)) + ", " + at, 11, true, gx, y + h - 17, "on_surface", 1, gw, 1);
+    X.text(i18n::tr("Now"), 11, false, gx, y + h - 17, "on_surface_variant", 1, gw, 2);
+}
+void sysHourPaint(DashCtx& X, double y, double h) {
+    const double w = (X.w - kSysGap) / 2, ch = (h - kSysGap) / 2, x2 = w + kSysGap, y2 = y + ch + kSysGap;
+    const bool fan = std::any_of(g_sysHour.begin(), g_sysHour.end(), [](const auto& p) { return p.fan >= 0; });
+    sysHourCard(X, 0, y, w, ch, "cpu", "CPU", "%", 100, "primary", [](const auto& p) { return p.cpu * 100; });
+    sysHourCard(X, x2, y, w, ch, "temperature", "CPU temperature", " °C", 90, "tertiary", [](const auto& p) { return p.temp; });
+    sysHourCard(X, 0, y2, fan ? w : X.w, ch, "server-square", "Memory", "%", 100, "secondary", [](const auto& p) { return p.ram * 100; });
+    if (fan) sysHourCard(X, x2, y2, w, ch, "wind", "Fastest fan", " rpm", 3000, "primary", [](const auto& p) { return p.fan; });
+}
+
+void sysLaptopPaint(DashCtx& X, double y, double h) {
+    const App& app = X.app;
+    const syshistory::Laptop& L = g_sysLaptop.seen;
+    const double w = (X.w - 2 * kSysGap) / 3, x2 = w + kSysGap, x3 = 2 * x2, top = 222, low = h - top - kSysGap, y2 = y + top + kSysGap;
+    if (!g_sysLaptop.read) return;
+    // the fans, as rings
+    X.card(0, y, x2 + w, top, "primary_container", 28);
+    sysHead(X, 0, y, x2 + w, "wind", i18n::tr("Fans"), "", "on_primary_container");
+    const size_t n = std::min<size_t>(L.fans.size(), 3);
+    for (size_t i = 0; i < n; i++) {
+        const double cx = (x2 + w) * (i + 0.5) / n, cy = y + 124;
+        const auto& [name, rpm] = L.fans[i];
+        homeRing(X, cx, cy, 66, 12, std::min(1.0, rpm / 6000), app.color("primary"), mixColor(app.color("on_primary_container"), app.color("primary_container"), 0.14));
+        X.text(rpm > 0 ? std::to_string(std::lround(rpm)) : i18n::tr("Off"), 24, true, cx - 60, cy - 8, "on_primary_container", 1, 120, 1);
+        X.text(name == "cpu_fan" ? i18n::tr("CPU") : name == "gpu_fan" ? i18n::tr("Graphics") : name, 12, false, cx - 60, cy + 16, "on_primary_container", 0.8, 120, 1);
+    }
+    // temperatures
+    X.card(x3, y, w, top, "surface_container_high", 28);
+    sysHead(X, x3, y, w, "temperature", i18n::tr("Temperatures"), "", "on_surface");
+    double ty = y + 58;
+    for (const auto& [name, c] : L.temps) {
+        X.text(i18n::tr(name.c_str()), 13, true, x3 + 16, ty, "on_surface");
+        X.text(sysTemp(c), 13, false, x3 + 16, ty, "on_surface_variant", 1, w - 32, 2);
+        sysBar(X.cr, x3 + 16, ty + 13, w - 32, 7, c / 100, sysHeat(app, (c - 35) / 55), app.color("on_surface"));
+        ty += 41;
+    }
+    // the power profile, the battery and the switches
+    X.card(0, y2, w, low, "secondary_container", 28);
+    sysHead(X, 0, y2, w, "bolt", i18n::tr("Power profile"), "", "on_secondary_container");
+    double py = y2 + 44;
+    for (const std::string& p : L.profiles) {
+        const bool on = p == L.profile;
+        if (py + 30 > y2 + low) break;
+        if (on) { roundedRect(X.cr, 10, py, w - 20, 30, 15); setSource(X.cr, app.color("primary")); cairo_fill(X.cr); }
+        std::string name = p == "low-power" ? "Low power" : p;
+        name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
+        X.text(i18n::tr(name.c_str()), 13, on, 24, py + 15, on ? "on_primary" : "on_secondary_container", on ? 1 : 0.75);
+        py += 34;
+    }
+    const ClockPanel& P = g_dashSys.P;
+    const auto fact = [&](double x, double& fy, const char* name, const std::string& value) {
+        X.text(i18n::tr(name), 13, false, x + 16, fy, "on_surface_variant");
+        X.text(value, 13, true, x + 16, fy, "on_surface", 1, w - 32, 2);
+        fy += 24;
+    };
+    const auto pct = [](double v) { return std::to_string(std::lround(v)) + "%"; };
+    X.card(x2, y2, w, low, "surface_container_high", 28);
+    sysHead(X, x2, y2, w, "battery-full", i18n::tr("Battery"), app.batPresent ? pct(app.batPct) : "", "on_surface");
+    double fy = y2 + 54;
+    if (L.chargeLimit > 0) fact(x2, fy, "Charges up to", pct(L.chargeLimit));
+    if (P.batHealth > 0) fact(x2, fy, "Health", pct(P.batHealth * 100));
+    if (P.batCycles > 0) fact(x2, fy, "Full charges so far", std::to_string(P.batCycles));
+    if (P.batWatts > 0.05) { char b[24]; std::snprintf(b, sizeof b, "%.1f W", P.batWatts); fact(x2, fy, app.batPlugged ? "Charging with" : "Uses", b); }
+    X.card(x3, y2, w, low, "surface_container_high", 28);
+    sysHead(X, x3, y2, w, "laptop", i18n::tr("Hardware"), "", "on_surface");
+    fy = y2 + 54;
+    const auto onOff = [](int v) { return std::string(i18n::tr(v ? "On" : "Off")); };
+    static const bool nvidia = std::filesystem::exists("/proc/driver/nvidia/version");
+    if (nvidia) fact(x3, fy, "NVIDIA GPU", i18n::tr(gpuinfo::nvidiaPower().asleep ? "Asleep" : "Awake"));
+    if (L.overdrive >= 0) fact(x3, fy, "Screen overdrive", onOff(L.overdrive));
+    if (L.bootSound >= 0) fact(x3, fy, "Sound at startup", onOff(L.bootSound));
+}
+bool sysHasLaptop() { static const bool fans = !syshistory::fans().empty(); return fans; }
+
 void dashSysPaint(DashCtx& X) {
     const App& app = X.app;
+    X.hit(kSyBody, 0, kSysHead, X.w, X.h - kSysHead);
+    std::vector<std::pair<const char*, const char*>> views = {{"cpu", "Now"}, {"graph-up", "Last hour"}};
+    if (sysHasLaptop()) views.push_back({"laptop", "Laptop"});
+    planChoice(X, kSyView, views, g_sysView, 0, 0, X.w, 40);
+    if (g_sysView == 1) { sysHourPaint(X, kSysHead, X.h - kSysHead); return; }
+    if (g_sysView == 2) { sysLaptopPaint(X, kSysHead, X.h - kSysHead); return; }
+    cairo_translate(X.cr, 0, kSysHead);
     const double w = (X.w - 2 * kSysGap) / 3, x2 = w + kSysGap, x3 = 2 * x2, half = (kSysTopH - kSysGap) / 2, low = kSysTopH + kSysGap;
     sysCpu(X, 0, 0, w, kSysTopH);
     static const bool nvidia = std::filesystem::exists("/proc/driver/nvidia/version");
@@ -240,9 +414,13 @@ void dashSysPaint(DashCtx& X) {
     sysMemory(X, 0, low, w, kSysLowH);
     sysNetwork(X, x2, low, w, kSysLowH);
     sysPrograms(X, x3, low, w, kSysLowH);
-    X.hit(1, 0, 0, X.w, X.h);
+    cairo_translate(X.cr, 0, -kSysHead);
 }
-void dashSysClick(App& app, int, double, double, uint32_t button) { if (button == 0x110) { retractIslandCard(app); toggleTasks(); } }
+void dashSysClick(App& app, int id, double, double, uint32_t button) {
+    if (button != 0x110) return;
+    if (id >= kSyView) { g_sysView = id - kSyView; g_sysLaptop.next = {}; }
+    else if (id == kSyBody && g_sysView == 0) { retractIslandCard(app); toggleTasks(); }
+}
 bool dashSysTick(App& app) {
     DashSys& S = g_dashSys;
     bool redraw = false;
@@ -260,6 +438,11 @@ bool dashSysTick(App& app) {
         S.nextTop = now + std::chrono::milliseconds(S.seen.procs.empty() ? 700 : 2000);
         S.job = dashJob([] { return procstat::read(); });
     }
+    if (dashReady(g_sysLaptop.job)) { g_sysLaptop.seen = g_sysLaptop.job.get(); g_sysLaptop.read = redraw = true; }
+    if (g_sysView == 2 && !g_sysLaptop.job.valid() && now >= g_sysLaptop.next) {
+        g_sysLaptop.next = now + std::chrono::seconds(2);
+        g_sysLaptop.job = dashJob([] { return syshistory::readLaptop(); });
+    }
     const int sec = clkLocalTm().tm_sec;
     if (sec == S.P.lastSec) return redraw;
     S.P.lastSec = sec;
@@ -276,4 +459,4 @@ void dashSysShow(App&, bool on) {
     std::future<procstat::Sample> job = std::move(g_dashSys.job);  // (its answer is not wanted any more)
     g_dashSys = {};
 }
-const DashTab kDashSystem{"system", "cpu", "System", 828, kSysTopH + kSysGap + kSysLowH, dashSysPaint, dashSysClick, nullptr, nullptr, nullptr, dashSysTick, dashSysShow};
+const DashTab kDashSystem{"system", "cpu", "System", 828, kSysHead + kSysTopH + kSysGap + kSysLowH, dashSysPaint, dashSysClick, nullptr, nullptr, nullptr, dashSysTick, dashSysShow};

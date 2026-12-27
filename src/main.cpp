@@ -10,6 +10,7 @@
 #include "audio_watch.h"
 #include "gpuinfo.h"
 #include "procstat.h"
+#include "syshistory.h"
 #include "hotcorners.h"
 #include "wsmonitors.h"
 #include "oled.h"
@@ -660,6 +661,7 @@ int main(int argc, char** argv) {
             if (before >= app.updatesCheckEnd) { app.updatesChecking = false; drawAll(app); }
             else wakeIn(before + std::chrono::seconds(2));
         }
+        wakeIn(sysHistoryTick(app, before));
         const bool barResources = inBarLayout(app, "resources") && !resItems(app).empty();
         if (barResources || app.resW.open()) {
             const bool onBattery = app.batPresent && !app.batPlugged;

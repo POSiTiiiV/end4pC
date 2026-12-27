@@ -1207,7 +1207,7 @@ struct DrivesMenu {
 };
 
 struct IcItem { int id; Rect r; };
-constexpr double kDashPad = 16, kDashTop = 48, kDashMaxW = 860, kDashMaxH = 460;
+constexpr double kDashPad = 16, kDashTop = 48, kDashMaxW = 860, kDashMaxH = 512;
 // The dashboard of the notch (14rd_dashboard.inc).
 struct Dash {
     bool on = false, showing = false, pinned = false, dirty = false;  // dirty: a tab has something new to draw

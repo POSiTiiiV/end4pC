@@ -138,6 +138,8 @@ test('gpuinfo', executable('gpuinfo-test', 'tests/gpu/test_gpuinfo.cpp', install
 
 # The programs that use the processor most, from /proc (src/procstat.h): `meson test -C build`, or tests/procstat/run.sh
 test('procstat', executable('procstat-test', 'tests/procstat/test_procstat.cpp', install: false))
+# The last hour and the laptop's sensors (src/syshistory.h)
+test('syshistory', executable('syshistory-test', 'tests/syshistory/test_syshistory.cpp', install: false))
 
 # The order and visibility of the Tools tabs (src/tools_tabs.h): `meson test -C build`, or tests/tools_tabs/run.sh
 test('tools_tabs', executable('tools_tabs-test', 'tests/tools_tabs/test_tools_tabs.cpp', install: false))
