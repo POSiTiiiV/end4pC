@@ -147,11 +147,14 @@ exec_once=/home/you/.config/end4pC/build/end4pC run
 end4pC update              # shows what is new and asks before applying it
 end4pC update --check      # only says whether there is something new
 end4pC update -y           # applies it without asking
+end4pC update --install-app t3rminal  # builds and registers T3rminal from the current checkout
 end4pC update --rollback   # goes back to the version that ran before the last update
 end4pC --version
 ```
 
 It follows the `stable` branch (`git fetch` + fast-forward, then `ninja`) and only touches the shell's own code and assets. Your settings, dotfiles and compositor configs are never changed. Shell files you edited yourself are set aside instead of overwritten. Restart the shell afterwards (`SUPER + R`).
+
+Use `end4pC update --install-app <id>` to add an optional app even when the shell is up to date. See the [optional app list](../installer/packages/shell-apps.txt) for IDs.
 
 ### Lock screen
 

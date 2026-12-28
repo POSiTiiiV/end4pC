@@ -683,7 +683,7 @@ std::chrono::steady_clock::time_point audioWake(const App& app) {
     if (!app.amenu.open() || !app.amenu.configured) return std::chrono::steady_clock::time_point::max();
     const auto now = std::chrono::steady_clock::now();
     const auto wake = popWake(app.amenu.anim.phase, app.amenu.anim.settleAt, now);
-    return app.amenu.layoutMoving || app.amenu.band.over != 0 ? std::min(wake, now + std::chrono::milliseconds(16)) : wake;
+    return app.amenu.layoutMoving || app.amenu.band.over != 0 ? std::min(wake, now + frameStep()) : wake;
 }
 
 void amRefresh(App& app) {

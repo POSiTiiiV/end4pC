@@ -359,7 +359,7 @@ void deskVizFrameDone(void* d, wl_callback* cb, uint32_t) {
 // One step of the animation, called with each cava frame (vizFrame).
 void deskVizFrame(App& app, std::chrono::steady_clock::time_point now) {
     DeskViz& V = app.dv;
-    if (!deskVizWanted(app) || now < V.last + std::chrono::milliseconds(16)) return;
+    if (!deskVizWanted(app) || now < V.last + frameStep()) return;
     V.last = now;
     V.idleDrawn = false;
     deskVizUpdateLevels(app, true);

@@ -447,7 +447,7 @@ void tickNotifPanel(App& app, std::chrono::steady_clock::time_point now) {
 std::chrono::steady_clock::time_point notifPanelWake(const App& app) {
     if (!app.panel.open() || !app.panel.configured) return std::chrono::steady_clock::time_point::max();
     const auto now = std::chrono::steady_clock::now(), wake = popWake(app.panel.anim.phase, app.panel.anim.settleAt, now);
-    return app.panel.band.busy() ? std::min(wake, now + std::chrono::milliseconds(16)) : wake;
+    return app.panel.band.busy() ? std::min(wake, now + frameStep()) : wake;
 }
 
 void alarmStop();  // (14u_timers.inc)

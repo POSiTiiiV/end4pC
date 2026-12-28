@@ -12,9 +12,14 @@ void onOutputName(void* d, wl_output*, const char* name) {
 }
 const wl_output_listener kOutputListener = {
     [](void*, wl_output*, int32_t, int32_t, int32_t, int32_t, int32_t, const char*, const char*, int32_t) {},
-    [](void* d, wl_output*, uint32_t flags, int32_t, int32_t height, int32_t) {
+    [](void* d, wl_output*, uint32_t flags, int32_t, int32_t height, int32_t refresh) {
         auto* info = static_cast<OutInfo*>(d);
-        if ((flags & WL_OUTPUT_MODE_CURRENT) && height > info->app->screenH) info->app->screenH = height;
+        if (!(flags & WL_OUTPUT_MODE_CURRENT)) return;
+        if (height > info->app->screenH) info->app->screenH = height;
+        info->refreshMilliHz = refresh;
+        int fastest = 0;
+        for (const auto& o : info->app->outputs) fastest = std::max(fastest, o->refreshMilliHz);
+        g_refreshMilliHz = fastest > 0 ? fastest : kFallbackRefreshMilliHz;
     },
     [](void*, wl_output*) {},
     [](void*, wl_output*, int32_t) {},

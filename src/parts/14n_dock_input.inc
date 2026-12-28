@@ -438,7 +438,7 @@ void dockWTick(App& app, std::chrono::steady_clock::time_point now, int& timeout
         wakeAt(D.nextRefresh);
     }
     if (D.moving) {
-        constexpr auto kFrame = std::chrono::milliseconds(14);
+        const auto kFrame = frameStep();
         if (now - D.lastStep >= kFrame) dockStep(app, now);
         if (D.moving) wakeAt(D.lastStep + kFrame);
     }

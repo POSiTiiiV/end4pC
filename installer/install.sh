@@ -716,7 +716,7 @@ choose_shell_apps() {
             elif [[ "$token" =~ ^[0-9]+$ ]] && [ "${#ids[@]}" -le 9 ]; then picks=(); for ((i = 0; i < ${#token}; i++)); do picks+=("${token:$i:1}"); done
             else picks=(x); fi
             for digit in "${picks[@]}"; do
-                if [[ "$digit" =~ ^[1-9]$ ]] && [ "$digit" -le "${#ids[@]}" ]; then
+                if [[ "$digit" =~ ^[1-9][0-9]*$ ]] && [ "$digit" -le "${#ids[@]}" ]; then
                     [[ "$seen" == *" $digit "* ]] || { seen+="$digit "; SHELL_APPS+=("${ids[$((digit - 1))]}"); }
                 else bad=1; fi
             done

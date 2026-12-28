@@ -28,7 +28,7 @@ bool popStep(int& phase, double& reveal, double from, std::chrono::steady_clock:
 }
 
 std::chrono::steady_clock::time_point popWake(int phase, std::chrono::steady_clock::time_point settleAt, std::chrono::steady_clock::time_point now) {
-    if (phase == kPopIn || phase == kPopOut) return now + std::chrono::milliseconds(16);
+    if (phase == kPopIn || phase == kPopOut) return now + frameStep();
     if (phase == kPopGone) return settleAt;
     return std::chrono::steady_clock::time_point::max();
 }

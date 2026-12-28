@@ -1937,7 +1937,7 @@ std::chrono::steady_clock::time_point launcherWake(const App& app) {
     if (app.launcher.redrawPending && !app.launcher.frameCallback) return now;
     auto wake = std::min(popWake(app.launcher.anim.phase, app.launcher.anim.settleAt, now), popWake(app.launcher.prev.phase, app.launcher.prev.settleAt, now));
     if (launcherWaitsForRates(app.launcher) || launcherHasControls(app.launcher)) wake = std::min(wake, app.launcher.convPoll);
-    if (app.launcher.previewOpen && app.launcher.prevBand.busy()) wake = std::min(wake, now + std::chrono::milliseconds(16));
+    if (app.launcher.previewOpen && app.launcher.prevBand.busy()) wake = std::min(wake, now + frameStep());
     return wake;
 }
 

@@ -772,7 +772,7 @@ int gameCursorShape(const App& app) {
 std::chrono::steady_clock::time_point gameWake(const App& app) {
     const GameOverlay& G = app.game;
     if (!G.surface || !G.configured) return std::chrono::steady_clock::time_point::max();
-    if (G.animating || G.closing) return std::chrono::steady_clock::now() + std::chrono::milliseconds(16);
+    if (G.animating || G.closing) return std::chrono::steady_clock::now() + frameStep();
     return std::min(G.nextRes, gameNotesWake());
 }
 

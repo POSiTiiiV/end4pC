@@ -5,6 +5,7 @@
 #   end4pC update              look for a newer version; show what changed and ask before applying it
 #   end4pC update --check      only say whether there is one
 #   end4pC update -y           apply it without asking
+#   end4pC update --install-app <id>  build and register an optional app from the current checkout
 #   end4pC update --rollback   go back to the version and the build that ran before the last update
 # It follows the `stable` branch of the checkout's own `origin` (`main` when there is no `stable`); END4PC_BRANCH picks another.
 set -euo pipefail
@@ -19,18 +20,36 @@ die() { echo "${R}error:${N} $*" >&2; exit 1; }
 say() { echo "${B}==>${N} $*"; }
 git() { command git --no-pager -C "$PROJECT" "$@"; }  # (no pager: a machine without less would fail on git log)
 
-CHECK=0 YES=0 BACK=0
-for a in "$@"; do
-    case "$a" in
+CHECK=0 YES=0 BACK=0 INSTALL_APP=
+APP_LIST=installer/packages/shell-apps.txt
+while [ "$#" -gt 0 ]; do
+    case "$1" in
         --check) CHECK=1 ;;
         -y|--yes) YES=1 ;;
         --rollback) BACK=1 ;;
-        -h|--help) sed -n '2,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        *) die "unknown option: $a (try --help)" ;;
+        --install-app)
+            [ "$#" -ge 2 ] && [[ "$2" =~ ^[a-z0-9]+$ ]] || die "--install-app requires an app ID"
+            [ -z "$INSTALL_APP" ] || die "install one app at a time"
+            INSTALL_APP="$2"
+            shift ;;
+        -h|--help) sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) die "unknown option: $1 (try --help)" ;;
     esac
+    shift
 done
 
 restore_bins() { for b in "${BINS[@]}"; do [ -f "$ROLLBACK/$b" ] && install -m755 "$ROLLBACK/$b" "$BUILD/$b"; done; return 0; }
+restore_app_selection() {
+    [ -f "$ROLLBACK/apps" ] || return 0
+    meson configure "$BUILD" "-Dapps=$(cat "$ROLLBACK/apps")" || return
+    [ -f "$ROLLBACK/added-apps" ] || return 0
+    local app
+    while IFS= read -r app; do
+        if [ ! -f "$ROLLBACK/end4pC-$app" ]; then
+            rm -f "$BUILD/end4pC-$app" "${XDG_DATA_HOME:-$HOME/.local/share}/applications/end4pC-$app.desktop"
+        fi
+    done < "$ROLLBACK/added-apps"
+}
 restart_hint() { echo "Restart the shell to load it: SUPER + R, or  end4pC restart"; }
 version() { tr -d '[:space:]' < "$PROJECT/VERSION" 2>/dev/null || git rev-parse --short HEAD; }
 
@@ -38,10 +57,50 @@ version() { tr -d '[:space:]' < "$PROJECT/VERSION" 2>/dev/null || git rev-parse 
 command -v git >/dev/null || die "git is needed"
 command -v ninja >/dev/null || die "ninja is needed (the installer sets it up)"
 
+configured_apps() {
+    meson introspect "$BUILD" --buildoptions | python3 -c '
+import json, sys
+apps = next(option for option in json.load(sys.stdin) if option["name"] == "apps")
+print(",".join(apps["value"]))
+'
+}
+
+install_app() {
+    local app="$1" apps
+    if ! awk -F ' *[|] *' -v id="$app" '$1 == id { found = 1 } END { exit !found }' "$PROJECT/$APP_LIST"; then
+        die "unknown optional app '$app'; see $PROJECT/$APP_LIST for app IDs"
+    fi
+    [ -f "$BUILD/meson-info/intro-buildoptions.json" ] || die "run the installer first"
+    apps="$(configured_apps)" || die "could not read the current app selection"
+    local selection="$apps"
+    if [[ ",$apps," != *",$app,"* ]]; then
+        selection="${apps:+$apps,}$app"
+    fi
+
+    say "building $app"
+    if ! meson setup --reconfigure "$BUILD" "$PROJECT" "-Dapps=$selection" ||
+       ! ninja -C "$BUILD" "end4pC-$app"; then
+        if [ "$selection" != "$apps" ]; then
+            meson configure "$BUILD" "-Dapps=$apps" || die "could not restore the original app selection"
+        fi
+        die "could not build $app; check the Meson output for missing dependencies"
+    fi
+    "$PROJECT/scripts/install-desktop-entries.sh" || die "could not register the application menu entries"
+    say "$app is available in your application menu"
+}
+
+if [ -n "$INSTALL_APP" ]; then
+    [ "$CHECK" = 0 ] && [ "$BACK" = 0 ] && [ "$YES" = 0 ] ||
+        die "--install-app cannot be combined with --check, --rollback, or --yes"
+    install_app "$INSTALL_APP"
+    exit 0
+fi
+
 if [ "$BACK" = 1 ]; then
     [ -f "$ROLLBACK/commit" ] || die "there is no previous version to go back to"
     git reset --hard "$(cat "$ROLLBACK/commit")" >/dev/null
     restore_bins
+    restore_app_selection
     "$PROJECT/scripts/install-desktop-entries.sh" >/dev/null 2>&1 || true
     say "went back to $(version)"
     restart_hint
@@ -83,6 +142,30 @@ if [ "$YES" = 0 ]; then
     read -r -p "Update now? Only the shell's code and assets change; your settings and dotfiles stay. [y/N] " ans
     case "$ans" in y|Y|yes|s|S|si) ;; *) echo "nothing changed"; exit 0 ;; esac
 fi
+# Compare app IDs in the two revisions before pulling. A renamed description
+# or an app the user previously skipped should not be offered again.
+ADDED_APPS=()
+PREVIOUS_APPS=
+if [ "$YES" = 0 ] && [ -f "$BUILD/meson-info/intro-buildoptions.json" ]; then
+    old_apps="$(git show "HEAD:$APP_LIST" 2>/dev/null || true)"
+    new_apps="$(git show "$TARGET:$APP_LIST" 2>/dev/null || true)"
+    if [ -n "$old_apps" ] && [ "$old_apps" != "$new_apps" ]; then
+        PREVIOUS_APPS="$(configured_apps)" || die "could not read the current app selection"
+        previous_ids="$(awk -F' *[|] *' '/^[a-z0-9]+[[:space:]]*\|/ {print $1}' <<<"$old_apps")"
+        while IFS='|' read -r app name description <&3; do
+            app="${app//[[:space:]]/}"
+            [[ "$app" =~ ^[a-z0-9]+$ ]] || continue
+            if [[ $'\n'"${previous_ids}"$'\n' == *$'\n'"$app"$'\n'* || ",$PREVIOUS_APPS," == *",$app,"* ]]; then
+                continue
+            fi
+            name="${name#"${name%%[![:space:]]*}"}"
+            name="${name%"${name##*[![:space:]]}"}"
+            read -r -p "Install new app $name? [y/N] " ans || ans=
+            case "$ans" in y|Y|yes) ADDED_APPS+=("$app") ;; esac
+        done 3<<<"$new_apps"
+    fi
+fi
+
 STASHED=0
 if [ -n "$CHANGED" ]; then
     git stash push --quiet -m "end4pC update $(date +%F-%H%M)" || die "could not set the changed files aside (git stash)"
@@ -93,6 +176,7 @@ say "keeping the current version and build for --rollback"
 PREV="$(git rev-parse HEAD)"
 rm -rf "$ROLLBACK"; mkdir -p "$ROLLBACK"
 echo "$PREV" > "$ROLLBACK/commit"
+for app in "${ADDED_APPS[@]}"; do BINS+=("end4pC-$app"); done
 for b in "${BINS[@]}"; do [ -f "$BUILD/$b" ] && cp -p "$BUILD/$b" "$ROLLBACK/$b"; done
 
 say "pulling"
@@ -100,11 +184,24 @@ git merge --ff-only --quiet "$TARGET" || { [ "$STASHED" = 1 ] && git stash pop -
 
 say "building"
 cd "$PROJECT"
-if ! { [ -d "$BUILD" ] || meson setup "$BUILD"; } || ! ninja -C "$BUILD"; then
+build_shell() {
+    if [ ! -d "$BUILD" ]; then
+        meson setup "$BUILD" || return
+    elif [ "${#ADDED_APPS[@]}" -gt 0 ]; then
+        local added
+        added="$(IFS=,; echo "${ADDED_APPS[*]}")"
+        printf '%s\n' "$PREVIOUS_APPS" > "$ROLLBACK/apps" || return
+        printf '%s\n' "${ADDED_APPS[@]}" > "$ROLLBACK/added-apps" || return
+        meson configure "$BUILD" "-Dapps=${PREVIOUS_APPS:+$PREVIOUS_APPS,}$added" || return
+    fi
+    ninja -C "$BUILD"
+}
+if ! build_shell; then
     echo "${R}the build failed:${N} going back to the previous version" >&2
     git reset --hard "$PREV" >/dev/null
     [ "$STASHED" = 1 ] && git stash pop --quiet
     restore_bins
+    restore_app_selection
     exit 1
 fi
 say "${G}updated to $(version)${N}"
@@ -117,6 +214,11 @@ if [ -x "$BUILD/end4pC-play3r" ]; then
 elif [[ "$chosen" == *play3r* ]]; then
     echo "Play3r (the music player) was not built: it needs ffmpeg, taglib and the PipeWire headers (Arch: pacman -S ffmpeg taglib pipewire; Fedora: dnf install ffmpeg-free-devel taglib-devel pipewire-devel), then  end4pC update  or  ninja -C $BUILD"
 fi
+for app in "${ADDED_APPS[@]}"; do
+    if [ ! -x "$BUILD/end4pC-$app" ]; then
+        echo "$app was selected but its binary was not built. Check the Meson output for missing dependencies."
+    fi
+done
 if [ "$STASHED" = 1 ]; then
     echo "Your changes to the shell's files were set aside, not lost. To see them:  git -C \"$PROJECT\" stash show -p"
     echo "To bring them back (it may need a hand where the same lines changed):  git -C \"$PROJECT\" stash pop"
