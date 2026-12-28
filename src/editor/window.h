@@ -23,9 +23,22 @@ void loadSettings() {
     std::ifstream f(settingsPath());
     std::string line;
     while (std::getline(f, line)) {
-        if (line.rfind("sidebar=", 0) == 0) g.sidebar = line.substr(8) != "0";
-        else if (line.rfind("restore=", 0) == 0) g.restoreSession = line.substr(8) != "0";
-        else if (line.rfind("font=", 0) == 0) g.fontPx = std::clamp(std::atoi(line.c_str() + 5), 9, 40);
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string key = line.substr(0, eq), v = line.substr(eq + 1);
+        auto flag = [&](const char* name, bool& field) { if (key == name && (v == "0" || v == "1")) field = v == "1"; };  // (a value that makes no sense leaves the default)
+        auto number = [&](const char* name, int& field, int lo, int hi) { if (const int n = std::atoi(v.c_str()); key == name && n >= lo && n <= hi) field = n; };
+        flag("sidebar", g.sidebar);
+        flag("restore", g.restoreSession);
+        flag("wrap", g.wrap);
+        flag("lineNumbers", g.lineNumbers);
+        flag("markLine", g.markLine);
+        flag("autoIndent", t3::autoIndent);
+        flag("softTabs", t3::softTabs);
+        number("font", g.fontPx, kMinFont, kMaxFont);
+        number("lineHeight", g.lineScale, kMinLine, kMaxLine);
+        number("tabWidth", t3::tabWidth, 1, 8);
+        if (key == "fontFamily" && v.size() < 200 && t3::validUtf8(v)) g.fontFamily = v;
     }
 }
 void saveSettings() {
@@ -33,6 +46,17 @@ void saveSettings() {
     fs::create_directories(dataDir(), ec);
     std::ofstream f(settingsPath(), std::ios::trunc);
     f << "sidebar=" << (g.sidebar ? 1 : 0) << "\nfont=" << g.fontPx << "\nrestore=" << (g.restoreSession ? 1 : 0) << "\n";
+    f << "fontFamily=" << g.fontFamily << "\nlineHeight=" << g.lineScale << "\nwrap=" << g.wrap << "\nlineNumbers=" << g.lineNumbers << "\nmarkLine=" << g.markLine << "\n";
+    f << "tabWidth=" << t3::tabWidth << "\nsoftTabs=" << t3::softTabs << "\nautoIndent=" << t3::autoIndent << "\n";
+}
+// A setting was changed: the page is drawn from the same values the text is, so all that is left is to save them.
+void changed(const std::string&) { g.dirty = true; saveSettings(); }
+void setFontPx(int px) { g.fontPx = std::clamp(px, kMinFont, kMaxFont); changed("font"); }
+void toggleSettings() {
+    g.settingsOpen = !g.settingsOpen;
+    g.focus = 0;
+    if (g.settingsOpen) g.fonts = monospaceFamilies();
+    g.dirty = true;
 }
 
 // ---- the session: the files that were open are open again next time (like Geany) --------------------------------------------------------
@@ -180,11 +204,13 @@ void followActiveFile() {
 // ---- the documents ---------------------------------------------------------------------------------------------------------------------
 void ensureCursorVisible() {
     t3::Doc& d = doc();
-    const double top = d.cur.line * g.lineH, viewH = g.textRect.h > 0 ? g.textRect.h : 400;
+    const t3::Doc::Cell at = d.cellOf(d.cur);
+    const double top = at.row * g.lineH, viewH = g.textRect.h > 0 ? g.textRect.h : 400;
     if (top < d.scrollY) d.scrollY = top;
     else if (top + g.lineH > d.scrollY + viewH) d.scrollY = top + g.lineH - viewH;
-    const double cx = colX(d, d.cur.line, d.cur.col), viewW = g.textRect.w > 0 ? g.textRect.w : 600;
-    if (cx < d.scrollX) d.scrollX = std::max(0.0, cx - 60);
+    const double cx = at.vis * g.charW, viewW = g.textRect.w > 0 ? g.textRect.w : 600;
+    if (g.wrap) d.scrollX = 0;
+    else if (cx < d.scrollX) d.scrollX = std::max(0.0, cx - 60);
     else if (cx > d.scrollX + viewW - 24) d.scrollX = cx - viewW + 80;
     g.caretReset = Clock::now();
     g.caretOn = true;
@@ -193,6 +219,7 @@ void ensureCursorVisible() {
 void switchTo(int i) {
     if (i < 0 || i >= static_cast<int>(g.docs.size())) return;
     g.active = i;
+    g.settingsOpen = false;
     g.band.reset();
     followActiveFile();
     saveSession();
@@ -386,6 +413,7 @@ void dialogAnswer(int id) {
 
 // ---- find and replace ------------------------------------------------------------------------------------------------------------------
 void openFind(bool withReplace) {
+    g.settingsOpen = false;
     g.findOpen = true;
     g.replaceOpen = withReplace || g.replaceOpen;
     g.focus = 1;
@@ -534,6 +562,12 @@ bool handleKey(uint32_t key) {
     }
     if (g.menuOpen) { g.menuOpen = false; g.dirty = true; if (sym == XKB_KEY_Escape) return false; }
     t3::Doc& d = doc();
+    if (alt && !ctrl && (sym == XKB_KEY_z || sym == XKB_KEY_Z)) {
+        g.wrap = !g.wrap;
+        changed("wrap");
+        say(i18n::tr(g.wrap ? "Word wrap on" : "Word wrap off"));
+        return false;
+    }
     if (ctrl) {  // the shortcuts, in the text and in the find bar
         switch (sym) {
             case XKB_KEY_q: case XKB_KEY_Q: closeWindowChecked(); return false;
@@ -547,12 +581,14 @@ bool handleKey(uint32_t key) {
             case XKB_KEY_Tab: case XKB_KEY_ISO_Left_Tab: switchTo((g.active + (shift ? -1 : 1) + static_cast<int>(g.docs.size())) % static_cast<int>(g.docs.size())); return false;
             case XKB_KEY_Prior: switchTo(std::max(0, g.active - 1)); return false;
             case XKB_KEY_Next: switchTo(std::min(static_cast<int>(g.docs.size()) - 1, g.active + 1)); return false;
-            case XKB_KEY_plus: case XKB_KEY_equal: case XKB_KEY_KP_Add: g.fontPx = std::min(40, g.fontPx + 1); saveSettings(); g.dirty = true; return false;
-            case XKB_KEY_minus: case XKB_KEY_KP_Subtract: g.fontPx = std::max(9, g.fontPx - 1); saveSettings(); g.dirty = true; return false;
-            case XKB_KEY_0: case XKB_KEY_KP_0: g.fontPx = 14; saveSettings(); g.dirty = true; return false;
+            case XKB_KEY_plus: case XKB_KEY_equal: case XKB_KEY_KP_Add: setFontPx(g.fontPx + 1); return false;
+            case XKB_KEY_minus: case XKB_KEY_KP_Subtract: setFontPx(g.fontPx - 1); return false;
+            case XKB_KEY_0: case XKB_KEY_KP_0: setFontPx(kDefaultFont); return false;
+            case XKB_KEY_comma: toggleSettings(); return false;
             default: break;
         }
     }
+    if (g.settingsOpen) { if (sym == XKB_KEY_Escape) toggleSettings(); return false; }  // (nothing else reaches the text behind the page)
     if (g.focus != 0) return fieldKey(key, sym, ctrl, shift);
     if (sym == XKB_KEY_F3) { if (g.findOpen) findNext(!shift); else openFind(false); return false; }
     if (sym == XKB_KEY_Escape) { if (g.findOpen) closeFind(); else if (d.hasSelection()) { d.anchor = d.cur; g.dirty = true; } return false; }
@@ -601,21 +637,21 @@ bool handleKey(uint32_t key) {
     switch (sym) {
         case XKB_KEY_Left: if (d.hasSelection() && !shift) moveBy(d.selStart(), false); else moveBy(d.left(d.cur), shift); return true;
         case XKB_KEY_Right: if (d.hasSelection() && !shift) moveBy(d.selEnd(), false); else moveBy(d.right(d.cur), shift); return true;
-        case XKB_KEY_Up: { const int keep = d.wantVis; const t3::Pos p = d.vertical(d.cur, -1); d.cur = d.clampPos(p); if (!shift) d.anchor = d.cur; d.wantVis = keep < 0 ? t3::visualColumn(d.lines[static_cast<size_t>(d.cur.line)], d.cur.col) : keep; ensureCursorVisible(); return true; }
-        case XKB_KEY_Down: { const int keep = d.wantVis; const t3::Pos p = d.vertical(d.cur, 1); d.cur = d.clampPos(p); if (!shift) d.anchor = d.cur; d.wantVis = keep < 0 ? t3::visualColumn(d.lines[static_cast<size_t>(d.cur.line)], d.cur.col) : keep; ensureCursorVisible(); return true; }
+        case XKB_KEY_Up: case XKB_KEY_Down:
+            d.cur = d.vertical(d.cur, sym == XKB_KEY_Up ? -1 : 1);
+            if (!shift) d.anchor = d.cur;
+            ensureCursorVisible();
+            return true;
         case XKB_KEY_Prior: case XKB_KEY_Next: {
             const int page = std::max(1, g.viewLines - 2) * (sym == XKB_KEY_Prior ? -1 : 1);
-            const int keep = d.wantVis;
-            const t3::Pos p = d.vertical(d.cur, page);
-            d.cur = d.clampPos(p);
+            d.cur = d.vertical(d.cur, page);
             if (!shift) d.anchor = d.cur;
-            d.wantVis = keep < 0 ? t3::visualColumn(d.lines[static_cast<size_t>(d.cur.line)], d.cur.col) : keep;
             d.scrollY = std::clamp(d.scrollY + page * g.lineH, 0.0, g.scrollMaxY);
             ensureCursorVisible();
             return false;
         }
         case XKB_KEY_Home: case XKB_KEY_KP_Home: moveBy(d.homePos(d.cur), shift); return false;
-        case XKB_KEY_End: case XKB_KEY_KP_End: moveBy({d.cur.line, static_cast<int>(d.lines[static_cast<size_t>(d.cur.line)].size())}, shift); return false;
+        case XKB_KEY_End: case XKB_KEY_KP_End: moveBy(d.lineEndPos(d.cur), shift); return false;
         case XKB_KEY_Return: case XKB_KEY_KP_Enter: d.newline(); ensureCursorVisible(); return true;
         case XKB_KEY_BackSpace: d.backspace(false); ensureCursorVisible(); return true;
         case XKB_KEY_Delete: d.deleteForward(false); ensureCursorVisible(); return true;
@@ -623,7 +659,7 @@ bool handleKey(uint32_t key) {
             if (d.readOnly) return false;
             if (sym == XKB_KEY_ISO_Left_Tab || shift) d.indentLines(true);
             else if (d.hasSelection() && d.selStart().line != d.selEnd().line) d.indentLines(false);
-            else { d.insertText(std::string(static_cast<size_t>(t3::kTabWidth - t3::visualColumn(d.lines[static_cast<size_t>(d.cur.line)], d.cur.col) % t3::kTabWidth), ' '), 1); }
+            else d.insertText(t3::softTabs ? std::string(static_cast<size_t>(t3::tabWidth - t3::visualColumn(d.lines[static_cast<size_t>(d.cur.line)], d.cur.col) % t3::tabWidth), ' ') : "\t", 1);
             ensureCursorVisible();
             return true;
         default: break;
@@ -641,10 +677,10 @@ bool handleKey(uint32_t key) {
 t3::Pos posAt(double x, double y) {
     t3::Doc& d = doc();
     const double offY = d.scrollY + g.band.over;
-    const int line = std::clamp(static_cast<int>(std::floor((y - g.textRect.y + offY) / g.lineH)), 0, d.lineCount() - 1);
+    const int row = std::clamp(static_cast<int>(std::floor((y - g.textRect.y + offY) / g.lineH)), 0, d.rowCount() - 1);
     const double vx = x - (g.textRect.x + 6) + d.scrollX;
     const int vis = std::max(0, static_cast<int>(std::lround(vx / g.charW)));
-    return {line, t3::colFromVisual(d.lines[static_cast<size_t>(line)], vis)};
+    return d.posOf(row, vis);
 }
 
 void updateCursor();
@@ -679,6 +715,7 @@ void dragScrollTo(double py) {
     g.dirty = true;
 }
 void onMotion() {
+    if (g.dragSlider >= 0) { dragSliderTo(g.dragSlider); return; }
     if (g.dragScroll) { dragScrollTo(g.py); return; }
     if (g.selecting) {
         t3::Doc& d = doc();
@@ -691,7 +728,10 @@ void onMotion() {
     }
     setHover();
 }
-void onRelease() { if (g.selecting) { g.selecting = false; doc().breakUndoGroup(); } if (g.dragScroll) { g.dragScroll = false; g.dirty = true; } }
+void onRelease() {
+    if (g.dragSlider >= 0) { g.dragSlider = -1; g.dirty = true; }
+    if (g.selecting) { g.selecting = false; doc().breakUndoGroup(); } if (g.dragScroll) { g.dragScroll = false; g.dirty = true; }
+}
 
 // The right-click menu of the text: what a text editor is used for most.
 void runMenuRow(int row) {
@@ -746,7 +786,10 @@ void onClick(uint32_t button) {
         case BtnNew: addEmptyDoc(); break;
         case BtnOpen: chooseFiles(); break;
         case BtnSave: saveDoc(g.active); break;
-        case BtnFind: if (g.findOpen) closeFind(); else openFind(false); break;
+        case BtnSettings: toggleSettings(); break;
+        case SetTab: g.settingsPage = g.hoverArg; g.settingsScroll = 0; g.dirty = true; break;
+        case SetToggle: case SetSegment: case SetChip: case SetSlider: clickSetting(g.hoverId, g.hoverArg); break;
+        case BtnFind: if (g.findOpen && !g.settingsOpen) closeFind(); else openFind(false); break;
         case BtnClose: closeWindowChecked(); break;
         case BtnMinimize: winctl::minimize(g.toplevel); break;
         case BtnMaximize: winctl::toggleMaximize(g.toplevel); break;
@@ -803,8 +846,9 @@ void onWheel(double v) {
     if (g.dialog != Dlg::None) return;
     if (g.px < g.sideRect.x + g.sideRect.w && g.sidebar && g.px >= g.sideRect.x && g.py > g.sideRect.y) { elasticWheel(g.sideBand, g.sidePos, g.sideMax, v * 3); g.dirty = true; return; }
     if (g.py < kPad + 56) { g.tabScroll += v * 3; g.dirty = true; return; }
+    if (g.settingsOpen) { g.settingsScroll = std::clamp(g.settingsScroll + v * 3, 0.0, g.settingsMax); g.dirty = true; return; }
     t3::Doc& d = doc();
-    if (modActive(XKB_MOD_NAME_CTRL)) { g.fontPx = std::clamp(g.fontPx + (v < 0 ? 1 : -1), 9, 40); saveSettings(); g.dirty = true; return; }
+    if (modActive(XKB_MOD_NAME_CTRL)) { setFontPx(g.fontPx + (v < 0 ? 1 : -1)); return; }
     if (modActive(XKB_MOD_NAME_SHIFT)) { d.scrollX = std::clamp(d.scrollX + v * 4, 0.0, g.scrollMaxX); g.dirty = true; return; }
     elasticWheel(g.band, d.scrollY, g.scrollMaxY, v * g.lineH / 10 * 3);
     g.dirty = true;

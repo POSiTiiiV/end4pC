@@ -24,7 +24,10 @@ struct Pos {
     bool operator<(const Pos& o) const { return line < o.line || (line == o.line && col < o.col); }
 };
 
-constexpr int kTabWidth = 4;
+// The settings that change what a key writes or how a tab looks (T3xt's settings page). A file is never rewritten because of them.
+inline int tabWidth = 4;
+inline bool softTabs = true, autoIndent = true;
+inline std::string indentUnit() { return softTabs ? std::string(static_cast<size_t>(tabWidth), ' ') : "\t"; }
 constexpr size_t kMaxFile = 64u * 1024 * 1024;
 
 // ---- UTF-8 -----------------------------------------------------------------------------------------------------------------------------
@@ -60,11 +63,13 @@ inline bool validUtf8(const std::string& in, std::string* fixed = nullptr) {
 }
 inline bool isWordByte(unsigned char c) { return std::isalnum(c) || c == '_' || c >= 0x80; }
 
-// The column on screen of a byte offset (tabs go to the next multiple of kTabWidth).
-inline int visualColumn(const std::string& s, int col) {
-    int v = 0;
-    for (int i = 0; i < col && i < static_cast<int>(s.size());) {
-        if (s[static_cast<size_t>(i)] == '\t') { v += kTabWidth - v % kTabWidth; i++; }
+struct RowStart { int col = 0, vis = 0; };  // where a row of a wrapped line starts: the byte offset, and its column on screen in the whole line
+
+// The column on screen of a byte offset (tabs go to the next multiple of tabWidth). `from`: a known place before it to count from.
+inline int visualColumn(const std::string& s, int col, RowStart from = {}) {
+    int v = from.vis;
+    for (int i = from.col; i < col && i < static_cast<int>(s.size());) {
+        if (s[static_cast<size_t>(i)] == '\t') { v += tabWidth - v % tabWidth; i++; }
         else { v++; i = nextCol(s, i); }
     }
     return v;
@@ -73,13 +78,44 @@ inline int visualColumn(const std::string& s, int col) {
 inline int colFromVisual(const std::string& s, int vis) {
     int v = 0, i = 0;
     while (i < static_cast<int>(s.size())) {
-        const int w = s[static_cast<size_t>(i)] == '\t' ? kTabWidth - v % kTabWidth : 1;
+        const int w = s[static_cast<size_t>(i)] == '\t' ? tabWidth - v % tabWidth : 1;
         if (vis <= v) break;
         if (vis < v + w) return (vis - v) * 2 < w ? i : nextCol(s, i);  // inside a tab: the nearer edge
         v += w;
         i = nextCol(s, i);
     }
     return i;
+}
+
+// Letters that are two columns wide in most fonts (Chinese, Japanese, Korean, emoji): a wrapped row leaves room for them.
+inline bool wideAt(const std::string& s, int i) {
+    const auto b = [&](int k) { return i + k < static_cast<int>(s.size()) ? static_cast<unsigned char>(s[static_cast<size_t>(i + k)]) : 0u; };
+    if (b(0) >= 0xF0) return true;
+    if (b(0) < 0xE1) return false;
+    const unsigned c = (b(0) & 0x0F) << 12 | (b(1) & 0x3F) << 6 | (b(2) & 0x3F);
+    return (c >= 0x1100 && c <= 0x115F) || (c >= 0x2E80 && c <= 0xD7A3) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFE30 && c <= 0xFE6F) || (c >= 0xFF00 && c <= 0xFF60);
+}
+// The rows of a line wrapped at `cols` columns: after the last space that fits (one space may hang over the edge), or inside a word longer than a row.
+inline void wrapRows(const std::string& s, int cols, std::vector<RowStart>& out) {
+    out.assign(1, RowStart{});
+    const int n = static_cast<int>(s.size());
+    if (cols <= 0 || (n <= cols && s.find('\t') == std::string::npos)) return;
+    int vis = 0, used = 0, brkUsed = 0;  // used: the columns taken on this row
+    RowStart brk{-1, 0};
+    for (int i = 0; i < n;) {
+        const char c = s[static_cast<size_t>(i)];
+        const bool space = c == ' ' || c == '\t';
+        const int w = c == '\t' ? tabWidth - vis % tabWidth : 1, room = !space && wideAt(s, i) ? 2 : w;
+        while (used + room > cols + (space ? 1 : 0) && i > out.back().col) {
+            if (!space && brk.col > out.back().col) { out.push_back(brk); used -= brkUsed; }
+            else { out.push_back({i, vis}); used = 0; }
+            brk.col = -1;
+        }
+        used += room;
+        vis += w;
+        i = nextCol(s, i);
+        if (space) { brk = {i, vis}; brkUsed = used; }
+    }
 }
 
 struct Edit {
@@ -105,6 +141,9 @@ struct Doc {
     int lastKind = 0;                    // 1 typing, 2 backspace, 3 delete, 0 anything else: edits of the same kind in a row are one undo step
     std::vector<LineState> states{LineState{}};  // states[i]: the highlighter state at the start of line i (valid up to statesValid)
     size_t statesValid = 1;
+    int wrapCols = -1, wrapTab = 0;      // the columns lines are wrapped at; 0: not wrapped, -1: not drawn yet
+    std::vector<int> rowsOf, rowTop;     // when wrapped: how many rows each line takes (0: to be counted), and the first row of each line (and of the end)
+    size_t rowTopValid = 0;              // rowTop is right up to this line
 
     // ---- text ------------------------------------------------------------------------------------------------------------------------
     int lineCount() const { return static_cast<int>(lines.size()); }
@@ -159,6 +198,11 @@ struct Doc {
         lines.insert(lines.begin() + a.line, parts.begin(), parts.end());
         e.end = end;
         invalidateFrom(a.line);
+        if (!rowsOf.empty()) {
+            rowsOf.erase(rowsOf.begin() + a.line, rowsOf.begin() + b.line + 1);
+            rowsOf.insert(rowsOf.begin() + a.line, parts.size(), 0);
+            rowTopValid = std::min(rowTopValid, static_cast<size_t>(a.line));
+        }
         modified = true;
         revision++;
         if (record) {
@@ -203,12 +247,13 @@ struct Doc {
     // Enter: a new line with the indentation of this one (a level deeper after an opening bracket or a colon in Python).
     void newline() {
         if (readOnly) return;
+        if (!autoIndent) { insertText("\n"); return; }
         const std::string& line = lines[static_cast<size_t>(cur.line)];
         std::string indent = leadingSpace(line.substr(0, static_cast<size_t>(cur.col)));
         const std::string before = line.substr(0, static_cast<size_t>(cur.col));
         size_t last = before.find_last_not_of(" \t");
         const bool open = last != std::string::npos && (before[last] == '{' || before[last] == '(' || before[last] == '[' || (before[last] == ':' && lang->style == Style::Python));
-        if (open) indent += std::string(kTabWidth, ' ');
+        if (open) indent += indentUnit();
         const std::string after = line.substr(static_cast<size_t>(cur.col));
         const bool closes = open && !after.empty() && (after[0] == '}' || after[0] == ')' || after[0] == ']');
         std::string text = "\n" + indent;
@@ -230,7 +275,7 @@ struct Doc {
             const std::string& s = lines[static_cast<size_t>(cur.line)];
             // in the indentation, one step removes a whole level of spaces
             const std::string before = s.substr(0, static_cast<size_t>(cur.col));
-            if (cur.col > 0 && before.find_first_not_of(' ') == std::string::npos && cur.col % kTabWidth == 0) a = {cur.line, cur.col - kTabWidth};
+            if (cur.col > 0 && before.find_first_not_of(' ') == std::string::npos && cur.col % tabWidth == 0) a = {cur.line, cur.col - tabWidth};
             else a = {cur.line, prevCol(s, cur.col)};
         }
         replaceRange(a, cur, "", true, 2);
@@ -283,17 +328,80 @@ struct Doc {
         return {p.line, c};
     }
     Pos vertical(Pos p, int dy) {
-        if (wantVis < 0) wantVis = visualColumn(lines[static_cast<size_t>(p.line)], p.col);
-        const int line = std::clamp(p.line + dy, 0, lineCount() - 1);
-        if (line == p.line && dy < 0) return {0, 0};
-        if (line == p.line && dy > 0) return endPos();
-        return {line, colFromVisual(lines[static_cast<size_t>(line)], wantVis)};
+        const Cell c = cellOf(p);
+        if (wantVis < 0) wantVis = c.vis;
+        const int row = std::clamp(c.row + dy, 0, rowCount() - 1);
+        if (row == c.row && dy < 0) return {0, 0};
+        if (row == c.row && dy > 0) return endPos();
+        return posOf(row, wantVis);
     }
-    Pos homePos(Pos p) const {  // Home goes to the first character that is not a space, and to the start of the line the second time
+    Pos homePos(Pos p) {  // Home goes to the start of a wrapped row, to the first character that is not a space, and to the start of the line the next time
+        std::vector<RowStart> rows;
+        wrapRows(lines[static_cast<size_t>(p.line)], wrapCols, rows);
+        const int start = rows[rowIn(rows, p.col)].col;
+        if (p.col > start && start > 0) return {p.line, start};
         const std::string& s = lines[static_cast<size_t>(p.line)];
         const int first = static_cast<int>(leadingSpace(s).size());
         return {p.line, p.col == first ? 0 : first};
     }
+    Pos lineEndPos(Pos p) {  // End goes to the end of a wrapped row, and to the end of the line the next time
+        const std::string& s = lines[static_cast<size_t>(p.line)];
+        std::vector<RowStart> rows;
+        wrapRows(s, wrapCols, rows);
+        const size_t k = rowIn(rows, p.col);
+        if (k + 1 < rows.size()) if (const int end = prevCol(s, rows[k + 1].col); p.col < end) return {p.line, end};
+        return {p.line, static_cast<int>(s.size())};
+    }
+
+    // ---- the rows on screen: a line is one row, or several when it is wrapped --------------------------------------------------------------
+    struct Cell { int row, vis; };  // vis: the column inside the row
+    static size_t rowIn(const std::vector<RowStart>& rows, int col) {
+        return static_cast<size_t>(std::upper_bound(rows.begin(), rows.end(), col, [](int c, const RowStart& r) { return c < r.col; }) - rows.begin()) - 1;
+    }
+    void wrapTo(int cols) {
+        if (cols == wrapCols && wrapTab == tabWidth) return;
+        wrapCols = cols;
+        wrapTab = tabWidth;
+        rowsOf.clear();
+    }
+    const std::vector<int>& rowTops() {
+        const size_t n = lines.size();
+        if (rowsOf.size() != n) { rowsOf.assign(n, 0); rowTopValid = 0; }
+        if (rowTopValid == n && rowTop.size() == n + 1) return rowTop;
+        rowTop.resize(n + 1);
+        rowTop[0] = 0;
+        std::vector<RowStart> rows;
+        for (size_t l = std::min(rowTopValid, n); l < n; l++) {
+            if (!rowsOf[l]) { wrapRows(lines[l], wrapCols, rows); rowsOf[l] = static_cast<int>(rows.size()); }
+            rowTop[l + 1] = rowTop[l] + rowsOf[l];
+        }
+        rowTopValid = n;
+        return rowTop;
+    }
+    int rowOf(int line) { return wrapCols > 0 ? rowTops()[static_cast<size_t>(line)] : line; }
+    int rowCount() { return wrapCols > 0 ? rowTops().back() : lineCount(); }
+    int lineAtRow(int row) {
+        if (wrapCols <= 0) return std::clamp(row, 0, lineCount() - 1);
+        const std::vector<int>& top = rowTops();
+        return std::clamp(static_cast<int>(std::upper_bound(top.begin(), top.end(), row) - top.begin()) - 1, 0, lineCount() - 1);
+    }
+    Cell cellOf(Pos p) {
+        const std::string& s = lines[static_cast<size_t>(p.line)];
+        std::vector<RowStart> rows;
+        wrapRows(s, wrapCols, rows);
+        const size_t k = rowIn(rows, p.col);
+        return {rowOf(p.line) + static_cast<int>(k), visualColumn(s, p.col, rows[k]) - rows[k].vis};
+    }
+    Pos posOf(int row, int vis) {
+        const int line = lineAtRow(row);
+        const std::string& s = lines[static_cast<size_t>(line)];
+        std::vector<RowStart> rows;
+        wrapRows(s, wrapCols, rows);
+        const size_t k = static_cast<size_t>(std::clamp(row - rowOf(line), 0, static_cast<int>(rows.size()) - 1));
+        const int col = colFromVisual(s, vis + rows[k].vis);
+        return {line, k + 1 < rows.size() && col >= rows[k + 1].col ? prevCol(s, rows[k + 1].col) : col};  // (the place after the last letter of a row is the start of the next one)
+    }
+
     void selectWordAt(Pos p) {
         p = clampPos(p);
         const std::string& s = lines[static_cast<size_t>(p.line)];
@@ -326,15 +434,17 @@ struct Doc {
         selectedLines(first, last);
         const Pos c0 = cur, a0 = anchor;
         const int g = ++groupId;
+        const std::string unit = indentUnit();
+        const int added = static_cast<int>(unit.size());
         lastKind = 0;
         int dCur = 0, dAnchor = 0;
         for (int l = first; l <= last; l++) {
             const std::string& s = lines[static_cast<size_t>(l)];
-            if (!outdent) { replaceRange({l, 0}, {l, 0}, std::string(kTabWidth, ' '), true, 0); if (l == c0.line) dCur = kTabWidth; if (l == a0.line) dAnchor = kTabWidth; }
+            if (!outdent) { replaceRange({l, 0}, {l, 0}, unit, true, 0); if (l == c0.line) dCur = added; if (l == a0.line) dAnchor = added; }
             else {
                 int n = 0;
                 if (!s.empty() && s[0] == '\t') n = 1;
-                else while (n < kTabWidth && n < static_cast<int>(s.size()) && s[static_cast<size_t>(n)] == ' ') n++;
+                else while (n < tabWidth && n < static_cast<int>(s.size()) && s[static_cast<size_t>(n)] == ' ') n++;
                 if (n) { replaceRange({l, 0}, {l, n}, "", true, 0); if (l == c0.line) dCur = -std::min(n, c0.col); if (l == a0.line) dAnchor = -std::min(n, a0.col); }
             }
             if (!undoStack.empty()) undoStack.back().group = g;  // (all the lines are one step)
@@ -532,6 +642,7 @@ struct Doc {
         cur = anchor = {0, 0};
         statesValid = 1;
         states.assign(1, LineState{});
+        rowsOf.clear();
         detect();
         return true;
     }
