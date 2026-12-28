@@ -1,6 +1,12 @@
 // What View3r draws. Included once by view3r.cpp, inside its anonymous namespace (after doc.h).
 #pragma once
 
+#include "../gui/app_name.h"
+#include "../gui/app_name_menu.h"
+
+AppNameDisplay g_appName{"view3r"};
+AppNameMenu g_appNameMenu;
+
 bool hot(const Rect& r, int id, int arg = 0) {
     g.hits.push_back({r, id, arg});
     return g.hoverId == id && g.hoverArg == arg;
@@ -220,11 +226,13 @@ double scrollAlpha() {
 
 void placeholder(cairo_t* cr, const Rect& r, const char* ic, const std::string& msg) {
     const double size = 128, cx = r.x + r.w / 2, top = r.y + r.h / 2 - size / 2 - 24;
-    shapePath(cr, "Cookie12Sided", cx - size / 2, top, size);
-    src(cr, color("primary_container"));
-    cairo_fill(cr);
-    icon(cr, ic, cx - 32, top + size / 2 - 32, 64, color("on_primary_container"));
-    text(cr, msg, r.x, top + size + 22, 18, false, color("on_surface_variant"), 1, r.w, 1);
+    if (!g_appName.hidden) {
+        shapePath(cr, "Cookie12Sided", cx - size / 2, top, size);
+        src(cr, color("primary_container"));
+        cairo_fill(cr);
+        icon(cr, ic, cx - 32, top + size / 2 - 32, 64, color("on_primary_container"));
+    }
+    text(cr, msg, r.x, g_appName.hidden ? r.y + r.h / 2 : top + size + 22, 18, false, color("on_surface_variant"), 1, r.w, 1);
 }
 
 size_t pageImageBytes(const PageImage& image) {
@@ -483,11 +491,13 @@ std::string shownName() {
 void drawHeader(cairo_t* cr, int W) {
     const double y = kPad, h = kHead;
     double x = kPad;
-    shapePath(cr, "Cookie12Sided", x, y, h);
-    src(cr, color("primary_container"));
-    cairo_fill(cr);
-    icon(cr, "document-text", x + (h - 24) / 2, y + (h - 24) / 2, 24, color("on_primary_container"));
-    x += h + 10;
+    if (!g_appName.hidden) {
+        shapePath(cr, "Cookie12Sided", x, y, h);
+        src(cr, color("primary_container"));
+        cairo_fill(cr);
+        icon(cr, "document-text", x + (h - 24) / 2, y + (h - 24) / 2, 24, color("on_primary_container"));
+        x += h + 10;
+    }
     const double nameW = textWidth("View3r", 20, true);
     const bool doc = haveDoc();
     double rx = W - kPad - h;
@@ -517,8 +527,10 @@ void drawHeader(cairo_t* cr, int W) {
     discButton(cr, {rx, y, h, h}, BtnSide, "sidebar-minimalistic", g.sideOpen, false, 0, doc);
     rx -= h + 6;
     discButton(cr, {rx, y, h, h}, BtnModes, "book", false, false, 0, doc);
+    rx -= h + 6;
+    g_appNameMenu.drawButton(cr, {rx, y, h, h}, g.px, g.py);
     rx -= 14;
-    if (rx - x >= nameW) {
+    if (!g_appName.hidden && rx - x >= nameW) {
         text(cr, "View3r", x, y + (h - textHeight("View3r", 20, true)) / 2, 20, true, color("on_surface"));
         x += nameW + 18;
     }

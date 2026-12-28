@@ -11,6 +11,7 @@ Your settings live in `~/.local/share/end4pC/` (or `$XDG_DATA_HOME/end4pC/`), **
 | `presets/` | Your own presets |
 | `actions/` | Your own launcher actions |
 | `i18n/<lang>.json` | Your own translation fixes |
+| `hidden-app-names/` | Individual app name preferences |
 
 The folder is created the first time the shell runs. Older versions kept it inside the project or in `~/.config/end4pC-user`: it is copied over once and nothing is deleted.
 
@@ -55,6 +56,10 @@ A preset is a small JSON file with settings of `config.json`; the ones it leaves
 **Settings > Bar** has **Dynamic island**, **Expand island on click** (`islandClick`: open the card with a click instead of by resting on it) and **Text in the island** (`islandLyrics`: 1 the lyrics, looked up at the lyrics source of Services; 2 title and artist; 3 the same, scrolling when it is too long; 0 nothing). `dashTabs` is the order of the dashboard's tabs, `-name` hides one: `end4pC set dashTabs home,calendar,-weather`; `-` alone is the default order. With the island the dashboard grows out of it; every other bar gets it as a card beside the bar (`Super+D` or `end4pC dashboard`).
 
 A tab of the dashboard takes the place of the popup that does the same: the notification button, avatar and media widget of the bar (and the hot corners for them) open the Notifications, Controls and Media tabs, and the clock popup has no Pomodoro while there is a Focus tab. Hide a tab and its popup is back.
+
+### App names
+
+In an app’s own **Settings**, turn on **Hide app name and icon**. Each switch applies only to that app. Document names, toolbar controls, and launcher entries stay visible. T3xt already uses document tabs in its toolbar, so its switch hides the app name in the window title.
 
 ### Wallpaper collages
 

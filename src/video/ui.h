@@ -1,6 +1,12 @@
 // What Vid3os draws: the video, and the controls over it. Included once by vid3os.cpp, inside its anonymous namespace.
 #pragma once
 
+#include "../gui/app_name.h"
+#include "../gui/app_name_menu.h"
+
+AppNameDisplay g_appName{"vid3os"};
+AppNameMenu g_appNameMenu;
+
 bool hot(const Rect& r, int id) {
     g.hits.push_back({r, id});
     return g.hoverId == id;
@@ -9,7 +15,7 @@ bool hot(const Rect& r, int id) {
 // Are the controls on screen? Always when nothing plays or the video is paused; while it plays they go away after a few seconds without moving
 // the mouse (and stay while the mouse is over them or something is being dragged).
 bool controlsShown() {
-    if (!g.loaded || g.paused || g.seeking || g.draggingVolume) return true;
+    if (g_appNameMenu.open || !g.loaded || g.paused || g.seeking || g.draggingVolume) return true;
     if (std::chrono::duration<double>(Clock::now() - g.lastActivity).count() < kHideAfter) return true;
     return false;
 }
@@ -60,12 +66,15 @@ void drawToast(cairo_t* cr, int W, int H) {
 
 void drawIdle(cairo_t* cr, int W, int H) {
     const double size = 128, cx = W / 2.0, top = H / 2.0 - size / 2 - 24;
-    shapePath(cr, "Cookie12Sided", cx - size / 2, top, size);
-    src(cr, color("primary_container"));
-    cairo_fill(cr);
-    icon(cr, g.loaded ? "music-notes" : "play-stream", cx - 32, top + size / 2 - 32, 64, color("on_primary_container"));
+    const bool showMark = g.loaded || !g_appName.hidden;
+    if (showMark) {
+        shapePath(cr, "Cookie12Sided", cx - size / 2, top, size);
+        src(cr, color("primary_container"));
+        cairo_fill(cr);
+        icon(cr, g.loaded ? "music-notes" : "play-stream", cx - 32, top + size / 2 - 32, 64, color("on_primary_container"));
+    }
     const std::string msg = g.loaded ? titleOfFile() : i18n::tr("Open a video to play it here");
-    text(cr, msg, 24, top + size + 22, 18, false, color("on_surface_variant"), 1, W - 48, 1);
+    text(cr, msg, 24, showMark ? top + size + 22 : H / 2.0, 18, false, color("on_surface_variant"), 1, W - 48, 1);
 }
 
 void drawControls(cairo_t* cr, int W, int H, bool overVideo) {
@@ -73,19 +82,23 @@ void drawControls(cairo_t* cr, int W, int H, bool overVideo) {
     // top: the mark of the program, the title, open and close
     if (overVideo) scrim(cr, 0, 0, W, 110, true);
     double x = kPad, y = 16;
-    shapePath(cr, "Cookie12Sided", x, y, 44);
-    src(cr, color("primary_container"));
-    cairo_fill(cr);
-    icon(cr, "play-stream", x + 10, y + 10, 24, color("on_primary_container"));
-    x += 44 + 10;
-    const double nameW = textWidth("Vid3os", 20, true);
-    text(cr, "Vid3os", x, y + (44 - textHeight("Vid3os", 20, true)) / 2, 20, true, ink);
-    x += nameW + 18;
+    if (!g_appName.hidden) {
+        shapePath(cr, "Cookie12Sided", x, y, 44);
+        src(cr, color("primary_container"));
+        cairo_fill(cr);
+        icon(cr, "play-stream", x + 10, y + 10, 24, color("on_primary_container"));
+        x += 44 + 10;
+        const double nameW = textWidth("Vid3os", 20, true);
+        text(cr, "Vid3os", x, y + (44 - textHeight("Vid3os", 20, true)) / 2, 20, true, ink);
+        x += nameW + 18;
+    }
     double rx = W - kPad - 44;
     flatButton(cr, {rx, y, 44, 44}, BtnClose, "close-circle", ink);
     rx -= 50;
     winctl::buttons(rx, 44, BtnMinimize, BtnMaximize, [&](double bx, int id, const char* ic) { flatButton(cr, {bx, y, 44, 44}, id, ic, ink); });
     flatButton(cr, {rx, y, 44, 44}, BtnOpen, "folder-open", ink);
+    rx -= 50;
+    g_appNameMenu.drawButton(cr, {rx, y, 44, 44}, g.px, g.py);
     rx -= 8;
     if (g.loaded && rx - x > 80) text(cr, titleOfFile(), x, y + (44 - 20) / 2, 16, true, ink, 1, rx - x, 1);
 

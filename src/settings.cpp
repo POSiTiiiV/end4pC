@@ -681,6 +681,8 @@ std::vector<Page> makePages() {
         {Split, "sys:sink", "Output device", "Where the sound comes out.", {}},
         {Split, "sys:source", "Input device", "The microphone that apps use by default.", {}},
         {Toggle, "sys:micMute", "Mute the microphone", "Silences the default input for every app."},
+        {Split, "sys:chargeLimit", "Charging limit", "Stop charging at this level. Choose full capacity before travel. The saved start threshold stays the same.", {}},
+        {Info, "sys:chargeStatus", "Charging threshold status", "Current charging mode, start threshold or the result of applying a preset."},
         {Slider, "batteryLow", "Low battery", "The battery counts as low at this charge: the red icon, and the bar shows it in the side bar.", {}, 5, 50, 5, "%"},
         {Slider, "batteryCritical", "Critical battery", "The second, urgent warning.", {}, 1, 20, 1, "%"},
         {Toggle, "batteryNotify", "Battery notifications", "Notify when the battery is low and when it is critical. Only on a laptop."},
@@ -765,7 +767,7 @@ std::vector<Page> makePages() {
         {Action, "avatarReset", "Default avatar", "Go back to the picture of your Quickshell config, or ~/.face.", {}, 0, 100, 1, "Reset"},
     }, false, true});
     for (auto& pg : p) {
-        if (pg.name == "General") sections(pg, {{"language", "Language"}, {"preferredPlayer", "Apps"}, {"clock24", "Time"}, {"volumeMax", "Audio"}, {"batteryLow", "Battery"}});
+        if (pg.name == "General") sections(pg, {{"language", "Language"}, {"preferredPlayer", "Apps"}, {"clock24", "Time"}, {"volumeMax", "Audio"}, {"sys:chargeLimit", "Battery"}});
         else if (pg.name == "Appearance") sections(pg, {{"colorMode", "Colors"}, {"fontFamily", "Font & Icons"}, {"theme", "Themes"}, {"presetSave", "Presets"}, {"templateKitty", "Templates"}});
         else if (pg.name == "Bar") {
             std::vector<Row> looks;
@@ -1598,7 +1600,24 @@ std::string g_communityNote;    // what is going on with it, or what came of the
 bool g_sysLoaded = false;
 bool g_sysHasPower = false, g_sysHasTime = false, g_sysHasGreeter = false;
 std::string sysCmd(const std::string& script, const std::string& args) { return "python3 -I '" + scriptPath(script.c_str()) + "' " + args + " 2>/dev/null"; }
-std::future<std::string> g_sysBundle;
+std::future<std::string> g_sysBundle, g_chargePending;
+void updateChargeStatus(const std::vector<std::string>& lines, const std::string& status = {}) {
+    for (const auto& line : lines) {
+        if (line.rfind("chargeLimit=", 0) == 0) g.val["sys:chargeLimit"] = line.substr(12);
+        if (line.rfind("chargeStart=", 0) == 0) g.val["sys:chargeStart"] = line.substr(12);
+        if (line.rfind("chargeMode=", 0) == 0) g.val["sys:chargeMode"] = line.substr(11);
+    }
+    g.val["sys:chargeStatus"] = !status.empty() ? status : g.val["sys:chargeStart"].empty() ?
+        g.val["sys:chargeMode"] : std::string(i18n::tr("Starts below")) + " " + g.val["sys:chargeStart"] + "%";
+    g.dirty = true;
+}
+void pollCharge() {
+    if (!g_chargePending.valid() || g_chargePending.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+    const auto lines = linesOf(g_chargePending.get());
+    const auto result = lines.empty() ? "" : lines.front();
+    updateChargeStatus(lines, result == "ok" ? "" : result == "rejected" ?
+        i18n::tr("Limit unavailable") : i18n::tr("Could not change limit"));
+}
 std::string sysPretty(const std::string& key, const std::string& v) {
     if (key == "sys:power") return v == "power-saver" ? "Power saver" : v == "balanced" ? "Balanced" : v == "performance" ? "Performance" : v;
     return v;
@@ -1621,6 +1640,10 @@ void loadSystem() {
         for (auto& r : pg.rows) {
             if (r.kind != Split || (r.key.compare(0, 4, "sys:") != 0 && r.key != "terminal")) continue;
             r.opts.clear();
+            if (r.key == "sys:chargeLimit") {
+                r.opts = {{"80", "Preserve battery (80%)"}, {"85", "Preserve battery (85%)"}, {"100", "Full capacity (100%)"}};
+                continue;
+            }
             for (const std::string& line : sec[r.key]) {
                 const size_t bar = line.find('|');
                 const std::string val = bar == std::string::npos ? line : line.substr(0, bar);
@@ -1642,6 +1665,7 @@ void loadSystem() {
             if (eq == std::string::npos) continue;
             g.val[std::string(name) == "get-apps" ? "sys:app:" + l.substr(0, eq) : "sys:" + l.substr(0, eq)] = l.substr(eq + 1);
         }
+    updateChargeStatus(sec["get-charge"]);
     const std::string power = sec["get-power"].empty() ? "" : sec["get-power"][0];
     g.val["sys:power"] = power;
     g_sysHasPower = !power.empty();
@@ -1837,6 +1861,14 @@ std::string shq(const std::string& v) {
     return o + "'";
 }
 void sysSend(const std::string& key, const std::string& value) {
+    if (key == "sys:chargeLimit") {
+        if (g_chargePending.valid()) return;
+        updateChargeStatus({}, i18n::tr("Applying…"));
+        g_chargePending = std::async(std::launch::async, [value] {
+            return runCapture(sysCmd("system_session.py", "--charge-set " + shq(value)));
+        });
+        return;
+    }
     if (key == "sys:hostname") {  // hostnamectl asks for the password in the shell's own box; the field shows the real name again meanwhile (refreshHostname)
         if (identity::validHostname(value) && value != g.val[key]) spawn({"bash", "-c", sysCmd("system_session.py", "--hostname-set " + shq(value))});
         return;
@@ -3438,6 +3470,8 @@ bool rowAvailable(const Row& r) {
     if (r.key == "presetWindows") return compositorName() == "Hyprland";
     if (r.key == "communityLoad") return !g_communityReady;
     if (r.key == "communitySearch" || r.key == "community") return g_communityReady;
+    if (r.key == "sys:chargeLimit") return !g.val["sys:chargeLimit"].empty();
+    if (r.key == "sys:chargeStatus") return !g.val["sys:chargeLimit"].empty() && !g.val["sys:chargeStatus"].empty();
     if (r.key == "sys:power") return g_sysHasPower;
     if (r.key == "sys:greeter") return g_sysHasGreeter;
     if (r.key == "sys:timezone" || r.key == "sys:ntp") return g_sysHasTime;
@@ -4839,6 +4873,7 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             const bool open = g_splitOpen == r.key;
             const std::string cur = valStr(r);
             std::string shown = cur;
+            if (r.key == "sys:chargeLimit") shown = cur == "inactive" ? std::string(i18n::tr("Choose a preset")) : cur + "%";
             for (const auto& o : r.opts) if (o.first == cur) shown = o.second;
             Rect b = rl.chips[0];
             b.y += oy;
@@ -6619,7 +6654,7 @@ int main(int argc, char** argv) {
             timeout = std::clamp<long>(std::chrono::ceil<std::chrono::milliseconds>(nextFrame - before).count(), 0, 16);
         }
         else if (g.focusRow >= 0 || g.searchOpen || g.createPid > 0 || g.updChecking || collagePickBusy() || tileEditing()) timeout = 200;
-        if (g_sysBundle.valid() || g_communityJob.valid() || communityPicsLoading() || g_aboutPending.valid() || g_avatarPending.valid()) timeout = std::min(timeout, 32);
+        if (g_sysBundle.valid() || g_communityJob.valid() || g_chargePending.valid() || communityPicsLoading() || g_aboutPending.valid() || g_avatarPending.valid()) timeout = std::min(timeout, 32);
         if (g.repeatKey) timeout = std::min<long>(timeout, std::max<long>(1, std::chrono::duration_cast<std::chrono::milliseconds>(g.repeatAt - before).count()));
 
         pollfd pfd = {wl_display_get_fd(g.display), POLLIN, 0};
@@ -6652,6 +6687,7 @@ int main(int argc, char** argv) {
         if (g_rulesRebuild) { g_rulesRebuild = false; rebuildRuleRows(); }
         if (g_sysBundle.valid()) loadSystem();
         communityPoll();
+        pollCharge();
         if (g_aboutPending.valid()) loadSysInfo();
         applyProfileAvatar();
         if (g_bubbleMoving) g.dirty = true;

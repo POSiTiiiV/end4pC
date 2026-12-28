@@ -33,6 +33,8 @@ const std::vector<SRow>& settingRows() {
         toggle(1, g.wrap, "wrap", "Word wrap", "Lines longer than the window go on in the next row instead of off the edge (Alt+Z). The file does not change.");
         toggle(1, g.lineNumbers, "lineNumbers", "Line numbers", "The number of each line, on the left.");
         toggle(1, g.markLine, "markLine", "Highlight the current line", "A soft band behind the line the cursor is on.");
+        r.push_back({SKind::Toggle, 1, "hideAppName", "Hide the app name", "The name in the title of the window.", {}, 0, 0, 1, "", [] { return std::string(g_appName.hidden ? "1" : "0"); },
+                     [](const std::string& v) { g_appName.setHidden(v == "1"); if (g.toplevel) xdg_toplevel_set_title(g.toplevel, g_appName.hidden ? "" : "T3xt"); g.dirty = true; }});
 
         number(SKind::Segment, 2, t3::tabWidth, "tabWidth", "Tab width", "How many columns a tab takes, and how far the Tab key indents.", {{"2", "2"}, {"3", "3"}, {"4", "4"}, {"8", "8"}}, 0, 0, 1, "");
         r.push_back({SKind::Segment, 2, "indentWith", "Indent with", "What the Tab key writes. The text that is already there is left alone.", {{"spaces", "Spaces"}, {"tabs", "Tabs"}}, 0, 0, 1, "",

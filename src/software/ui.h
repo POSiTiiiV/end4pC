@@ -1,6 +1,10 @@
 // What Softwar3 draws. Included once by softwar3.cpp, inside its anonymous namespace.
 #pragma once
 
+#include "../gui/app_name.h"
+
+AppNameDisplay g_appName{"softwar3"};
+
 bool hot(const Rect& r, int id, int arg = 0) {
     g.hits.push_back({r, id, arg});
     return g.hoverId == id && g.hoverArg == arg;
@@ -596,9 +600,9 @@ void toggleRow(cairo_t* cr, const Rect& r, int arg, const std::string& title, co
     cairo_fill(cr);
     text(cr, title, r.x + 24, r.y + 18, 17, true, color("on_surface"), enabled ? 1.0 : 0.55);
     text(cr, desc, r.x + 24, r.y + 46, 13, false, color("on_surface_variant"), enabled ? 1.0 : 0.55, r.w - 120, 0, true, 2);
+    const bool hov = enabled && hot(r, ToggleBtn, arg);
     // the switch (52 x 32)
     const Rect s{r.x + r.w - 24 - 52, r.y + (r.h - 32) / 2, 52, 32};
-    const bool hov = enabled && hot(r, ToggleBtn, arg);
     src(cr, color(on ? "primary" : "surface_container_highest"), enabled ? 1.0 : 0.5);
     rrect(cr, s.x, s.y, s.w, s.h, 16);
     cairo_fill(cr);
@@ -637,6 +641,9 @@ double drawSettings(cairo_t* cr, const Rect& area, double top) {
     y += helperRow.h + 12;
     toggleRow(cr, {area.x, y, area.w, h}, 3, i18n::tr("Featured today"),
               i18n::tr("Show a featured package above the Discover categories."), g.showFeatured, true);
+    y += h + 12;
+    toggleRow(cr, {area.x, y, area.w, h}, 4, i18n::tr("Hide app name and icon"),
+              i18n::tr("Remove the branding from the window header."), g_appName.hidden, true);
     return y + h - top;
 }
 
@@ -1104,11 +1111,13 @@ void drawWindow(cairo_t* cr, int W, int H) {
     cairo_fill(cr);
     // the header: the mark and the name at the left, the search in the middle, help and close at the right
     const double y = kPad, h = kHead;
-    shapePath(cr, "Cookie12Sided", kPad, y, h);
-    src(cr, color("primary_container"));
-    cairo_fill(cr);
-    icon(cr, "bag-smile", kPad + 10, y + 10, 24, color("on_primary_container"));
-    text(cr, "Softwar3", kPad + h + 10, y + (h - textHeight("Softwar3", 20, true)) / 2, 20, true, color("on_surface"));
+    if (!g_appName.hidden) {
+        shapePath(cr, "Cookie12Sided", kPad, y, h);
+        src(cr, color("primary_container"));
+        cairo_fill(cr);
+        icon(cr, "bag-smile", kPad + 10, y + 10, 24, color("on_primary_container"));
+        text(cr, "Softwar3", kPad + h + 10, y + (h - textHeight("Softwar3", 20, true)) / 2, 20, true, color("on_surface"));
+    }
     discButton(cr, {W - kPad - h, y, h, h}, BtnClose, "close-circle");
     double rx = W - kPad - 2 * h - 6;
     winctl::buttons(rx, h, BtnMinimize, BtnMaximize, [&](double bx, int id, const char* ic) { discButton(cr, {bx, y, h, h}, id, ic); });

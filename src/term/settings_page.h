@@ -25,6 +25,9 @@ const std::vector<SRow>& settingRows() {
     auto setNum = [](int& field, const char* key) { return [&field, key](const std::string& v) { field = std::atoi(v.c_str()); changed(key); }; };
     static const std::vector<SRow> rows = [&] {
         std::vector<SRow> r;
+        r.push_back({SKind::Toggle, 0, "hideAppName", "Hide app name and icon", "Remove the branding from the window header.", {}, 0, 0, 1, "",
+                     [] { return g_appName.hidden ? "1" : "0"; },
+                     [](const std::string& v) { g_appName.setHidden(v == "1"); g.dirty = true; }});
         auto themeT = toggle(g.themeFromShell, "theme");
         r.push_back({SKind::Segment, 0, "theme", "Colours", "The colours the shell writes for its terminals (the wallpaper and the theme), or the ones derived from its palette.",
                      {{"1", "Shell theme"}, {"0", "Derived"}}, 0, 0, 1, "", themeT.first, themeT.second});

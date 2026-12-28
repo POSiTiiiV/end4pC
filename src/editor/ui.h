@@ -1,6 +1,10 @@
 // What T3xt draws. Included once by editor.cpp, inside its anonymous namespace.
 #pragma once
 
+#include "../gui/app_name.h"
+
+AppNameDisplay g_appName{"t3xt"};
+
 bool hot(const Rect& r, int id, int arg = 0) {
     g.hits.push_back({r, id, arg});
     return g.hoverId == id && g.hoverArg == arg;

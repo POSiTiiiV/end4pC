@@ -1,6 +1,12 @@
 // What Disk Manag3r draws. Included once by part3d.cpp, inside its anonymous namespace.
 #pragma once
 
+#include "../gui/app_name.h"
+#include "../gui/app_name_menu.h"
+
+AppNameDisplay g_appName{"diskmanag3r"};
+AppNameMenu g_appNameMenu;
+
 std::string T(const char* s) { return i18n::tr(s); }
 
 bool hot(const Rect& r, int id, int arg = 0) {
@@ -371,19 +377,22 @@ void drawMain(cairo_t* cr, const Rect& r) {
 // ---- the window ------------------------------------------------------------------------------------------------------------------------------------
 void drawHeader(cairo_t* cr, int W) {
     const double y = kPad, h = kHead;
-    double x = kPad;
-    shapePath(cr, "Cookie12Sided", x, y, h);
-    src(cr, color("primary_container"));
-    cairo_fill(cr);
-    icon(cr, "database", x + (h - 24) / 2, y + (h - 24) / 2, 24, color("on_primary_container"));
-    x += h + 10;
-    const std::string title = "Disk Manag3r";
-    text(cr, title, x, y + (h - textHeight(title, 20, true)) / 2, 20, true, color("on_surface"));
+    if (!g_appName.hidden) {
+        double x = kPad;
+        shapePath(cr, "Cookie12Sided", x, y, h);
+        src(cr, color("primary_container"));
+        cairo_fill(cr);
+        icon(cr, "database", x + (h - 24) / 2, y + (h - 24) / 2, 24, color("on_primary_container"));
+        x += h + 10;
+        text(cr, "Disk Manag3r", x, y + (h - textHeight("Disk Manag3r", 20, true)) / 2, 20, true, color("on_surface"));
+    }
     double rx = W - kPad - h;
     discButton(cr, {rx, y, h, h}, BtnClose, "close-circle", true);
     rx -= h + 6;
     winctl::buttons(rx, h, BtnMinimize, BtnMaximize, [&](double bx, int id, const char* ic) { discButton(cr, {bx, y, h, h}, id, ic); });
     discButton(cr, {rx, y, h, h}, BtnRefresh, "refresh");
+    rx -= h + 6;
+    g_appNameMenu.drawButton(cr, {rx, y, h, h}, g.px, g.py);
 }
 
 void drawToast(cairo_t* cr, int W, int H) {

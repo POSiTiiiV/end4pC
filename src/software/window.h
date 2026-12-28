@@ -847,6 +847,7 @@ void onClick(uint32_t button) {
         case Refresh: loadAll(); say(i18n::tr("Looking for updates…")); break;
         case AurHelperBtn: selectAurHelper(arg); break;
         case ToggleBtn:
+            if (arg == 4) { g_appName.setHidden(!g_appName.hidden); g.dirty = true; break; }
             if (arg == 3) {
                 g.showFeatured = !g.showFeatured;
                 saveSettings();
@@ -1041,6 +1042,7 @@ void tick() {
         if (!handleKey(g.repeatKey)) g.repeatKey = 0;
         g.repeatAt = now + std::chrono::milliseconds(std::max(1, 1000 / std::max(1, g.kbRate)));
     }
+    if (g_appName.refresh()) g.dirty = true;
     if (mtimeOf(colorsPath()) != g_colorsStamp) { loadColors(); g.dirty = true; }
     if (g.band.step()) g.dirty = true;
     if (!g.toast.empty() || g.jobRunning || g.loadingFlatpak || g.loadingPacman || g.searchingPacman || g.searchingAur || g.queryPending || g.detailLoading || g.pkgbuildLoading) g.dirty = true;
@@ -1093,6 +1095,7 @@ int run() {
     if (jsonValue(cfg, "iconStyle", style) && !style.empty()) g_iconStyle = style;
     i18n::load(lang, assetsDir(), dataDir() + "/i18n");
     applyShellFont(fontFamilyFromConfig(dataDir() + "/config.json"), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightText", 450), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightTitle", 550));
+    g_appName.refresh();
     loadColors();
     loadSettings();
     g.haveFlatpak = haveTool("flatpak");

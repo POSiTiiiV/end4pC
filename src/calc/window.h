@@ -480,6 +480,7 @@ void onClick(uint32_t button) {
         case SetAngle: setAngle(static_cast<calc::Angle>(arg)); break;
         case SetStyle: g.fmt.style = static_cast<calc::Style>(arg); refresh(); saveSettings(); break;
         case SetDigits: g.fmt.digits = arg; refresh(); saveSettings(); break;
+        case SetHideAppName: g_appName.setHidden(!g_appName.hidden); break;
         case SetThousands: g.fmt.thousands = !g.fmt.thousands; refresh(); saveSettings(); break;
         case SetTrailing: g.fmt.trailingZeros = !g.fmt.trailingZeros; refresh(); saveSettings(); break;
         case BaseChip: setBase(arg); break;
@@ -659,6 +660,7 @@ void tick() {
         if (!handleKey(g.repeatKey)) g.repeatKey = 0;
         g.repeatAt = now + std::chrono::milliseconds(std::max(1, 1000 / std::max(1, g.kbRate)));
     }
+    if (g_appName.refresh()) g.dirty = true;
     if (mtimeOf(colorsPath()) != g_colorsStamp) { loadColors(); g.dirty = true; }
     if (!g.toast.empty()) g.dirty = true;
     if (std::chrono::duration<double>(now - g.scrollAt).count() < 1.4) g.dirty = true;  // the scroll marks fade
@@ -706,6 +708,7 @@ int run(int argc, char** argv) {
     if (jsonValue(cfg, "iconStyle", style) && !style.empty()) g_iconStyle = style;
     i18n::load(lang, assetsDir(), dataDir() + "/i18n");
     applyShellFont(fontFamilyFromConfig(dataDir() + "/config.json"), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightText", 450), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightTitle", 550));
+    g_appName.refresh();
     loadColors();
     loadSettings();
     loadHistory();
