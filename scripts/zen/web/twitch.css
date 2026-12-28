@@ -1,0 +1,24 @@
+/* Twitch: theme variables on the root element, in both themes. */
+:root, .tw-root--theme-dark, .tw-root--theme-light {
+  --color-background-body: var(--end4pc-bg) !important;
+  --color-background-base: var(--end4pc-surface) !important;
+  --color-background-alt: var(--end4pc-surface-2) !important;
+  --color-background-alt-2: var(--end4pc-surface-3) !important;
+  --color-background-float: var(--end4pc-surface-3) !important;
+  --color-background-input: var(--end4pc-surface) !important;
+  --color-background-interactable-hover: color-mix(in srgb, var(--end4pc-fg) 10%, transparent) !important;
+  --color-background-button-secondary-default: var(--end4pc-surface-3) !important;
+  --color-background-button-secondary-hover: var(--end4pc-surface-4) !important;
+  --color-background-button-primary-default: var(--end4pc-primary) !important;
+  --color-background-button-primary-hover: var(--end4pc-primary) !important;
+  --color-background-accent: var(--end4pc-primary-container) !important;
+  --color-accent: var(--end4pc-primary) !important;
+  --color-text-base: var(--end4pc-fg) !important;
+  --color-text-alt: var(--end4pc-fg) !important;
+  --color-text-alt-2: var(--end4pc-fg-muted) !important;
+  --color-text-label: var(--end4pc-fg) !important;
+  --color-text-link: var(--end4pc-primary) !important;
+  --color-text-button-primary: var(--end4pc-on-primary) !important;
+  --color-border-base: var(--end4pc-outline-variant) !important;
+  --color-border-input: var(--end4pc-outline) !important;
+}

@@ -858,7 +858,7 @@ void applyConfig(App& app) {
     measureMusic(app);
     {
         static int lastTemplates = -1;
-        const int now = app.cfg.templateKitty | (app.cfg.templateGtk << 1) | (app.cfg.templateKde << 2) | (app.cfg.templateFoot << 3);
+        const int now = app.cfg.templateKitty | (app.cfg.templateGtk << 1) | (app.cfg.templateKde << 2) | (app.cfg.templateFoot << 3) | (app.cfg.templateZen << 4);
         if (lastTemplates != now) {
             if (lastTemplates >= 0 && (now & ~lastTemplates)) {
                 const std::string script = assetsDir() + "/../scripts/templates.py";

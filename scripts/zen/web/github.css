@@ -1,0 +1,32 @@
+/* GitHub: Primer design tokens, defined on <html> for every colour mode. */
+:root, [data-color-mode] {
+  --bgColor-default: var(--end4pc-bg) !important;
+  --bgColor-muted: var(--end4pc-surface) !important;
+  --bgColor-inset: var(--end4pc-surface-lowest) !important;
+  --bgColor-emphasis: var(--end4pc-surface-4) !important;
+  --overlay-bgColor: var(--end4pc-surface-2) !important;
+  --header-bgColor: var(--end4pc-surface) !important;
+  --fgColor-default: var(--end4pc-fg) !important;
+  --fgColor-muted: var(--end4pc-fg-muted) !important;
+  --fgColor-accent: var(--end4pc-primary) !important;
+  --fgColor-link: var(--end4pc-primary) !important;
+  --borderColor-default: var(--end4pc-outline-variant) !important;
+  --borderColor-muted: var(--end4pc-outline-variant) !important;
+  --borderColor-accent-emphasis: var(--end4pc-primary) !important;
+  --bgColor-accent-emphasis: var(--end4pc-primary) !important;
+  --bgColor-accent-muted: color-mix(in srgb, var(--end4pc-primary) 15%, transparent) !important;
+  --button-default-bgColor-rest: var(--end4pc-surface-2) !important;
+  --button-default-bgColor-hover: var(--end4pc-surface-3) !important;
+  --button-default-borderColor-rest: var(--end4pc-outline-variant) !important;
+  --button-primary-bgColor-rest: var(--end4pc-primary) !important;
+  --button-primary-bgColor-hover: var(--end4pc-primary) !important;
+  --button-primary-fgColor-rest: var(--end4pc-on-primary) !important;
+  --button-primary-borderColor-rest: transparent !important;
+  --control-bgColor-rest: var(--end4pc-surface-2) !important;
+  --control-bgColor-hover: var(--end4pc-surface-3) !important;
+  --underlineNav-borderColor-active: var(--end4pc-primary) !important;
+  --focus-outlineColor: var(--end4pc-primary) !important;
+}
+.AppHeader, .Header {
+  background: var(--end4pc-surface) !important;
+}

@@ -1,0 +1,121 @@
+/* Reddit: design tokens on <html>, set again on the .theme-rpl page container,
+   inherited by its web components. The vote arrows and brand orange are left
+   as they are. */
+:root, .theme-dark, .theme-light, .theme-beta, .theme-rpl {
+  --color-neutral-background: var(--end4pc-bg) !important;
+  --shreddit-content-background: var(--end4pc-bg) !important;
+  --styled-scrollbar-background: var(--end4pc-bg) !important;
+  --color-neutral-background-pinned: var(--end4pc-bg) !important;
+  --color-neutral-background-weak: var(--end4pc-surface-lowest) !important;
+  --color-neutral-background-weak-hover: var(--end4pc-surface) !important;
+  --color-neutral-background-medium: var(--end4pc-surface) !important;
+  --color-neutral-background-hover: var(--end4pc-surface-2) !important;
+  --color-neutral-background-strong: var(--end4pc-surface-2) !important;
+  --color-neutral-background-strong-hover: var(--end4pc-surface-3) !important;
+  --color-neutral-background-canvas: var(--end4pc-surface-2) !important;
+  --color-neutral-background-container: var(--end4pc-surface-2) !important;
+  --color-neutral-background-container-hover: var(--end4pc-surface-3) !important;
+  --color-neutral-background-container-strong: var(--end4pc-surface-3) !important;
+  --color-neutral-background-container-strong-hover: var(--end4pc-surface-4) !important;
+  --color-neutral-background-highlighted: var(--end4pc-surface-2) !important;
+  --color-neutral-background-highlighted-strong: var(--end4pc-surface-3) !important;
+  --color-neutral-background-selected: var(--end4pc-surface-3) !important;
+  --color-neutral-background-gilded: var(--end4pc-surface-2) !important;
+  --color-neutral-background-gilded-hover: var(--end4pc-surface-3) !important;
+  --color-ui-canvas: var(--end4pc-surface-lowest) !important;
+  --color-ui-modalbackground: var(--end4pc-surface-2) !important;
+  --color-banner-plain: var(--end4pc-surface-2) !important;
+  --color-tooltip-bg-neutral: var(--end4pc-surface-3) !important;
+  --color-tags-neutral-background: var(--end4pc-surface-3) !important;
+
+  --color-neutral-content: var(--end4pc-fg) !important;
+  --color-neutral-content-strong: var(--end4pc-fg) !important;
+  --color-neutral-content-weak: var(--end4pc-fg-muted) !important;
+  --color-tooltip-text-neutral: var(--end4pc-fg) !important;
+  --color-banner-plain-text: var(--end4pc-fg) !important;
+  --color-label-default: var(--end4pc-fg-muted) !important;
+  --color-input-helper-text: var(--end4pc-fg-muted) !important;
+  --color-input-bordered-text: var(--end4pc-fg) !important;
+  --color-input-secondary-text: var(--end4pc-fg) !important;
+  --color-input-text: var(--end4pc-fg) !important;
+  --color-tags-neutral-content: var(--end4pc-fg-muted) !important;
+
+  --color-neutral-border: var(--end4pc-outline-variant) !important;
+  --color-neutral-border-weak: var(--end4pc-outline-variant) !important;
+  --color-neutral-border-divider: var(--end4pc-outline-variant) !important;
+  --color-neutral-border-medium: var(--end4pc-outline) !important;
+  --color-divider-default: var(--end4pc-outline-variant) !important;
+
+  --color-secondary: var(--end4pc-fg) !important;
+  --color-secondary-plain: var(--end4pc-fg) !important;
+  --color-secondary-weak: var(--end4pc-fg-muted) !important;
+  --color-secondary-plain-weak: var(--end4pc-fg-muted) !important;
+  --color-secondary-background: var(--end4pc-surface-3) !important;
+  --color-secondary-background-hover: var(--end4pc-surface-4) !important;
+  --color-secondary-background-selected: var(--end4pc-surface-4) !important;
+  --color-input-secondary: var(--end4pc-surface-3) !important;
+  --color-input-secondary-hover: var(--end4pc-surface-4) !important;
+  --color-input-bordered-hover: var(--end4pc-surface-2) !important;
+
+  --color-primary: var(--end4pc-primary) !important;
+  --color-primary-plain: var(--end4pc-primary) !important;
+  --color-primary-hover: var(--end4pc-primary) !important;
+  --color-primary-plain-hover: var(--end4pc-primary) !important;
+  --color-primary-visited: var(--end4pc-tertiary) !important;
+  --color-primary-plain-visited: var(--end4pc-tertiary) !important;
+  --color-primary-background: var(--end4pc-primary) !important;
+  --color-primary-background-hover: var(--end4pc-primary) !important;
+  --color-primary-background-selected: var(--end4pc-primary) !important;
+  --color-primary-background-highlighted: var(--end4pc-primary-container) !important;
+  --color-primary-onBackground: var(--end4pc-on-primary) !important;
+  --color-primary-onBackground-selected: var(--end4pc-on-primary) !important;
+  --color-primarynext-plain: var(--end4pc-primary) !important;
+  --color-primarynext-plain-hover: var(--end4pc-primary) !important;
+  --color-primarynext-plain-visited: var(--end4pc-tertiary) !important;
+  --color-primary-plain-selected: var(--end4pc-primary) !important;
+  --color-primarynext-plain-selected: var(--end4pc-primary) !important;
+  --color-primarynext-background: var(--end4pc-primary) !important;
+  --color-primarynext-onBackground: var(--end4pc-on-primary) !important;
+  --color-tooltip-bg-primary: var(--end4pc-primary) !important;
+  --color-tooltip-text-primary: var(--end4pc-on-primary) !important;
+  --color-button-primary-border-hover: var(--end4pc-primary) !important;
+  --color-banner-plain-inverted: var(--end4pc-fg) !important;
+  --color-banner-plain-inverted-text: var(--end4pc-bg) !important;
+  --color-input-radio: var(--end4pc-fg-muted) !important;
+  --color-input-radio-hover: var(--end4pc-fg) !important;
+  --color-a-default: var(--end4pc-primary) !important;
+  --color-a-hover: var(--end4pc-primary) !important;
+  --color-a-visited: var(--end4pc-tertiary) !important;
+  --color-interactive-focused: var(--end4pc-primary) !important;
+
+  --button-color-background-default: var(--end4pc-surface-3) !important;
+  --button-color-background-focus: var(--end4pc-surface-3) !important;
+  --button-color-background-hover: var(--end4pc-surface-4) !important;
+  --button-color-background-activated: var(--end4pc-surface-4) !important;
+  --button-color-text-default: var(--end4pc-fg) !important;
+  --color-button-secondary-background: var(--end4pc-surface-3) !important;
+  --color-button-secondary-background-focus: var(--end4pc-surface-3) !important;
+  --color-button-secondary-background-hover: var(--end4pc-surface-4) !important;
+  --color-button-secondary-background-activated: var(--end4pc-surface-4) !important;
+  --color-button-secondary-text: var(--end4pc-fg) !important;
+  --color-button-plain-text: var(--end4pc-fg) !important;
+  --color-button-plain-text-weak: var(--end4pc-fg-muted) !important;
+  --color-button-plain-background-hover: var(--end4pc-surface-3) !important;
+  --color-button-plain-background-activated: var(--end4pc-surface-4) !important;
+  --color-button-tertiary-text: var(--end4pc-fg) !important;
+  --color-button-tertiary-background-hover: var(--end4pc-surface-3) !important;
+  --color-button-primary-background-hover: var(--end4pc-primary) !important;
+  --color-button-primary-background-activated: var(--end4pc-primary) !important;
+  --color-button-primary-text-activated: var(--end4pc-on-primary) !important;
+
+  --color-switch-input-background-default: var(--end4pc-surface-4) !important;
+  --color-switch-input-background-checked: var(--end4pc-primary) !important;
+  --color-switch-input-background-checked-hover: var(--end4pc-primary) !important;
+  --color-primary-switchBackground: var(--end4pc-surface-4) !important;
+  --color-primary-switchBackground-selected: var(--end4pc-primary) !important;
+}
+/* The search box sets its own background inside its shadow root. */
+faceplate-search-input {
+  --background-color: var(--end4pc-surface-2) !important;
+  --scrollbar-background: var(--end4pc-surface-2) !important;
+}

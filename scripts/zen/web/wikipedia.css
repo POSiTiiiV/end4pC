@@ -1,0 +1,60 @@
+/* Wikipedia: Codex design tokens, for both the day and night themes. */
+:root, html.skin-theme-clientpref-night, html.skin-theme-clientpref-os {
+  --background-color-base: var(--end4pc-bg) !important;
+  --background-color-base-fixed: var(--end4pc-bg) !important;
+  --background-color-neutral: var(--end4pc-surface-2) !important;
+  --background-color-neutral-subtle: var(--end4pc-surface) !important;
+  --background-color-interactive: var(--end4pc-surface-2) !important;
+  --background-color-interactive--hover: var(--end4pc-surface-3) !important;
+  --background-color-interactive--active: var(--end4pc-surface-4) !important;
+  --background-color-interactive-subtle: var(--end4pc-surface) !important;
+  --background-color-interactive-subtle--hover: var(--end4pc-surface-2) !important;
+  --background-color-interactive-subtle--active: var(--end4pc-surface-3) !important;
+  --background-color-progressive: var(--end4pc-primary) !important;
+  --background-color-progressive--hover: var(--end4pc-primary) !important;
+  --background-color-progressive--focus: var(--end4pc-primary) !important;
+  --background-color-progressive-subtle: var(--end4pc-primary-container) !important;
+  --background-color-input-binary--checked: var(--end4pc-primary) !important;
+  --color-base: var(--end4pc-fg) !important;
+  --color-base--hover: var(--end4pc-fg) !important;
+  --color-base--subtle: var(--end4pc-fg-muted) !important;
+  --color-base-fixed: var(--end4pc-fg) !important;
+  --color-emphasized: var(--end4pc-fg) !important;
+  --color-subtle: var(--end4pc-fg-muted) !important;
+  --color-placeholder: var(--end4pc-outline) !important;
+  --color-progressive: var(--end4pc-primary) !important;
+  --color-progressive--hover: var(--end4pc-primary) !important;
+  --color-icon-progressive: var(--end4pc-primary) !important;
+  --color-inverted: var(--end4pc-on-primary) !important;
+  --color-link: var(--end4pc-primary) !important;
+  --color-link--hover: var(--end4pc-primary) !important;
+  --color-link--focus: var(--end4pc-primary) !important;
+  --color-link--visited: var(--end4pc-tertiary) !important;
+  --border-color-base: var(--end4pc-outline-variant) !important;
+  --border-color-divider: var(--end4pc-outline-variant) !important;
+  --border-color-muted: var(--end4pc-outline-variant) !important;
+  --border-color-subtle: var(--end4pc-outline-variant) !important;
+  --border-color-interactive: var(--end4pc-outline) !important;
+  --border-color-progressive: var(--end4pc-primary) !important;
+}
+/* Templates set these colours inline. */
+.infobox, .wikitable, .navbox, .navbox-subgroup, .sidebar, .ambox, .tmbox, .ombox, .quotebox, .thumbinner, #toc, .toc {
+  background: var(--end4pc-surface) !important;
+  color: var(--end4pc-fg) !important;
+  border-color: var(--end4pc-outline-variant) !important;
+}
+.wikitable > tr > th, .wikitable > * > tr > th, .navbox-title, .navbox-abovebelow, .navbox-group, .infobox-header, .infobox-above {
+  background: var(--end4pc-surface-3) !important;
+  color: var(--end4pc-fg) !important;
+}
+.navbox-list, .navbox-even, .navbox-odd {
+  background: transparent !important;
+}
+/* when-dark */
+/* Diagrams and the wordmark are drawn for a white page. */
+img.mw-file-element {
+  background-color: #fff;
+}
+.mw-logo-wordmark, .mw-logo-tagline {
+  filter: invert(1) hue-rotate(180deg);
+}

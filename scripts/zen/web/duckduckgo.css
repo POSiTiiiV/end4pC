@@ -1,0 +1,109 @@
+/* DuckDuckGo: theme variables on <html>, in every theme. */
+:root, html.dark-bg {
+  --theme-col-bg-page: var(--end4pc-bg) !important;
+  --theme-col-bg-page-transparent: transparent !important;
+  --theme-col-metabar-bg: var(--end4pc-bg) !important;
+  --theme-col-bg-header: var(--end4pc-surface-lowest) !important;
+  --theme-col-bg-header-modal: var(--end4pc-surface-2) !important;
+  --theme-col-bg-page-alt-1: var(--end4pc-surface-3) !important;
+  --theme-col-bg-page-alt-2: var(--end4pc-surface) !important;
+  --theme-col-bg-page-alt-3: var(--end4pc-surface-lowest) !important;
+  --theme-col-bg-search: var(--end4pc-surface-2) !important;
+  --theme-col-bg-textarea: var(--end4pc-surface-2) !important;
+  --theme-col-bg-ui: var(--end4pc-surface-2) !important;
+  --theme-col-bg-ui-active: var(--end4pc-surface-3) !important;
+  --theme-col-bg-card: var(--end4pc-surface-2) !important;
+  --theme-col-bg-card-header: var(--end4pc-surface-3) !important;
+  --theme-col-bg-modal: var(--end4pc-surface-2) !important;
+  --theme-bg-dropdown: var(--end4pc-surface-3) !important;
+  --theme-pmenu-bg: var(--end4pc-surface-2) !important;
+  --theme-col-bg-pill: var(--end4pc-surface-3) !important;
+  --theme-col-bg-button-tab: var(--end4pc-surface-3) !important;
+  --theme-col-bg-button-tab-hover: var(--end4pc-surface-4) !important;
+  --theme-col-bg-button-tab-active: var(--end4pc-primary) !important;
+  --theme-col-txt-button-tab-active: var(--end4pc-on-primary) !important;
+  --theme-col-bg-button-primary: var(--end4pc-primary) !important;
+  --theme-col-bg-button-primary-hover: var(--end4pc-primary) !important;
+  --theme-col-txt-button-primary: var(--end4pc-on-primary) !important;
+  --result-item-bg: var(--end4pc-surface) !important;
+  --theme-col-bg-result-item-divider: var(--end4pc-bg) !important;
+  --theme-col-border-ui: var(--end4pc-outline-variant) !important;
+  --theme-col-menu-promo-border: var(--end4pc-outline-variant) !important;
+  --theme-col-border-large-tab-selected: var(--end4pc-primary) !important;
+  --theme-col-bg-txt-1: var(--end4pc-fg) !important;
+  --theme-col-bg-txt-2: var(--end4pc-fg) !important;
+  --theme-col-bg-txt-3: var(--end4pc-outline) !important;
+  --theme-col-txt-search-input: var(--end4pc-fg) !important;
+  --theme-col-txt-header-link: var(--end4pc-fg) !important;
+  --theme-col-txt-header-link-hover: var(--end4pc-fg) !important;
+  --theme-col-txt-title: var(--end4pc-primary) !important;
+  --theme-col-txt-title-visited: var(--end4pc-tertiary) !important;
+  --theme-col-txt-snippet: var(--end4pc-fg) !important;
+  --theme-col-txt-url: var(--end4pc-fg-muted) !important;
+  --theme-col-txt-url-domain: var(--end4pc-fg-muted) !important;
+  --theme-col-txt-url-path: var(--end4pc-fg-muted) !important;
+  --theme-col-txt-card: var(--end4pc-fg) !important;
+  --theme-col-txt-card-title: var(--end4pc-fg) !important;
+  --theme-col-txt-card-subtitle: var(--end4pc-fg) !important;
+  --theme-col-txt-card-body: var(--end4pc-fg) !important;
+  --theme-col-txt-card-aside: var(--end4pc-fg-muted) !important;
+  --theme-col-txt-large-tab: var(--end4pc-fg-muted) !important;
+  --theme-col-txt-button-ghost: var(--end4pc-primary) !important;
+  --theme-col-about-link: var(--end4pc-primary) !important;
+  --theme-col-module-link-new-ux: var(--end4pc-primary) !important;
+}
+/* The dark theme sets these surfaces directly. */
+body, .site-wrapper {
+  background-color: var(--end4pc-bg) !important;
+}
+.header-wrap, .footer {
+  background-color: var(--end4pc-surface-lowest) !important;
+}
+.nav-menu--slideout, .related-searches__item {
+  background-color: var(--end4pc-surface-2) !important;
+}
+/* Home page (duckduckgo.com, start.duckduckgo.com): its own app, whose colour
+   variables are minified per build, so it is styled through its CSS module
+   class names, which keep a readable part. */
+html[data-startpage] {
+  --theme-bg-home-custom: var(--end4pc-bg) !important;
+}
+[class*="hero-layout-module"][class*="__heroWrap"], [class*="side-menu-module"][class*="__sideMenu"] {
+  background-color: var(--end4pc-bg) !important;
+  color: var(--end4pc-fg) !important;
+}
+[class*="search-toggle-box-module"][class*="__queryWrap"] {
+  background-color: var(--end4pc-surface-3) !important;
+}
+[class*="search-toggle-box-module"][class*="__queryInput"] {
+  color: var(--end4pc-fg) !important;
+}
+[class*="search-toggle-box-module"][class*="__queryInput"]::placeholder {
+  color: var(--end4pc-fg-muted) !important;
+}
+[class*="search-toggle-box-module"][class*="__modeSelector"] {
+  background-color: var(--end4pc-surface-2) !important;
+}
+[class*="search-toggle-box-module"][class*="__chip"][aria-checked="true"] {
+  background-color: var(--end4pc-primary) !important;
+  color: var(--end4pc-on-primary) !important;
+}
+[class*="tagline-module"], [class*="header-module"] {
+  color: var(--end4pc-fg) !important;
+}
+/* when-light */
+/* A light end4pC theme with DuckDuckGo set to its dark theme: some of its
+   components keep white text that no variable controls, so text follows the
+   theme, links aside. */
+html.dark-bg body {
+  color: var(--end4pc-fg) !important;
+}
+html.dark-bg body :not(a, a *, svg, svg *, input, textarea) {
+  color: inherit !important;
+}
+html.dark-bg :is(input, textarea) {
+  color: var(--end4pc-fg) !important;
+}
+html.dark-bg [id^="contextMenu-"] {
+  background-color: var(--end4pc-surface-3) !important;
+}

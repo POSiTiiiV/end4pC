@@ -1,0 +1,10 @@
+/* Every site. Not !important, so a site's own styles still win. */
+:root {
+  accent-color: var(--end4pc-primary);
+  caret-color: var(--end4pc-primary);
+  scrollbar-color: var(--end4pc-outline) transparent;
+}
+::selection {
+  background-color: var(--end4pc-primary);
+  color: var(--end4pc-on-primary);
+}

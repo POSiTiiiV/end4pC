@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Templates: the shell's palette written for other programs (kitty, foot, gtk, kde).
+"""Templates: the shell's palette written for other programs (kitty, foot, gtk, kde, zen).
 
   templates.py            writes every template that is switched on in Settings -> Appearance -> Templates
-  templates.py kitty      writes that one (kitty, foot, gtk or kde), whatever the switch says
+  templates.py kitty      writes that one (kitty, foot, gtk, kde or zen), whatever the switch says
   templates.py --all      writes all of them (a dots installer can call this once the palette exists)
   templates.py --manifest prints, as JSON, every template: its config switch, the files it writes and what else it touches
 
@@ -516,6 +516,13 @@ def apply_kde(p, dark, theme=""):
         subprocess.run(["plasma-apply-colorscheme", name], capture_output=True)
 
 
+# ---------------------------------------------------------------- zen
+
+def apply_zen(p, dark, theme=""):
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "zen"))
+    import zen
+    zen.apply(p, dark)
+
 
 # What each template is, for Settings and for an installer: id -> (config switch, what it writes, what else it touches).
 MANIFEST = {
@@ -523,8 +530,9 @@ MANIFEST = {
     "foot": {"switch": "templateFoot", "writes": [FOOT_CONF], "touches": ["its include= line pointed at foot's shipped theme for the shell's theme (in " + FOOT_THEMES + "; the old file kept once as .end4pC-backup)", "running foot windows"]},
     "gtk": {"switch": "templateGtk", "writes": [GTK3_CSS, GTK4_CSS], "touches": ["the old file, copied once to <file>.end4pC-backup"]},
     "kde": {"switch": "templateKde", "writes": [KDE_SCHEME_DIR + "/" + KDE_NAME + ".colors", KDE_SCHEME_DIR + "/" + KDE_NAME + "2.colors (they alternate)"], "touches": ["plasma-apply-colorscheme " + KDE_NAME + " / " + KDE_NAME + "2"]},
+    "zen": {"switch": "templateZen", "writes": ["<profile>/chrome/zen-themes/end4pc/", "<profile>/chrome/end4pC-web.css, end4pC-sites.css"], "touches": ["<profile>/zen-themes.json and chrome/zen-themes.css (one entry each, the other mods stay)"]},
 }
-TEMPLATES = {"kitty": apply_kitty, "foot": apply_foot, "gtk": apply_gtk, "kde": apply_kde}
+TEMPLATES = {"kitty": apply_kitty, "foot": apply_foot, "gtk": apply_gtk, "kde": apply_kde, "zen": apply_zen}
 
 
 
