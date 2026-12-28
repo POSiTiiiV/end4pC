@@ -29,7 +29,8 @@ struct VideoPage final : ToolPage {
     int sel[vid::kOpCount][2] = {{0, 0}, {0, 0}, {0, 0}, {1, 0}, {1, 0}, {0, 0}};
 
     vid::Media media;
-    vid::Proc picker, paster, probe, exporter, player;
+    FilePick picker;
+    vid::Proc paster, probe, exporter, player;
     std::vector<std::unique_ptr<vid::Proc>> helpers;  // fire-and-forget children (open folder), reaped in tick()
 
     std::string outPath, errLine;
@@ -52,15 +53,13 @@ struct VideoPage final : ToolPage {
         messageAt = Clock::now();
     }
 
+    void noDialog() { setMessage(i18n::tr("No file dialog found, paste a path with Ctrl+V"), true); }
     void pickFile() {
-        if (picker.running() || run == Run::Running) return;
-        const std::string filter = "Video files (*.mp4 *.mkv *.webm *.mov *.avi *.m4v *.flv *.ts *.mpg *.mpeg *.wmv *.ogv *.gif)";
-        std::vector<std::string> argv;
-        if (!vid::findExe("kdialog").empty()) argv = {"kdialog", "--title", i18n::tr("Open video"), "--getopenfilename", homeDir(), filter};
-        else if (!vid::findExe("zenity").empty()) argv = {"zenity", "--file-selection", "--title=" + std::string(i18n::tr("Open video")), "--filename=" + homeDir() + "/"};
-        else { setMessage(i18n::tr("No file dialog found, paste a path with Ctrl+V"), true); return; }
-        if (!picker.start(argv, true)) setMessage(i18n::tr("Could not open the file dialog"), true);
+        if (picker.active() || run == Run::Running) return;
+        if (!picker.start(i18n::tr("Open video"), "Videos", {"*.mp4", "*.mkv", "*.webm", "*.mov", "*.avi", "*.m4v", "*.flv", "*.ts", "*.mpg", "*.mpeg", "*.wmv", "*.ogv", "*.gif"}, false)) noDialog();
     }
+    bool takesFiles() const override { return run != Run::Running && stage != Stage::Probing; }
+    void dropFiles(const std::vector<std::string>& paths) override { openFile(paths.empty() ? "" : paths.front()); }
 
     void pastePath() {
         if (paster.running() || run == Run::Running) return;
@@ -166,8 +165,9 @@ struct VideoPage final : ToolPage {
 
     bool tick() override {
         bool changed = false;
-        if (picker.pump() && picker.exited) {
-            if (picker.code == 0) openFile(vid::pathFromText(picker.out));
+        if (std::vector<std::string> paths; picker.finished(paths)) {
+            if (picker.missing()) noDialog();
+            else if (!paths.empty()) openFile(paths.front());
             changed = true;
         }
         if (paster.pump() && paster.exited) {
@@ -343,6 +343,9 @@ struct VideoPage final : ToolPage {
         if (!message.empty() && !busy) {
             const std::string m = vid::ellipsize(message, 15, false, r.w - 60);
             text(cr, m, cx - vid::textWidth(m, 15, false) / 2, cy + 104, 15, false, messageIsError ? g.color("error") : fg);
+        } else if (!busy) {
+            const std::string hint = vid::tr("or drop one here");
+            text(cr, hint, cx - vid::textWidth(hint, 15, false) / 2, cy + 104, 15, false, fg, 0, 0.75);
         }
     }
 

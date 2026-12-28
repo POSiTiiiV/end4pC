@@ -8,6 +8,7 @@
 #include "i18n.h"
 #include "oled.h"
 #include "units.h"
+#include "uri.h"
 #include <arpa/inet.h>
 #include <dirent.h>
 #include <ifaddrs.h>
@@ -222,6 +223,8 @@ public:
     virtual bool animating() const { return false; }
     virtual bool mouseButton(uint32_t) { return false; }  // a press of any button (Linux code), before the click is handled; true: taken
     virtual bool penButton(uint32_t) { return false; }  // a press of a side button of a tablet's pen (BTN_STYLUS or BTN_STYLUS2); true: taken
+    virtual bool takesFiles() const { return false; }  // true: files can be dropped on it now
+    virtual void dropFiles(const std::vector<std::string>&) {}  // empty: what was dropped could not be read as files
     virtual bool grabsKeys() const { return false; }  // true: every key, shortcuts of the window included, goes to key()
     virtual void blur() {}
     virtual bool imeContext(ImeContext&) { return false; }
@@ -242,6 +245,8 @@ struct App {
     wp_fractional_scale_manager_v1* fscaleMgr = nullptr;
     wl_seat* seat = nullptr;
     wl_pointer* pointer = nullptr;
+    wl_data_device_manager* dataManager = nullptr;
+    wl_data_device* dataDevice = nullptr;
     wl_keyboard* keyboard = nullptr;
     zwp_text_input_manager_v3* imeManager = nullptr;
     zwp_text_input_v3* ime = nullptr;
@@ -1086,6 +1091,8 @@ ToolsBuffer* acquireToolsBuffer(int width, int height, double scale) {
     return spare;
 }
 
+#include "tools/file_drop.inc"
+
 void render() {
     if (!g.configured || !g.surface || g.animationFrame) return;
     const int W = g.width, H = g.height;
@@ -1113,6 +1120,7 @@ void render() {
     } else {
         clearMenuImages();
         drawContent(cr);
+        drawDropTarget(cr);
     }
     if (g.switchT >= 1 && !g.imePreedit.empty() && g.imePage == &cur() && !cur().imeInlinePreedit()) {
         ImeContext context;
@@ -1593,6 +1601,8 @@ void onGlobal(void*, wl_registry* reg, uint32_t name, const char* iface, uint32_
     else if (!std::strcmp(iface, wl_seat_interface.name)) {
         g.seat = static_cast<wl_seat*>(wl_registry_bind(reg, name, &wl_seat_interface, std::min(version, 5u)));
         wl_seat_add_listener(g.seat, &kSeatListener, nullptr);
+    } else if (!std::strcmp(iface, wl_data_device_manager_interface.name)) {
+        g.dataManager = static_cast<wl_data_device_manager*>(wl_registry_bind(reg, name, &wl_data_device_manager_interface, std::min(version, 3u)));
     } else if (!std::strcmp(iface, zwp_tablet_manager_v2_interface.name)) {
         g.tabletMgr = static_cast<zwp_tablet_manager_v2*>(wl_registry_bind(reg, name, &zwp_tablet_manager_v2_interface, 1));
     } else if (!std::strcmp(iface, zwp_text_input_manager_v3_interface.name)) {
@@ -1614,6 +1624,10 @@ bool connectWayland() {
     if (wl_display_roundtrip(g.display) < 0) return false;
     if (!g.compositor || !g.shm || !g.wm) { std::fprintf(stderr, "end4pC-tools: missing Wayland globals\n"); return false; }
     if (g.tabletMgr && g.seat) zwp_tablet_seat_v2_add_listener(zwp_tablet_manager_v2_get_tablet_seat(g.tabletMgr, g.seat), &kTabletSeatListener, nullptr);
+    if (g.dataManager && g.seat) {
+        g.dataDevice = wl_data_device_manager_get_data_device(g.dataManager, g.seat);
+        wl_data_device_add_listener(g.dataDevice, &kDataDeviceListener, nullptr);
+    }
     if (g.imeManager && g.seat) {
         g.ime = zwp_text_input_manager_v3_get_text_input(g.imeManager, g.seat);
         zwp_text_input_v3_add_listener(g.ime, &kImeListener, nullptr);
@@ -1748,13 +1762,14 @@ int main(int argc, char** argv) {
         if (g_showTab) showRequestedTab();
         while (wl_display_prepare_read(g.display) != 0) wl_display_dispatch_pending(g.display);
         wl_display_flush(g.display);
-        pollfd fds[] = {{wl_display_get_fd(g.display), POLLIN, 0}, {g.sampleEvent, POLLIN, 0}};
-        if (poll(fds, 2, pollTimeoutMs()) < 0 && errno != EINTR) { wl_display_cancel_read(g.display); break; }
+        pollfd fds[] = {{wl_display_get_fd(g.display), POLLIN, 0}, {g.sampleEvent, POLLIN, 0}, {fileDrop.fd, POLLIN, 0}};
+        if (poll(fds, 3, pollTimeoutMs()) < 0 && errno != EINTR) { wl_display_cancel_read(g.display); break; }
         if (fds[0].revents & POLLIN) wl_display_read_events(g.display);
         else wl_display_cancel_read(g.display);
         wl_display_dispatch_pending(g.display);
         if (fds[0].revents & (POLLERR | POLLHUP)) break;
         if (fds[1].revents & POLLIN) { eventfd_t count; eventfd_read(g.sampleEvent, &count); }
+        if (fileDrop.fd >= 0) readDrop();
         tickAll();
         if (g.dirty) {
             render();

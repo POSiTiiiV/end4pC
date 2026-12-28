@@ -7,14 +7,15 @@
 #include <cerrno>
 namespace {
 #include "converter_queue.inc"
+#include "file_pick.inc"
 
 struct ConverterPage final : ToolPage {
     enum Kind { kNone, kChoose, kAdd, kClear, kFormat, kQuality, kSize, kStrip, kOut, kConvert, kCancel, kOpenDir, kRow, kRemove };
     struct Hit { Rect r; Kind kind; int arg; };
 
     conv::Engine eng;
-    conv::Proc pick, paste;
-    int pickStage = 0;
+    FilePick pick;
+    conv::Proc paste;
     std::vector<Hit> hits;
     Kind hotKind = kNone;
     int hotArg = 0;
@@ -39,24 +40,10 @@ struct ConverterPage final : ToolPage {
 
     void startPick() {
         if (pick.active() || eng.running()) return;
-        pickStage = 1;
-        launchPicker();
+        if (!pick.start(i18n::tr("Choose images"), "Pictures", {"*.png", "*.jpg", "*.jpeg", "*.webp", "*.avif", "*.bmp", "*.gif", "*.tif", "*.tiff", "*.heic", "*.heif", "*.jxl"}, true)) setNote("No file dialog found");
     }
-    void launchPicker() {
-        const std::string exts = "*.png *.jpg *.jpeg *.webp *.avif *.bmp *.gif *.tif *.tiff *.heic *.heif *.jxl";
-        const std::string pics = homeDir() + "/Pictures";
-        const std::string dir = access(pics.c_str(), R_OK) == 0 ? pics : homeDir();
-        const std::vector<std::string> args = pickStage == 1
-            ? std::vector<std::string>{"kdialog", "--multiple", "--separate-output", "--title", "Choose images", "--getopenfilename", dir + "/", exts + "|Images"}
-            : std::vector<std::string>{"zenity", "--file-selection", "--multiple", "--separator=\n", "--title=Choose images", "--filename=" + dir + "/", "--file-filter=Images | " + exts};
-        if (!pick.start(args, false)) { pickStage = 0; setNote("No file dialog found"); }
-    }
-    void onPickDone() {
-        if (pick.exitCode() == 127 && pickStage == 1) { pickStage = 2; launchPicker(); return; }
-        if (pick.exitCode() == 127) { pickStage = 0; setNote("No file dialog found"); return; }
-        pickStage = 0;
-        if (pick.exitCode() == 0) addPaths(conv::parsePaths(pick.output()));
-    }
+    bool takesFiles() const override { return !eng.running(); }
+    void dropFiles(const std::vector<std::string>& paths) override { addPaths(paths); }
 
     void startPaste() {
         if (paste.active()) return;
@@ -200,7 +187,7 @@ struct ConverterPage final : ToolPage {
         cairo_restore(cr);
         glyph(cr, "gallery-add", r.w / 2 - 34, r.h / 2 - 154, 68, fg, true);
         centered(cr, "Add images", {0, r.h / 2 - 30, r.w, 40}, 28, true, fg);
-        centered(cr, "Paste a path with Ctrl+V", {0, r.h / 2 + 12, r.w, 24}, 15, false, fg, 0.75);
+        centered(cr, "Drop them here, or paste a path with Ctrl+V", {0, r.h / 2 + 12, r.w, 24}, 15, false, fg, 0.75);
         pill(cr, {r.w / 2 - 110, r.h / 2 + 64, 220, 54}, "Choose images", "upload", true, kChoose, 0);
     }
 
@@ -484,7 +471,11 @@ struct ConverterPage final : ToolPage {
 
     bool tick() override {
         bool changed = eng.tick() | el.step();
-        if (pick.finished()) { onPickDone(); changed = true; }
+        if (std::vector<std::string> paths; pick.finished(paths)) {
+            if (pick.missing()) setNote("No file dialog found");
+            else if (!paths.empty()) addPaths(paths);
+            changed = true;
+        }
         if (paste.finished()) { onPasteDone(); changed = true; }
         if (!note.empty() && Clock::now() > noteUntil) { note.clear(); changed = true; }
         return loadOneThumb() || changed;
