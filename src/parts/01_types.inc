@@ -1906,6 +1906,7 @@ struct App {
     std::string netText;
     bool recording = false;
     pid_t recPid = 0;
+    std::string recFile;  // what is being recorded: its Share button comes when it is saved
     int recFd = -1;
     int notifCount = 0;
     bool muted = false;

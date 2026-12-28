@@ -899,6 +899,7 @@ void startRecording(App& app, const std::string& geometry = "", const std::strin
     close(p[1]);
     if (pid < 0) { close(p[0]); return; }
     app.recPid = pid;
+    app.recFile = file;
     app.recFd = p[0];
     app.recording = true;
     islandLiveRecording(app, true);

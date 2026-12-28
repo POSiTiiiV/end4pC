@@ -1036,6 +1036,7 @@ int main(int argc, char** argv) {
                 app.recPid = 0;
                 islandLiveRecording(app, false);
                 recAudioCleanup();
+                runDetached({(assetsDir() + "/../scripts/share_recording.sh").c_str(), app.recFile.c_str()});
                 drawAll(app);
             }
         }
