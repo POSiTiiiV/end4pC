@@ -409,7 +409,7 @@ Rect drawChrome(cairo_t* cr, int W, int H) {
     discButton(cr, {rx, y, h, h}, BtnSettings, "settings-minimalistic", false, 0, g.settingsOpen);
     const Pane* fp = focusedPane();
     const std::string title = g.settingsOpen ? std::string(i18n::tr("Settings")) : fp ? paneLabel(*fp) : "";
-    double titleX = static_cast<double>(kPad);
+    double titleX = g_appName.hidden ? left + g.padding : kPad;
     if (!g_appName.hidden) {
         const double mark = 40, markY = y + (h - mark) / 2;
         shapePath(cr, "Cookie12Sided", titleX, markY, mark);
@@ -420,8 +420,11 @@ Rect drawChrome(cairo_t* cr, int W, int H) {
         text(cr, "T3rminal", titleX, y + (h - textHeight("T3rminal", 20, true)) / 2, 20, true, color("on_surface"));
         titleX += textWidth("T3rminal", 20, true) + 20;
     }
-    if (!title.empty() && rx - 24 > titleX + 40)
-        text(cr, title, titleX, y + (h - 24) / 2, 18, false, color("on_surface_variant"), 1, rx - titleX - 24);
+    const double titleWidth = rx - kPaneGap - titleX;
+    if (!title.empty() && titleWidth > 40) {
+        const double titleY = y + (h - textHeight(title, 18, false)) / 2;
+        text(cr, title, titleX, titleY, 18, false, color("on_surface_variant"), 1, titleWidth);
+    }
     const double top = y + h + kPaneGap;
     return {left, top, right - left, H - kPad - top};
 }

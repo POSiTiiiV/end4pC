@@ -601,10 +601,6 @@ void toggleRow(cairo_t* cr, const Rect& r, int arg, const std::string& title, co
     text(cr, title, r.x + 24, r.y + 18, 17, true, color("on_surface"), enabled ? 1.0 : 0.55);
     text(cr, desc, r.x + 24, r.y + 46, 13, false, color("on_surface_variant"), enabled ? 1.0 : 0.55, r.w - 120, 0, true, 2);
     const bool hov = enabled && hot(r, ToggleBtn, arg);
-    if (arg == 4) {
-        if (on) icon(cr, "check-circle", r.x + r.w - 44, r.y + (r.h - 20) / 2, 20, color("primary"));
-        return;
-    }
     // the switch (52 x 32)
     const Rect s{r.x + r.w - 24 - 52, r.y + (r.h - 32) / 2, 52, 32};
     src(cr, color(on ? "primary" : "surface_container_highest"), enabled ? 1.0 : 0.5);

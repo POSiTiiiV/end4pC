@@ -4,7 +4,7 @@
 
 void changed(const std::string& key);  // window.h: applies a setting that was just changed and saves them
 
-enum class SKind { Toggle, Check, Segment, Slider, Chips };
+enum class SKind { Toggle, Segment, Slider, Chips };
 using Choices = std::vector<std::pair<std::string, std::string>>;  // value, label
 
 struct SRow {
@@ -37,7 +37,7 @@ const std::vector<SRow>& settingRows() {
     auto setNum = [](int& field, const char* key) { return [&field, key](const std::string& v) { field = std::atoi(v.c_str()); changed(key); }; };
     static const std::vector<SRow> rows = [&] {
         std::vector<SRow> r;
-        r.push_back({SKind::Check, 0, "hideAppName", "Hide app name and icon", "Remove the branding from the window header.", {}, 0, 0, 1, "",
+        r.push_back({SKind::Toggle, 0, "hideAppName", "Hide app name and icon", "Remove the branding from the window header.", {}, 0, 0, 1, "",
                      [] { return g_appName.hidden ? "1" : "0"; },
                      [](const std::string& v) { g_appName.setHidden(v == "1"); g.dirty = true; }});
         auto themeT = toggle(g.themeFromShell, "theme");
@@ -86,7 +86,6 @@ double segmentWidth(const std::string& label) { return std::max(72.0, textWidth(
 double controlWidth(const SRow& r) {
     switch (r.kind) {
         case SKind::Toggle: return 52;
-        case SKind::Check: return 20;
         case SKind::Slider: return kSliderW + 12 + 64;
         case SKind::Segment: { double w = 0; for (const auto& c : r.choices) w += segmentWidth(c.second); return w; }
         default: return 0;
@@ -185,12 +184,6 @@ void drawSettingRow(cairo_t* cr, const SRow& row, int rowIndex, double x0, doubl
         case SKind::Toggle: {
             const Rect r{cx, cy - 16, 52, 32};
             drawSwitch(cr, r, row.get() == "1", hitClipped(r, view, SetToggle, rowIndex * 1000));
-            break;
-        }
-        case SKind::Check: {
-            const Rect hit{x0, y, x1 - x0, h};
-            hitClipped(hit, view, SetToggle, rowIndex * 1000);
-            if (row.get() == "1") icon(cr, "check-circle", cx, cy - 10, 20, color("primary"));
             break;
         }
         case SKind::Segment: drawSegments(cr, row, rowIndex, cx, cy - 20, view); break;

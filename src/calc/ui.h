@@ -478,10 +478,6 @@ void switchRow(cairo_t* cr, const Rect& r, const char* label, bool on, int id) {
     const bool hov = hot(r, id);
     if (hov) { src(cr, color("on_surface"), 0.06); rrect(cr, r.x, r.y, r.w, r.h, 16); cairo_fill(cr); }
     text(cr, label, r.x + 12, r.y + (r.h - textHeight(label, 15, false)) / 2, 15, false, color("on_surface"));
-    if (id == SetHideAppName) {
-        if (on) icon(cr, "check-circle", r.x + r.w - 30, r.y + (r.h - 20) / 2, 20, color("primary"));
-        return;
-    }
     const double tw = 52, th = 32, tx = r.x + r.w - tw - 12, ty = r.y + (r.h - th) / 2;
     src(cr, color(on ? "primary" : "surface_container_highest"));
     rrect(cr, tx, ty, tw, th, th / 2);

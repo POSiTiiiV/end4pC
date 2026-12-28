@@ -31,10 +31,10 @@ struct AppNameMenu {
         const double x = std::clamp(button.x + button.w - w, 12.0, width - w - 12.0);
         const double y = button.y + button.h + 8;
         src(cr, color("surface_container_high"));
-        rrect(cr, x, y, w, 96, 20);
+        constexpr double padding = 6, rowHeight = 50;
+        rrect(cr, x, y, w, rowHeight + 2 * padding, 20);
         cairo_fill(cr);
-        text(cr, i18n::tr("Settings"), x + 16, y + 12, 14, true, color("on_surface_variant"), 1, w - 32);
-        row = {x + 6, y + 38, w - 12, 50};
+        row = {x + padding, y + padding, w - 2 * padding, rowHeight};
         if (row.contains(px, py)) {
             src(cr, color("surface_container_highest"));
             rrect(cr, row.x, row.y, row.w, row.h, 14);
