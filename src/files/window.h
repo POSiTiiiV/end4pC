@@ -73,9 +73,15 @@ void sortPaneEntries(Pane& p) {
     markFavorites(p.entries);
     sortEntries(p.entries, p.sort, p.descending, p.foldersFirst, p.hiddenLast, g.favoritesFirst);
 }
-bool applyInheritedSort(Pane& p) {
-    const Sort sort = p.directoryView.sort.value_or(g.defaultView.sort);
-    const bool descending = p.directoryView.descending.value_or(p.directoryView.sort ? false : g.defaultView.descending);
+std::optional<std::pair<Sort, bool>> readSortPrefs(const std::string& path);
+std::string sortPrefsFile();
+fs::path folderSortFile(const std::string& cwd);
+
+bool applyFolderSort(Pane& p) {
+    const auto local = g.pick.on ? std::nullopt : readSortPrefs(folderSortFile(p.cwd).string());
+    const Sort sort = local ? local->first : p.directoryView.sort.value_or(g.defaultView.sort);
+    const bool descending = local ? local->second :
+        p.directoryView.descending.value_or(p.directoryView.sort ? false : g.defaultView.descending);
     const bool changed = p.sort != sort || p.descending != descending;
     p.sort = sort;
     p.descending = descending;
@@ -84,15 +90,22 @@ bool applyInheritedSort(Pane& p) {
 void applyListing(Listing& l) {
     if (l.dir != pane().cwd) return;
     Pane& p = pane();
-    if (p.directoryView != l.view) {
+    const bool viewChanged = p.directoryView != l.view;
+    if (viewChanged) {
         p.directoryView = l.view;
         static_cast<FolderView&>(p) = g.defaultView;
         p.mode = l.view.mode.value_or(p.mode);
-        applyInheritedSort(p);
         p.foldersFirst = l.view.foldersFirst.value_or(p.foldersFirst);
         p.hiddenLast = l.view.hiddenLast.value_or(p.hiddenLast);
         p.showHidden = l.view.showHidden.value_or(p.showHidden);
     }
+    if (!g.pick.on) {
+        if (const auto saved = readSortPrefs(sortPrefsFile())) {
+            g.defaultView.sort = saved->first;
+            g.defaultView.descending = saved->second;
+        }
+    }
+    if (!g.pick.on || viewChanged) applyFolderSort(p);
     pane().entries = std::move(l.entries);
     sortPaneEntries(p);
     pane().loading = false;
@@ -162,8 +175,15 @@ std::optional<Sort> sortByName(const std::string& name) {
     return static_cast<Sort>(it - std::begin(sortNames));
 }
 
-std::optional<std::pair<Sort, bool>> readSortPrefs() {
-    std::ifstream sort(sortPrefsFile());
+fs::path folderSortFile(const std::string& cwd) {
+    gchar* key = g_compute_checksum_for_string(G_CHECKSUM_SHA256, cwd.c_str(), -1);
+    const fs::path path = fs::path(dataDir()) / "fil3s-folder-sort" / key;
+    g_free(key);
+    return path;
+}
+
+std::optional<std::pair<Sort, bool>> readSortPrefs(const std::string& path) {
+    std::ifstream sort(path);
     std::string name, order;
     if (sort >> name >> order && (order == "0" || order == "1"))
         if (const auto by = sortByName(name)) return std::pair{*by, order == "1"};
@@ -214,7 +234,7 @@ void loadViewPrefs() {
         else if (k == "icons") g.iconStyle = v == "classic" ? IconStyle::Classic : v == "manila" ? IconStyle::Manila : v == "tonal" ? IconStyle::Tonal : v == "stack" ? IconStyle::Stack : v == "squircle" ? IconStyle::Squircle : IconStyle::Expressive;
     }
     // Older installations keep both settings in the shared preference file.
-    if (const auto sort = readSortPrefs()) {
+    if (const auto sort = readSortPrefs(sortPrefsFile())) {
         g.defaultView.sort = sort->first;
         g.defaultView.descending = sort->second;
     }
@@ -234,6 +254,11 @@ void setView(ViewMode mode) {
     saveViewPrefs(true);
 }
 
+bool writeSortPrefs(const fs::path& file, Sort by, bool descending) {
+    const std::string value = std::string(sortNames[static_cast<int>(by)]) + (descending ? " 1\n" : " 0\n");
+    return g_file_set_contents(file.c_str(), value.c_str(), -1, nullptr);
+}
+
 void setDefaultSort(std::optional<Sort> field, std::optional<bool> direction) {
     std::error_code ec;
     fs::create_directories(dataDir(), ec);
@@ -244,11 +269,10 @@ void setDefaultSort(std::optional<Sort> field, std::optional<bool> direction) {
         say(i18n::tr("Could not save the sort order"));
         return;
     }
-    const auto [savedField, savedDirection] = readSortPrefs().value_or(std::pair{g.defaultView.sort, g.defaultView.descending});
+    const auto [savedField, savedDirection] = readSortPrefs(sortPrefsFile()).value_or(std::pair{g.defaultView.sort, g.defaultView.descending});
     const Sort by = field.value_or(savedField);
     const bool descending = direction.value_or(savedDirection);
-    const std::string value = std::string(sortNames[static_cast<int>(by)]) + (descending ? " 1\n" : " 0\n");
-    if (!g_file_set_contents(sortPrefsFile().c_str(), value.c_str(), -1, nullptr)) {
+    if (!writeSortPrefs(sortPrefsFile(), by, descending)) {
         say(i18n::tr("Could not save the sort order"));
         return;
     }
@@ -258,35 +282,30 @@ void setDefaultSort(std::optional<Sort> field, std::optional<bool> direction) {
     for (int index = 0; index < 2; ++index) {
         if (!g.split && index != g.activePane) continue;
         Pane& p = g.panes[index];
-        if (!applyInheritedSort(p)) continue;
+        if (!applyFolderSort(p)) continue;
         sortPaneEntries(p);
         p.viewDirty = true;
         g.dirty = true;
     }
 }
 
-void rememberSort() {
-    if (g.pick.on) return;
-    const DirectoryView overrides = inTrash() ? DirectoryView{} : directoryView(pane().cwd);
-    if (overrides.sort || overrides.descending) {
-        const bool saved = editDirectoryFile(pane().cwd, [](GKeyFile* keys) {
-            setDirectorySort(keys, pane());
-            return true;
-        });
-        if (saved) {
-            pane().directoryView.sort = pane().sort;
-            pane().directoryView.descending = pane().descending;
-            reload(true);
-        } else say(i18n::tr("Could not save the folder view"));
-        return;
-    }
-    setDefaultSort(pane().sort, pane().descending);
-}
-
 void applySort(Sort by, bool descending) {
+    if (!g.pick.on) {
+        const auto file = folderSortFile(pane().cwd);
+        std::error_code ec;
+        fs::create_directories(file.parent_path(), ec);
+        if (ec || !writeSortPrefs(file, by, descending)) {
+            say(i18n::tr("Could not save the sort order"));
+        } else if (g.split) {
+            Pane& other = g.panes[&pane() == &g.panes[0] ? 1 : 0];
+            if (other.cwd == pane().cwd && applyFolderSort(other)) {
+                sortPaneEntries(other);
+                other.viewDirty = true;
+            }
+        }
+    }
     pane().sort = by;
     pane().descending = descending;
-    rememberSort();
     sortPaneEntries(pane());
     rebuildView();
 }
@@ -904,7 +923,7 @@ void openSettingsMenu() {
     if (!g.pick.on) {
         auto sort = item(i18n::tr("Default Sort"), "sort-from-top-to-bottom", Act::None);
         FolderView defaults = g.defaultView;
-        if (const auto saved = readSortPrefs()) {
+        if (const auto saved = readSortPrefs(sortPrefsFile())) {
             defaults.sort = saved->first;
             defaults.descending = saved->second;
         }
