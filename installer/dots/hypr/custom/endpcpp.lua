@@ -89,6 +89,10 @@ end
 hl.on("config.reloaded", function()
     local look = loadfile(os.getenv("HOME") .. "/.local/state/end4pC/hypr-look.lua")
     if look then pcall(look) end
+    -- A maximized floating window (Settings, Tools...) gets the size of a tiled one; the scrolling layout adds gaps_in at the sides (2026-12-28).
+    local i, o = hl.get_config("general:gaps_in"), hl.get_config("general:gaps_out")
+    local side = o.left + (hl.get_config("general:layout") == "scrolling" and i.left or 0)
+    hl.config({ general = { float_gaps = { top = o.top, bottom = o.bottom, left = side, right = side } } })
 end)
 
 -- At login, start endpc++ where ii starts endpc (hyprland/execs.lua); the script goes back to endpc if endpc++ keeps crashing.
