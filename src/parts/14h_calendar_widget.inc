@@ -1,4 +1,7 @@
 
+std::vector<Color> calDots(const App& app, int day);  // (14re_tab_calendar.inc)
+void calWidgetTick(App& app, CalW& X, std::chrono::steady_clock::time_point now, int& timeoutMs);
+void calOpenDay(App& app, int day);
 constexpr int kCalPrev = 1, kCalNext = 2, kCalToday = 3, kCalDay = 100;
 
 int calTodayKey() {
@@ -100,7 +103,6 @@ void calPaint(App& app, DeskWidget& d, cairo_t* cr, int W, int H) {
         std::mktime(&dt);
         const int key = (dt.tm_year + 1900) * 10000 + (dt.tm_mon + 1) * 100 + dt.tm_mday;
         const bool inMonth = dt.tm_mon == X.month, isToday = key == today;
-        const bool sel = X.selY == dt.tm_year + 1900 && X.selM == dt.tm_mon && X.selD == dt.tm_mday;
         const double cx = gx + (i % 7) * cellW + cellW / 2 + offX, cy = gTop + (i / 7) * cellH + cellH / 2;
         const bool hot = d.hover == kCalDay + i;
         d.hits.push_back({kCalDay + i, Rect{gx + (i % 7) * cellW, gTop + (i / 7) * cellH, cellW, cellH}});
@@ -115,16 +117,16 @@ void calPaint(App& app, DeskWidget& d, cairo_t* cr, int W, int H) {
             setSource(cr, app.color("on_surface"), 0.1 * fade);
             cairo_fill(cr);
         }
-        if (sel && !isToday) {
-            cairo_new_path(cr);
-            cairo_arc(cr, cx, cy, r - 1, 0, 2 * M_PI);
-            setSource(cr, app.color("primary"), fade);
-            cairo_set_line_width(cr, 2);
-            cairo_stroke(cr);
-        }
         const bool weekend = dt.tm_wday == 0 || dt.tm_wday == 6;
         const Color ink = isToday ? app.color("on_primary") : weekend && inMonth ? app.color("tertiary") : app.color("on_surface");
-        text(std::to_string(dt.tm_mday), std::clamp(r * 0.9, 12.0, 18.0), isToday || sel, cx - cellW / 2, cy, ink, (inMonth ? 1.0 : 0.3) * fade, cellW, 1);
+        text(std::to_string(dt.tm_mday), std::clamp(r * 0.9, 12.0, 18.0), isToday, cx - cellW / 2, cy, ink, (inMonth ? 1.0 : 0.3) * fade, cellW, 1);
+        const std::vector<Color> dots = calDots(app, key);
+        for (size_t n = 0; n < dots.size(); n++) {
+            cairo_new_path(cr);
+            cairo_arc(cr, cx + (n - (dots.size() - 1) / 2.0) * 6, cy + r * 0.7, 2.1, 0, 2 * M_PI);
+            setSource(cr, isToday ? app.color("on_primary") : dots[n], (inMonth ? 1.0 : 0.4) * fade);
+            cairo_fill(cr);
+        }
     }
     cairo_restore(cr);
     g_object_unref(layout);
@@ -149,11 +151,7 @@ void calClick(App& app, DeskWidget& d, int id) {
         std::tm dt = first;
         dt.tm_mday = 1 + (id - kCalDay) - offset;
         std::mktime(&dt);
-        const bool same = X.selY == dt.tm_year + 1900 && X.selM == dt.tm_mon && X.selD == dt.tm_mday;
-        if (same) X.selY = -1;
-        else { X.selY = dt.tm_year + 1900; X.selM = dt.tm_mon; X.selD = dt.tm_mday; }
-        if (dt.tm_mon != X.month) calGoToMonth(X, dt.tm_year + 1900, dt.tm_mon);
-        deskDraw(app, X);
+        calOpenDay(app, (dt.tm_year + 1900) * 10000 + (dt.tm_mon + 1) * 100 + dt.tm_mday);
     }
 }
 
@@ -174,6 +172,7 @@ void calWTick(App& app, std::chrono::steady_clock::time_point now, int& timeoutM
         X.dayKey = key;
         deskDraw(app, X);
     }
+    calWidgetTick(app, X, now, timeoutMs);
     want(20000);
 }
 

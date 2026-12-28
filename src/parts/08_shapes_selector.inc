@@ -740,6 +740,7 @@ std::vector<std::string> splitTabs(const std::string& line) {
 int maxScrollRow(const Selector& sel);
 void kpEvent(App& app, const OnlineEvent& ev);
 void translateEvent(App& app, const OnlineEvent& ev);
+void googleEvent(const OnlineEvent& ev);
 void onlineDrain(App& app) {
     char junk[64];
     while (g_onlineFd >= 0 && read(g_onlineFd, junk, sizeof junk) > 0) {}
@@ -758,6 +759,8 @@ void onlineDrain(App& app) {
             if (sel.open()) sel.scrollRow = std::clamp(sel.scrollRow, 0, maxScrollRow(sel));
         } else if (ev.kind == "translate") {
             translateEvent(app, ev);
+        } else if (ev.kind == "google") {
+            googleEvent(ev);
         } else if (ev.kind == "kpop") {
             kpEvent(app, ev);
         } else if (ev.kind == "download") {

@@ -201,6 +201,7 @@ namespace {
 #include "parts/14zb_text_widget.inc"
 #include "parts/14zf_tile_edit.inc"
 #include "parts/14rd_dashboard.inc"
+#include "parts/14rf_google.inc"
 #include "parts/14rn_notch.inc"
 #include "parts/15_input.inc"
 #include "parts/16_registry_ipc.inc"
@@ -822,6 +823,7 @@ int main(int argc, char** argv) {
         barMediaTick(app, before, timeoutMs);
         resWTick(app, before, timeoutMs);
         calWTick(app, before, timeoutMs);
+        googleTick(app, before, timeoutMs);
         clockWTick(app, before, timeoutMs);
         dockWTick(app, before, timeoutMs);
         deskGlideTick(app, before, timeoutMs);

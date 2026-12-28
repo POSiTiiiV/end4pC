@@ -3,8 +3,7 @@
 struct TasksTab {
     int view = 0;
     DashField add, edit;
-    std::string editing;  // the task that is edited: its text, and its place, which may change under it
-    size_t editAt = 0;
+    std::string editing;  // the id of the task that is edited
     int scroll[4] = {};   // of the list and of the columns
     int from = -1, target = 0, column = 0;  // the task that is dragged and where it would go
     bool moved = false;
@@ -29,8 +28,7 @@ void tkSave(App& app) { deskSave(app.todo); deskDraw(app, app.todo); }
 int tkEdited(const std::vector<TodoItem>& items) {
     const TasksTab& K = g_tasks;
     if (!K.edit.focus) return -1;
-    if (K.editAt < items.size() && items[K.editAt].text == K.editing) return static_cast<int>(K.editAt);
-    for (size_t i = 0; i < items.size(); i++) if (items[i].text == K.editing) return static_cast<int>(i);
+    for (size_t i = 0; i < items.size(); i++) if (items[i].id == K.editing) return static_cast<int>(i);
     return -1;
 }
 std::string tkEditText(const TodoItem& t) {  // its text, with the day it is due
@@ -245,8 +243,7 @@ void dashTasksClick(App& app, int id, double, double, uint32_t button) {
         tkSave(app);
     }
     else if (id >= kTkPen || id < kTkCheck) {
-        K.editing = items[i].text;
-        K.editAt = i;
+        K.editing = items[i].id;
         K.edit = {tkEditText(items[i]), true, false};
     }
     else if (id >= kTkFocus) focusStart(app, items[i].text);
@@ -313,7 +310,7 @@ bool dashTasksTick(App&) {
     return true;
 }
 void dashTasksShow(App& app, bool on) {
-    if (on) return;
+    if (on) { googleNow(); return; }
     tkEditDone(app, true);
     g_tasks.add.focus = false;
     g_tasks.from = -1;

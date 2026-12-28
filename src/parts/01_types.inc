@@ -1336,14 +1336,20 @@ struct DeskWidget {
     bool open() const { return surface != nullptr; }
 };
 
+std::string todoNewId() {
+    static long long n = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    return "t" + std::to_string(n++);
+}
 struct TodoItem {
     bool done = false;
     std::string text;
     bool doing = false;  // (the Tasks tab of the dashboard: the column of its board, and the day it is due as yyyymmdd; kept in todo-board.txt)
     int due = 0;
+    std::string id = todoNewId();  // (Google Tasks: the same task, whatever its text is)
 };
 struct Todo : DeskWidget {
     std::vector<TodoItem> items;
+    int sync = 0;  // the number of the last changes that came from Google (scripts/google_sync.py)
     std::string text;
     size_t cursor = 0;
     size_t anchor = 0;
@@ -1496,7 +1502,7 @@ struct ClockPanel {
 
 struct CalW : DeskWidget {
     int year = 0, month = 0;
-    int selY = -1, selM = 0, selD = 0;
+    int shown = -1;  // the events and tasks that its dots are of
     int slide = 0;
     std::chrono::steady_clock::time_point slideStart{}, nextCheck{};
     int dayKey = 0;

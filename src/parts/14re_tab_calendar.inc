@@ -1,11 +1,13 @@
 // Dashboard > Calendar: the month, and the agenda of the day that is picked. The events come from .ics files and links: scripts/calendar_sync.py
-// fetches and reads them (see there for the files in <state>/calendar) and spells the repeats out in events.tsv; the shell reads that in a thread.
+// fetches and reads them (see there for the files in <state>/calendar; the ones of Google come from scripts/google_sync.py, see 14rf_google.inc) and spells the repeats out in events.tsv; the shell reads that in a thread.
 
 void dashSelect(App& app, const std::string& id, int dir);
 double dashBodyX(const App& app);
 double dashBodyY(const App& app);
 void focusView(App& app, int view);
 void focusStart(App& app, const std::string& name);
+bool dashOpen(App& app, const std::string& tab, Bar* bar);
+void googleNow();
 
 // ---- what the Calendar, Tasks and Focus tabs draw with
 // A text that ends in "…" where it does not fit (`lines`: it wraps first).
@@ -65,7 +67,7 @@ double planTime(const DashCtx& X, const std::string& s, double px, double x, dou
 }
 
 // ---- the events
-struct CalEvent { bool whole = false, join = false; long long start = 0, end = 0; int day = 0, last = 0; std::string source, uid, title, place, link; };
+struct CalEvent { bool whole = false, join = false, removable = false; long long start = 0, end = 0; int day = 0, last = 0; std::string source, uid, title, place, link; };
 struct CalData {
     std::vector<CalEvent> events;            // whole days first, then by time
     std::map<int, std::vector<size_t>> days;
@@ -88,11 +90,11 @@ void calRead() {
         std::stringstream ss(line);
         for (std::string part; std::getline(ss, part, '\t');) f.push_back(part);
         if (f.size() < 7) continue;
-        f.resize(11);
+        f.resize(12);
         CalEvent e;
         e.whole = f[0] == "A"; e.start = std::atoll(f[1].c_str()); e.end = std::atoll(f[2].c_str());
         e.day = std::atoi(f[3].c_str()); e.last = std::atoi(f[4].c_str());  // (this runs in a thread, where the local zone cannot be asked: the world clock changes it for a moment)
-        e.source = f[5]; e.uid = f[6]; e.join = f[7] == "1"; e.link = f[8]; e.place = f[9]; e.title = f[10];
+        e.source = f[5]; e.uid = f[6]; e.join = f[7] == "1"; e.link = f[8]; e.place = f[9]; e.title = f[10]; e.removable = f[11] == "1";
         D->events.push_back(std::move(e));
     }
     std::sort(D->events.begin(), D->events.end(), [](const CalEvent& a, const CalEvent& b) { return std::tie(b.whole, a.start, a.title) < std::tie(a.whole, b.start, b.title); });
@@ -157,7 +159,7 @@ struct CalTab {
     bool setup = false;  // setup: the list of calendars instead of the agenda
     DashField add, where, name;
     std::string note;                  // what is wrong with the link that is typed
-    std::string undo;                  // own.ics as it was before the last removal
+    std::string undo, undoFile;        // own.ics or google-gone.txt as it was before the last removal
     std::chrono::steady_clock::time_point undoUntil{};
     int scroll = 0, rows = 0, fits = 1, version = -1;
     std::vector<std::string> links;    // of the rows that show, for their buttons
@@ -167,9 +169,10 @@ struct CalTab {
 CalTab g_cal;
 constexpr const char* kCalColors[8] = {"#5b8def", "#3fa96b", "#d99a2b", "#e0655c", "#a27be0", "#2ba3b3", "#dd6ba4", "#8a8f98"};
 
+bool calIsGoogle(const CalSource& s) { return s.id[0] == 'g'; }  // (the ones that are typed here start with a c)
 void calReadSources() {
     g_cal.sources.clear();
-    std::istringstream in(calSlurp("sources.txt"));
+    std::istringstream in(calSlurp("sources.txt") + calSlurp("google.txt"));
     for (std::string line; std::getline(in, line);) {
         CalSource s;
         std::stringstream ss(line);
@@ -179,7 +182,7 @@ void calReadSources() {
 }
 bool calWriteSources() {
     std::string out;
-    for (const CalSource& s : g_cal.sources) out += s.id + "\t" + s.color + "\t" + s.name + "\t" + s.where + "\n";
+    for (const CalSource& s : g_cal.sources) if (!calIsGoogle(s)) out += s.id + "\t" + s.color + "\t" + s.name + "\t" + s.where + "\n";
     return calWrite("sources.txt", out);
 }
 bool calIsLink(const std::string& where) { return where.find("://") != std::string::npos; }
@@ -218,7 +221,14 @@ bool calAddOwn(const whentext::When& W) {
     text += "SUMMARY:" + calEscape(W.title) + "\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
     if (!calWrite("own.ics", text)) return false;
     g_cal.undo.clear();  // (that would take the new one away again)
+    googleSoon();
     return true;
+}
+void calUndoable(const char* file, const std::string& before) {
+    g_cal.undo = before;
+    g_cal.undoFile = file;
+    g_cal.undoUntil = std::chrono::steady_clock::now() + std::chrono::seconds(8);
+    googleSoon();
 }
 bool calRemoveOwn(const std::string& uid) {
     const std::string text = calSlurp("own.ics");
@@ -230,13 +240,19 @@ bool calRemoveOwn(const std::string& uid) {
     size_t next = text.find('\n', to);
     next = next == std::string::npos ? text.size() : next + 1;
     if (!calWrite("own.ics", text.substr(0, from) + text.substr(next))) return false;
-    g_cal.undo = text;
-    g_cal.undoUntil = std::chrono::steady_clock::now() + std::chrono::seconds(8);
+    calUndoable("own.ics", text);
+    return true;
+}
+// An event of Google ("calendar<TAB>event"): it is hidden from now on, and removed there with the next sync.
+bool calRemoveGoogle(const std::string& what) {
+    const std::string text = calSlurp("google-gone.txt");
+    if (!calWrite("google-gone.txt", text + what + "\n")) return false;
+    calUndoable("google-gone.txt", text.empty() ? "\n" : text);
     return true;
 }
 
 // ---- a day: the whole-day things, then by time. Events, the reminders of the shell and the tasks that are due.
-struct CalRow { char kind = 'e'; int day = 0, at = -1, until = -1; std::string time, title, place, link, uid; bool join = false, over = false; Color color; };  // kind: event, own, reminder, task
+struct CalRow { char kind = 'e'; int day = 0, at = -1, until = -1; std::string time, title, place, link, uid; bool join = false, over = false; Color color; };  // kind: event, own, google (it can be removed), reminder, task
 std::vector<CalRow> calDay(const App& app, const CalData& D, int day) {
     std::vector<CalRow> out;
     const std::time_t now = std::time(nullptr);
@@ -247,8 +263,8 @@ std::vector<CalRow> calDay(const App& app, const CalData& D, int day) {
         for (const size_t i : it->second) {
             const CalEvent& e = D.events[i];
             CalRow r;
-            r.kind = e.source == "own" ? 'o' : 'e';
-            r.day = day; r.title = e.title.empty() ? i18n::tr("(no title)") : e.title; r.place = e.place.rfind("http", 0) == 0 ? "" : e.place; r.link = e.link; r.join = e.join; r.uid = e.uid;
+            r.kind = e.source == "own" ? 'o' : e.removable ? 'g' : 'e';
+            r.day = day; r.title = e.title.empty() ? i18n::tr("(no title)") : e.title; r.place = e.place.rfind("http", 0) == 0 ? "" : e.place; r.link = e.link; r.join = e.join; r.uid = e.removable ? e.source + "\t" + e.uid : e.uid;
             r.color = app.color("primary");
             for (const CalSource& s : g_cal.sources) if (s.id == e.source && hexColorText(s.color)) { unsigned rgb = 0; std::sscanf(s.color.c_str(), "#%x", &rgb); r.color = {(rgb >> 16 & 255) / 255.0, (rgb >> 8 & 255) / 255.0, (rgb & 255) / 255.0}; }
             const std::tm from = clkLocalTm(static_cast<time_t>(e.start)), to = clkLocalTm(static_cast<time_t>(e.end));
@@ -281,6 +297,15 @@ std::vector<CalRow> calDay(const App& app, const CalData& D, int day) {
     }
     std::stable_sort(out.begin(), out.end(), [](const CalRow& a, const CalRow& b) { return a.at < b.at; });
     return out;
+}
+// The colours of what a day has, three at most (here and on the desktop widget).
+std::vector<Color> calDots(const App& app, int day) {
+    std::vector<Color> dots;
+    for (const CalRow& r : calDay(app, *calData(), day)) {
+        const auto same = [&](const Color& c) { return c.r == r.color.r && c.g == r.color.g && c.b == r.color.b; };
+        if (dots.size() < 3 && std::none_of(dots.begin(), dots.end(), same)) dots.push_back(r.color);
+    }
+    return dots;
 }
 // What comes next, from a day on.
 std::vector<CalRow> calNext(const App& app, const CalData& D, int day, size_t most) {
@@ -315,7 +340,7 @@ enum { kCalSetup = 600, kCalBack, kCalForce, kCalAdd, kCalWhere, kCalName, kCalA
 
 void calPaintRow(DashCtx& X, const CalRow& r, int i, double x, double y, double w, double h, bool withDay) {
     const char* ink = "on_primary_container";
-    const bool own = r.kind == 'o', go = r.kind == 't' || r.kind == 'r';
+    const bool own = r.kind == 'o' || r.kind == 'g', go = r.kind == 't' || r.kind == 'r';
     X.hit(kCalRow + i, x, y, w, h);
     const bool hot = X.hot(kCalRow + i) || X.hot(kCalDrop + i) || X.hot(kCalJoin + i);
     roundedRect(X.cr, x, y, w, h, 18);
@@ -414,13 +439,14 @@ void calPaintSetup(DashCtx& X, double x, double w) {
         roundedRect(X.cr, x + 12, y, w - 24, rowH, 18);
         setSource(X.cr, X.app.color("surface_container_highest"));
         cairo_fill(X.cr);
-        X.hit(kCalColor + i, x + 16, y + 4, 40, 40);
+        const bool google = calIsGoogle(s);  // (its name, colour and whether it shows are changed in Google Calendar)
+        if (!google) X.hit(kCalColor + i, x + 16, y + 4, 40, 40);
         unsigned rgb = 0;
         std::sscanf(s.color.c_str(), "#%x", &rgb);
         shapePath(X.cr, X.hot(kCalColor + i) ? "Cookie9Sided" : "Circle", x + 24, y + 12, 24);
         setSource(X.cr, Color{(rgb >> 16 & 255) / 255.0, (rgb >> 8 & 255) / 255.0, (rgb & 255) / 255.0});
         cairo_fill(X.cr);
-        std::string sub = i18n::tr(calIsLink(s.where) ? "Link" : "File");
+        std::string sub = google ? "Google" : i18n::tr(calIsLink(s.where) ? "Link" : "File");
         bool wrong = false;
         if (const auto it = D->status.find(s.id); it == D->status.end()) sub += std::string(" · ") + i18n::tr("Loading…");
         else if (!it->second.second.empty()) { sub = i18n::tr(it->second.second.c_str()); wrong = true; }
@@ -430,7 +456,7 @@ void calPaintSetup(DashCtx& X, double x, double w) {
         }
         planFit(X, s.name, 14, true, x + 64, y + 16, w - 128, "on_surface");
         planFit(X, sub, 12, false, x + 64, y + 34, w - 128, wrong ? "error" : "on_surface_variant");
-        planButton(X, kCalSrcDrop + i, x + w - 54, y + 8, 32, 32, "trash-bin-minimalistic", "", "surface_container_highest", X.hot(kCalSrcDrop + i) ? "error" : "on_surface_variant");
+        if (!google) planButton(X, kCalSrcDrop + i, x + w - 54, y + 8, 32, 32, "trash-bin-minimalistic", "", "surface_container_highest", X.hot(kCalSrcDrop + i) ? "error" : "on_surface_variant");
     }
     y = X.h - 146;
     planFit(X, T.note, 12, true, x + 24, y + 6, w - 48, "error");
@@ -457,11 +483,7 @@ void dashCalPaint(DashCtx& X) {
         X.hit(h.first, h.second.x, h.second.y, h.second.w, h.second.h);
         if (h.first < ClkDay || h.first >= ClkDay + 42) continue;
         const int day = whentext::addDays(cell0, h.first - ClkDay);
-        std::vector<Color> dots;
-        for (const CalRow& r : calDay(X.app, *D, day)) {
-            const auto same = [&](const Color& c) { return c.r == r.color.r && c.g == r.color.g && c.b == r.color.b; };
-            if (dots.size() < 3 && std::none_of(dots.begin(), dots.end(), same)) dots.push_back(r.color);
-        }
+        const std::vector<Color> dots = calDots(X.app, day);
         for (size_t i = 0; i < dots.size(); i++) {
             cairo_arc(X.cr, h.second.x + h.second.w / 2 + (i - (dots.size() - 1) / 2.0) * 6, h.second.y + h.second.h / 2 + 11.5, 2.1, 0, 2 * M_PI);
             setSource(X.cr, day == today ? X.app.color("on_primary") : dots[i], day / 100 % 100 == P.month + 1 ? 1 : 0.4);
@@ -530,9 +552,9 @@ void dashCalClick(App& app, int id, double, double, uint32_t button) {
     else if (id >= ClkDay && id < ClkDay + 42) { clkPickDay(app, P, id - ClkDay); T.scroll = 0; T.setup = false; }
     else if (id == kCalSetup) { T.setup = true; T.scroll = 0; }
     else if (id == kCalBack) { T.setup = false; T.scroll = 0; T.note.clear(); }
-    else if (id == kCalForce) calSync(3);
+    else if (id == kCalForce) { g_google.due = {}; calSync(3); }
     else if (id == kCalAddSource) calAddSource();
-    else if (id == kCalUndo) { if (calWrite("own.ics", T.undo)) { T.undo.clear(); calSync(2); } }
+    else if (id == kCalUndo) { if (calWrite(T.undoFile, T.undo)) { T.undo.clear(); calSync(2); } }
     else if (id >= kCalSrcDrop && id < kCalSrcDrop + 100) {
         const size_t i = static_cast<size_t>(id - kCalSrcDrop);
         if (i < T.sources.size()) { T.sources.erase(T.sources.begin() + static_cast<long>(i)); if (!calWriteSources()) calReadSources(); calSync(2); }
@@ -547,7 +569,7 @@ void dashCalClick(App& app, int id, double, double, uint32_t button) {
     }
     else if (id >= kCalDrop && id < kCalDrop + 100) {
         const size_t i = static_cast<size_t>(id - kCalDrop);
-        if (i < T.uids.size() && calRemoveOwn(T.uids[i])) calSync(2);
+        if (i < T.uids.size() && (T.kinds[i] == 'g' ? calRemoveGoogle(T.uids[i]) : calRemoveOwn(T.uids[i]))) calSync(2);
     }
     else if (id >= kCalJoin && id < kCalJoin + 100) {
         const size_t i = static_cast<size_t>(id - kCalJoin);
@@ -578,6 +600,21 @@ bool dashCalKey(App& app, uint32_t key) {
     if (T.setup && key == KEY_ESC) { T.setup = false; return true; }
     return false;
 }
+void calRefresh() {
+    calReadSources();
+    if (const bool old = calStale(); old || !g_calVersion) calSync(old ? 2 : 1);
+}
+// The desktop widget: its dots, and the day that is clicked.
+void calWidgetTick(App& app, CalW& X, std::chrono::steady_clock::time_point now, int& timeoutMs) {
+    if (now >= X.nextCheck) { X.nextCheck = now + std::chrono::minutes(1); calRefresh(); }
+    if (const int v = g_calVersion + g_todoSaves; v != X.shown) { X.shown = v; deskDraw(app, X); }
+    if (g_calBusy) timeoutMs = timeoutMs < 0 ? 300 : std::min(timeoutMs, 300);
+}
+void calOpenDay(App& app, int day) {
+    calPick(day);
+    g_cal.setup = false;
+    dashOpen(app, "calendar", nullptr);
+}
 bool dashCalTick(App&) {
     CalTab& T = g_cal;
     bool draw = T.version != g_calVersion;
@@ -588,7 +625,7 @@ bool dashCalTick(App&) {
 }
 void dashCalShow(App&, bool on) {
     if (!on) { g_cal.add.focus = g_cal.where.focus = g_cal.name.focus = false; return; }
-    calReadSources();
-    if (const bool old = calStale(); old || !g_calVersion) calSync(old ? 2 : 1);
+    calRefresh();
+    googleNow();
 }
 const DashTab kDashCalendar{"calendar", "calendar", "Calendar", 828, 376, dashCalPaint, dashCalClick, nullptr, dashCalScroll, dashCalKey, dashCalTick, dashCalShow};

@@ -12,7 +12,7 @@
 | **Tools** | Translator, notes, a freeform board (the side buttons of a tablet pen do what you pick in its toolbar), image converter and video editor with a player in it (drop files on them), unit and currency converter (about 160 currencies), timers, stopwatch and reminders that ring with the window closed, a key bind editor, an autostart manager (all the tabs can be hidden and reordered from the gear of the window; text fields work with Fcitx5 and other Wayland input methods), an Android phone page (adb and scrcpy), and Score: football matches with the chances of a statistical model, picks and a slip. Score is off until you turn it on in the gear of the Tools window, and it is for entertainment only. |
 | **Play3r, Fil3s, T3xt, Imag3s, Calculat3, View3r, Disk Manag3r, Vid3os, Softwar3, T3rminal** | Ten small programs of their own, in the same Material look: a [music player](play3r.md) with synced lyrics and MPRIS, a [file manager](fil3s.md) with one-click conversions and archives, a [text editor](t3xt.md) with syntax highlighting in the colours of the shell and word wrap, an [image viewer](imag3s.md) with annotations, a [calculator](calculat3.md) with a scientific mode, a [PDF viewer](view3r.md), a [disk manager](part3d.md) that also makes bootable USB drives, a [video player](vid3os.md), a [software store](softwar3.md), and a [terminal](t3rminal.md) with tabs and split panes. |
 | **Task Manager** | Its own window (`SUPER + SHIFT + T`, `CTRL + SHIFT + Esc`, or the button in the resources popup). Processes: apps and processes with CPU, memory and disk, search, End task and Force kill with a confirmation. Performance: CPU (every core), memory, disks, network and GPU (Intel and AMD; NVIDIA is untested) with live charts. Battery and Devices tabs from `upower`. |
-| **Desktop widgets** | Clock (many faces), weather, to-do, calendar, player, resources, user card (with the uptime), image, text, audio visualizer. In edit mode they snap to their neighbours and to an optional grid, show the gap between them, can be tidied into a column and resized from the corners. |
+| **Desktop widgets** | Clock (many faces), weather, to-do, calendar, player, resources, user card (with the uptime), image, text, audio visualizer. The to-do list and the calendar are the ones of the dashboard: dots mark the days that have something, and a click on a day opens it there. In edit mode they snap to their neighbours and to an optional grid, show the gap between them, can be tidied into a column and resized from the corners. |
 | **Accessibility** | Screen magnifier, bigger cursor, draggable on-screen keyboard that follows the focused monitor. |
 | **System** | Lock screen (`ext-session-lock` + PAM; you choose which monitors show the full lock screen), login screen (`end4pC-greet` under greetd, in a private mango/niri/Hyprland/sway host; optional, see [install](install.md#login-screen-greetd)), polkit authentication agent, removable drives popup (`udisks2`), game overlay (with a volume mixer and a GPU row), per-monitor hot corners, volume limit and step (above 100% when you allow it), do-not-disturb. |
 | **Settings app** | Almost everything is configurable from the GUI (also your display name and the hostname, the placement of the player and notification popups, and the odds provider of Score); it saves to `~/.local/share/end4pC/config.json`. |
@@ -21,3 +21,25 @@ On Hyprland, the launcher targets the visible special workspace on the focused m
 
 > [!NOTE]
 > The shell is also its own command line: every panel, widget and setting can be driven from a terminal or a key bind. See the [command line reference](commands.md).
+
+## Google Calendar and Google Tasks
+
+The Calendar and Tasks tabs, and the calendar and to-do widgets, can work with your Google account. Without it everything stays on this computer, as before.
+
+- **Calendars:** every calendar that is ticked in Google Calendar shows, in its colour. An event you type goes into your main calendar. The bin next to an event removes it at Google too (of a repeating event only that day). Events with guests, and changes to an event, are for Google Calendar itself.
+- **Tasks:** the to-do list and your default Google task list are the same list: text, day and done. Google does not tell the time of a task. "Doing", and the order of the list, stay on this computer; notes, subtask levels and repeats stay at Google. Tasks that were done before you connected are not brought in.
+- **When:** every 5 minutes, when you open one of the tabs, and about 10 seconds after a change. Without a connection your changes wait. If a task was changed on both sides, both changes stay; if it was the same part of it, Google's stays. A task that was deleted on one side and changed on the other stays.
+- **The first time** both lists are put together and nothing is deleted. The tasks you had are also written to `~/.local/state/end4pC/google/tasks-*.txt`.
+
+It needs `python3` and `secret-tool` (libsecret), and a client of your own from Google (free, once):
+
+1. For one account of your own, log in to it and open <https://console.cloud.google.com/auth/overview/personal>, and create a new project there ("Personal mode": only the account that made it can use it, and the login does not end after a week). For more than one account, use a normal project instead: <https://console.cloud.google.com/auth/overview>, audience "External", and then Audience > **Publish app**. While it says "Testing", the login ends after 7 days. Google warns once that it has not verified the app: that is yours.
+2. Create a client of the type **Desktop app** and download its JSON file.
+3. Enable the [Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com) and the [Google Tasks API](https://console.cloud.google.com/apis/library/tasks.googleapis.com) in the same project.
+4. Connect, and allow everything the browser asks for:
+
+```sh
+python3 ~/.config/end4pC/scripts/google_sync.py login ~/Downloads/client_secret_*.json
+```
+
+The same command with `--calendars` at the end adds the calendars (not the tasks) of one more account. The client and the login are kept in your keyring, so the JSON file can be deleted afterwards. `google_sync.py logout` forgets every account; nothing is deleted on either side. If you only want to look at a calendar, its secret `.ics` link (Dashboard > Calendar > the button at the top right) needs none of this.

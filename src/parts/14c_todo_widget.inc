@@ -1,5 +1,6 @@
 // To-do card: a task list with round check boxes, a pill text field and a round add button.
-// Tasks are stored in ~/.local/state/end4pC/todo.txt, one per line: "d<TAB>text" (done) or "p<TAB>text" (pending).
+// Tasks are stored in ~/.local/state/end4pC/todo.txt, one per line: "d<TAB>text" (done) or "p<TAB>text" (pending),
+// each followed by its id: "i<TAB>id". "sync<TAB>number": see googleApply() in 14rf_google.inc.
 // Included by main.cpp inside its anonymous namespace; include order matters.
 
 constexpr int kTodoField = 5000, kTodoAdd = 5001;
@@ -286,12 +287,30 @@ void todoLoadBoard(Todo& T) {
     }
 }
 
+// Google Calendar and Tasks, once an account is connected (14rf_google.inc).
+struct GoogleSync {
+    bool on = false, busy = false;
+    std::chrono::steady_clock::time_point due{}, looked{};
+    std::optional<std::string> said;  // what the script printed, until it can be used
+    std::string wrong;
+};
+GoogleSync g_google;
+void googleSoon() { g_google.due = std::chrono::steady_clock::now() + std::chrono::seconds(10); }  // (after a change; the next one often follows)
+
+int g_todoSaves = 0;
 void todoSaveExtra(const DeskWidget& d, std::ostream& out) {
-    for (const auto& it : static_cast<const Todo&>(d).items) out << (it.done ? "d" : "p") << "\t" << it.text << "\n";
-    todoSaveBoard(static_cast<const Todo&>(d));
+    const Todo& T = static_cast<const Todo&>(d);
+    if (T.sync) out << "sync\t" << T.sync << "\n";
+    for (const auto& it : T.items) out << (it.done ? "d" : "p") << "\t" << it.text << "\ni\t" << it.id << "\n";
+    todoSaveBoard(T);
+    g_todoSaves++;
+    googleSoon();
 }
 void todoLoadLine(DeskWidget& d, const std::string& line) {
-    if (line.size() > 2 && line[1] == '\t' && (line[0] == 'd' || line[0] == 'p')) static_cast<Todo&>(d).items.push_back({line[0] == 'd', line.substr(2)});
+    Todo& T = static_cast<Todo&>(d);
+    if (line.size() > 2 && line[1] == '\t' && (line[0] == 'd' || line[0] == 'p')) T.items.push_back({line[0] == 'd', line.substr(2)});
+    else if (line.size() > 2 && line.rfind("i\t", 0) == 0 && !T.items.empty()) T.items.back().id = line.substr(2);
+    else if (line.rfind("sync\t", 0) == 0) T.sync = std::atoi(line.c_str() + 5);
 }
 
 bool todoKey(App& app, uint32_t key) {
