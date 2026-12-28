@@ -35,26 +35,31 @@ end)
 -- active window was, and leaving full screen scrolls the row back to that.
 -- Every window's place is kept, per workspace: another workspace, a floating window or a quick focus change in between must not lose it.
 local rows = {}
+-- The workspace that is on top: a special one (Super+S) lies over the normal one, which get_active_workspace() still gives.
+-- A special one has no id (nil), so workspaces are told apart by name.
+local function top_workspace()
+    return hl.get_active_special_workspace() or hl.get_active_workspace()
+end
 local function remember_row()
-    local ws = hl.get_active_workspace()
+    local ws = top_workspace()
     if not ws or ws.has_fullscreen or ws.tiled_layout ~= "scrolling" then return end
     local row = {}
-    for _, w in ipairs(hl.get_workspace_windows(ws.id) or {}) do
+    for _, w in ipairs(hl.get_workspace_windows(ws) or {}) do
         if not w.floating then row[w.address] = w.at.x end
     end
-    rows[ws.id] = row
+    rows[ws.name] = row
 end
 hl.on("window.fullscreen", function(w)
-    local ws, active = hl.get_active_workspace(), hl.get_active_window()
-    if not w or w.fullscreen ~= 0 or w.floating or not ws or not w.workspace or w.workspace.id ~= ws.id then return end
+    local ws, active = top_workspace(), hl.get_active_window()
+    if not w or w.fullscreen ~= 0 or w.floating or not ws or not w.workspace or w.workspace.name ~= ws.name then return end
     if ws.has_fullscreen or ws.tiled_layout ~= "scrolling" then return end
     if active and active.address ~= w.address and not active.floating then return end -- (another window of the row took over)
     local mon = ws.monitor or hl.get_monitor_at_cursor()
     local first, last = w.at.x, w.at.x + w.size.x
-    for _, x in ipairs(hl.get_workspace_windows(ws.id) or {}) do
+    for _, x in ipairs(hl.get_workspace_windows(ws) or {}) do
         if not x.floating then first, last = math.min(first, x.at.x), math.max(last, x.at.x + x.size.x) end
     end
-    local before = rows[ws.id] and rows[ws.id][w.address]
+    local before = rows[ws.name] and rows[ws.name][w.address]
     -- a window that opened in full screen has no place yet: then only the empty space at the right is filled
     local by = before and before - w.at.x or mon and mon.x + mon.width / (mon.scale > 0 and mon.scale or 1) - (w.at.x - mon.x) - last or 0
     by = math.floor(math.min(by, w.at.x - first) + 0.5) -- (never past the first window: some may have closed meanwhile)
@@ -79,7 +84,7 @@ hl.timer(function()
     edge_clock = edge_clock + EDGE_POLL
     remember_row()
     local pos, mon = hl.get_cursor_pos(), hl.get_monitor_at_cursor()
-    local ws = mon and mon.active_workspace
+    local ws = mon and (mon.active_special_workspace or mon.active_workspace)
     local side = nil
     if pos and ws and ws.tiled_layout == "scrolling" and not ws.has_fullscreen then
         local w = mon.width / (mon.scale > 0 and mon.scale or 1)
