@@ -21,6 +21,7 @@
 #include <sys/file.h>
 #include <sys/eventfd.h>
 #include <signal.h>
+#include <linux/input-event-codes.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -137,7 +138,8 @@ bool jsonValue(const std::string& text, const std::string& key, std::string& out
     return true;
 }
 
-enum class Cursor { Default, Pointer, Text };
+enum class Cursor { Default, Pointer, Text, Dot };
+struct CursorDot { double size; unsigned rgb; };  // Cursor::Dot: a small circle, as wide and in the colour of what it draws
 
 struct KeyEvent {
     xkb_keysym_t sym = 0;
@@ -219,6 +221,7 @@ public:
     virtual bool tick() { return false; }
     virtual bool animating() const { return false; }
     virtual bool mouseButton(uint32_t) { return false; }  // a press of any button (Linux code), before the click is handled; true: taken
+    virtual bool penButton(uint32_t) { return false; }  // a press of a side button of a tablet's pen (BTN_STYLUS is the one closer to the tip); true: taken
     virtual bool grabsKeys() const { return false; }  // true: every key, shortcuts of the window included, goes to key()
     virtual void blur() {}
     virtual bool imeContext(ImeContext&) { return false; }
@@ -227,6 +230,7 @@ public:
     virtual bool imeInlinePreedit() const { return false; }
     virtual bool roundClip() const { return true; }  // false: the page may use the corners of its area (the clip is a plain rectangle)                            // the keyboard left the window
     virtual Cursor cursor(double, double) const { return Cursor::Default; }
+    virtual CursorDot cursorDot() const { return {}; }
 };
 
 struct App {
@@ -260,6 +264,8 @@ struct App {
     bool penDown = false, penTouch = false;               // as drawn on so far, and as of the events of this frame
     uint32_t enterSerial = 0;
     int cursorShape = -1;
+    wl_surface* dotSurface = nullptr;                     // the picture of Cursor::Dot
+    wl_buffer* dotBuffer = nullptr;
     int sampleEvent = -1;
 
     bool solo = false;  // `end4pC-tools tasks`: the window of the Task Manager alone (no tabs)
@@ -1137,6 +1143,40 @@ void render() {
     g.dirty = false;
 }
 
+void dropDotCursor() {
+    if (g.dotSurface) wl_surface_destroy(g.dotSurface);
+    if (g.dotBuffer) wl_buffer_destroy(g.dotBuffer);
+    g.dotSurface = nullptr;
+    g.dotBuffer = nullptr;
+}
+// A dot with a thin ring round it that stands out from the dot, so it is seen on any colour. (A cursor the compositor moves has no delay.)
+void setDotCursor(const CursorDot& dot) {
+    constexpr int kHalf = 8;
+    const int scale = static_cast<int>(std::ceil(g.scale.factor()));  // whole, and no viewport: with one, Hyprland puts the hotspot in the wrong place at 1.5
+    hidpi::Frame f;
+    if (!hidpi::begin(f, 2 * kHalf, 2 * kHalf, scale, "end4pC-dot-cursor")) { hidpi::abandon(f); return; }
+    const Color c = ffdraw::rgbColor(dot.rgb), ring = ffdraw::inkOn(c);
+    const double r = std::max(5.0, dot.size) / 2;
+    cairo_t* cr = cairo_create(f.surface);
+    cairo_arc(cr, kHalf, kHalf, r + 1.25, 0, 2 * M_PI);
+    cairo_set_source_rgb(cr, ring.r, ring.g, ring.b);
+    cairo_fill(cr);
+    cairo_arc(cr, kHalf, kHalf, r, 0, 2 * M_PI);
+    cairo_set_source_rgb(cr, c.r, c.g, c.b);
+    cairo_fill(cr);
+    cairo_destroy(cr);
+    wl_buffer* buffer = hidpi::buffer(f, g.shm);
+    if (!buffer) return;
+    wl_surface* surface = wl_compositor_create_surface(g.compositor);
+    if (g.pen) zwp_tablet_tool_v2_set_cursor(g.pen, g.enterSerial, surface, kHalf, kHalf);
+    else wl_pointer_set_cursor(g.pointer, g.enterSerial, surface, kHalf, kHalf);
+    dropDotCursor();
+    g.dotSurface = surface;
+    g.dotBuffer = buffer;
+    wl_surface_set_buffer_scale(surface, scale);
+    hidpi::present(surface, buffer, f, {});
+}
+
 void updateCursor() {
     if (!g.cursorMgr || (!g.pointer && !g.pen)) return;
     if (!g.pen && !g.cursorDev) g.cursorDev = wp_cursor_shape_manager_v1_get_pointer(g.cursorMgr, g.pointer);
@@ -1147,6 +1187,12 @@ void updateCursor() {
     else if (g.pageHot) {
         const Rect r = contentRect();
         const Cursor c = cur().cursor(g.px - r.x, g.py - r.y);
+        if (c == Cursor::Dot) {
+            const CursorDot dot = cur().cursorDot();
+            const int key = 1 << 30 | static_cast<int>(dot.size) << 24 | static_cast<int>(dot.rgb);  // (apart from every shape number)
+            if (key != g.cursorShape) { g.cursorShape = key; setDotCursor(dot); }
+            return;
+        }
         shape = c == Cursor::Pointer ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER : c == Cursor::Text ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_TEXT : shape;
     }
     if (shape == g.cursorShape) return;
@@ -1361,7 +1407,7 @@ bool handleKey(uint32_t key) {
     char buf[16];
     const int n = k.ctrl ? 0 : xkb_state_key_get_utf8(g.xkbState, key + 8, buf, sizeof buf);
     if (n > 0 && static_cast<unsigned char>(buf[0]) >= 32 && buf[0] != 127) k.text.assign(buf, n);
-    if (g.switchT >= 1 && cur().key(k)) { g.dirty = true; return true; }
+    if (g.switchT >= 1 && cur().key(k)) { g.dirty = true; if (g.inside) updateCursor(); return true; }
     if (!grab) plainShortcut(k);
     return false;
 }
@@ -1446,11 +1492,16 @@ void onPenMotion(void*, zwp_tablet_tool_v2*, wl_fixed_t x, wl_fixed_t y) { g.px 
 void onPenFrame(void*, zwp_tablet_tool_v2* tool, uint32_t) {
     if (g.pen != tool) return;
     motion();
-    if (g.penTouch != g.penDown) { g.penDown = g.penTouch; click(g.penDown); }
+    if (g.penTouch != g.penDown) { g.penDown = g.penTouch; click(g.penDown); updateCursor(); }
+}
+void onPenButton(void*, zwp_tablet_tool_v2* tool, uint32_t, uint32_t button, uint32_t state) {
+    if (g.pen != tool || state != ZWP_TABLET_TOOL_V2_BUTTON_STATE_PRESSED || g.tabMenu || g.switchT < 1 || !cur().penButton(button)) return;
+    g.dirty = true;
+    updateCursor();
 }
 void penIgnore(void*, zwp_tablet_tool_v2*, uint32_t) {}
 void penIgnore2(void*, zwp_tablet_tool_v2*, uint32_t, uint32_t) {}
-// shortcut: pressure and the side buttons are not used, a stroke of Freeform has one width; read `pressure` here if strokes ever get one per point.
+// shortcut: pressure is not used, a stroke of Freeform has one width; read `pressure` here if strokes ever get one per point.
 const zwp_tablet_tool_v2_listener kPenListener = {
     .type = penIgnore,
     .hardware_serial = penIgnore2,
@@ -1469,7 +1520,7 @@ const zwp_tablet_tool_v2_listener kPenListener = {
     .rotation = [](void*, zwp_tablet_tool_v2*, wl_fixed_t) {},
     .slider = [](void*, zwp_tablet_tool_v2*, int32_t) {},
     .wheel = [](void*, zwp_tablet_tool_v2*, wl_fixed_t, int32_t) {},
-    .button = [](void*, zwp_tablet_tool_v2*, uint32_t, uint32_t, uint32_t) {},
+    .button = onPenButton,
     .frame = onPenFrame,
 };
 const zwp_tablet_seat_v2_listener kTabletSeatListener = {
@@ -1568,7 +1619,7 @@ bool connectWayland() {
         zwp_text_input_v3_add_listener(g.ime, &kImeListener, nullptr);
     }
     g.surface = wl_compositor_create_surface(g.compositor);
-    hidpi::attach(g.scale, g.surface, g.viewporter, g.fscaleMgr, [] { g.dirty = true; });
+    hidpi::attach(g.scale, g.surface, g.viewporter, g.fscaleMgr, [] { g.dirty = true; g.cursorShape = -1; });
     g.xsurface = xdg_wm_base_get_xdg_surface(g.wm, g.surface);
     xdg_surface_add_listener(g.xsurface, &kXdgSurfaceListener, nullptr);
     g.toplevel = xdg_surface_get_toplevel(g.xsurface);
@@ -1627,6 +1678,7 @@ void teardown() {
     clearSwitchImages();
     if (g.cursorDev) wp_cursor_shape_device_v1_destroy(g.cursorDev);
     if (g.penCursor) wp_cursor_shape_device_v1_destroy(g.penCursor);
+    dropDotCursor();
     disableIme();
     if (g.ime) zwp_text_input_v3_destroy(g.ime);
     if (g.imeManager) zwp_text_input_manager_v3_destroy(g.imeManager);

@@ -12,6 +12,7 @@
         e.push_back({None, 0, 17});
         for (int i = 0; i < 3; i++) e.push_back({SizeBtn, i, 28});
         e.push_back({FontBtn, 0, 40});
+        e.push_back({PenBtn, 0, 36});
         e.push_back({None, 0, 17});
         e.push_back({UndoBtn, 0, 36});
         e.push_back({RedoBtn, 0, 36});
@@ -104,6 +105,7 @@
                 g_object_unref(l);
                 break;
             }
+            case PenBtn: pill(bg, penOpen); ::icon(cr, "ruler-cross-pen", cx - 10, cy - 10, 20, penOpen ? onFg : fg); break;
             case UndoBtn: case RedoBtn: case ClearBtn: {
                 const bool on = h.id == UndoBtn ? !hist.past.empty() : h.id == RedoBtn ? !hist.future.empty() : !items.empty();
                 if (on) pill(bg, false);
@@ -175,6 +177,7 @@
             case ColorBtn: return "Color";
             case SizeBtn: return h.arg == 0 ? "Thin" : h.arg == 1 ? "Medium" : "Thick";
             case FontBtn: return "Font";
+            case PenBtn: return "Buttons of the tablet pen";
             case ShapeBtn: return "Material shapes";
             case UndoBtn: return "Undo (Ctrl+Z)";
             case RedoBtn: return "Redo (Ctrl+Y)";
@@ -226,6 +229,50 @@
         cairo_fill(cr);
     }
 
+    // The panel of a pop-up above the toolbar, with what is drawn next kept inside it (cairo_reset_clip when done).
+    static void popPanel(cairo_t* cr, const Rect& p) {
+        rrect(cr, p.x + 1, p.y + 3, p.w, p.h, 20);
+        src(cr, Color{0, 0, 0}, 0.25);
+        cairo_fill(cr);
+        rrect(cr, p.x, p.y, p.w, p.h, 20);
+        src(cr, g.color("surface_container_highest"));
+        cairo_fill_preserve(cr);
+        src(cr, g.color("outline_variant"), 0.6);
+        cairo_set_line_width(cr, 1);
+        cairo_stroke_preserve(cr);
+        cairo_clip(cr);
+    }
+
+    // What each side button of the pen does: a row of choices per button, above their toolbar button.
+    void drawPenPicker(cairo_t* cr) {
+        const Hit* btn = nullptr;
+        for (const Hit& h : hits) if (h.id == PenBtn) btn = &h;
+        if (!btn) return;
+        const double w = kPenActCount * kPenCell + 2 * kPenPad, h = 2 * kPenRow - 10 + 2 * kPenPad;
+        penPop = {std::clamp(btn->r.x + btn->r.w / 2 - w / 2, 8.0, std::max(8.0, W - w - 8)), bar.y - 10 - h, w, h};
+        const Color fg = g.color("on_surface");
+        popPanel(cr, penPop);
+        for (int row = 0; row < 2; row++) {
+            const std::string title = i18n::tr(row ? "Button farther from the tip" : "Button closer to the tip"), now = i18n::tr(kPenActs[penAct[row]].tip);
+            const double x = penPop.x + kPenPad + 8, y = penPop.y + kPenPad + row * kPenRow;
+            double tw = 0, th = 0;
+            measure(title, 15, true, 0, tw, th);
+            text(cr, title, x, y, 15, true, fg);
+            text(cr, now, x + tw + 10, y, 15, false, g.color("on_surface_variant"));
+        }
+        for (int i = 0; i < 2 * kPenActCount; i++) {
+            const Rect c = penCell(i);
+            const bool on = penAct[i / kPenActCount] == i % kPenActCount;
+            if (on || i == penHover) {
+                rrect(cr, c.x + 2, c.y + 2, c.w - 4, c.h - 4, on ? 12 : (c.h - 4) / 2);
+                src(cr, on ? g.color("primary_container") : mix(fg, g.color("surface_container_highest"), 0.1));
+                cairo_fill(cr);
+            }
+            ::icon(cr, kPenActs[i % kPenActCount].icon, c.x + 10, c.y + 10, 20, on ? g.color("on_primary_container") : fg);
+        }
+        cairo_reset_clip(cr);
+    }
+
     // The list of installed fonts, each name in its own font, above the Font button.
     void drawFontPicker(cairo_t* cr) {
         const Hit* btn = nullptr;
@@ -237,16 +284,7 @@
         const double listTop = fontPop.y + kSearchH, max = std::max(0.0, static_cast<double>(fontRows.size()) * kRowH - (h - kSearchH - 2 * kPopPad));
         fontScroll = std::clamp(fontScroll, 0.0, max);
         const Color fg = g.color("on_surface");
-        rrect(cr, fontPop.x + 1, fontPop.y + 3, fontPop.w, fontPop.h, 20);
-        src(cr, Color{0, 0, 0}, 0.25);
-        cairo_fill(cr);
-        rrect(cr, fontPop.x, fontPop.y, fontPop.w, fontPop.h, 20);
-        src(cr, g.color("surface_container_highest"));
-        cairo_fill_preserve(cr);
-        src(cr, g.color("outline_variant"), 0.6);
-        cairo_set_line_width(cr, 1);
-        cairo_stroke_preserve(cr);
-        cairo_clip(cr);
+        popPanel(cr, fontPop);
         // the search field
         const Color panel = g.color("surface_container_highest");
         rrect(cr, fontPop.x + 10, fontPop.y + 10, fontPop.w - 20, kSearchH - 18, (kSearchH - 18) / 2);
@@ -319,16 +357,7 @@
         shapePop = {x, bar.y - 10 - h, w, h};
         shapeScroll = std::clamp(shapeScroll, 0.0, std::max(0.0, rows * kCell + 2 * kShapePad - h));
         const Color fg = g.color("on_surface"), panel = g.color("surface_container_highest");
-        rrect(cr, shapePop.x + 1, shapePop.y + 3, shapePop.w, shapePop.h, 20);
-        src(cr, Color{0, 0, 0}, 0.25);
-        cairo_fill(cr);
-        rrect(cr, shapePop.x, shapePop.y, shapePop.w, shapePop.h, 20);
-        src(cr, panel);
-        cairo_fill_preserve(cr);
-        src(cr, g.color("outline_variant"), 0.6);
-        cairo_set_line_width(cr, 1);
-        cairo_stroke_preserve(cr);
-        cairo_clip(cr);
+        popPanel(cr, shapePop);
         for (size_t i = 0; i < shapeNames.size(); i++) {
             const ff::Box c = cellBox(static_cast<int>(i));
             const double cx = shapePop.x + c.x, cy = shapePop.y + c.y - shapeScroll;
@@ -434,6 +463,7 @@
         if (flashUntil != Clock::time_point{}) pillLabel(cr, flashMsg, canvas.w / 2, canvas.h - 20, canvas.w);
         if (fontOpen) drawFontPicker(cr);
         if (shapesOpen) drawShapePicker(cr);
+        if (penOpen) drawPenPicker(cr);
         const Color tb = g.color("inverse_surface"), tf = g.color("inverse_on_surface");
         tipMoving = bubbleDraw(cr, tip, {tb.r, tb.g, tb.b}, {tf.r, tf.g, tf.b}, nullptr, kTipSeconds);
     }

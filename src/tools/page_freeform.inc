@@ -6,7 +6,7 @@
 
 struct FreeformPage final : ToolPage {
     enum Tool { Select, Pen, TextTool, Node, Shape, LinkTool, Eraser, kToolCount };
-    enum Id { None, ToolBtn, StyleBtn, FillBtn, ShapeBtn, ColorBtn, SizeBtn, FontBtn, UndoBtn, RedoBtn, ClearBtn, CopyBtn, SaveBtn };
+    enum Id { None, ToolBtn, StyleBtn, FillBtn, ShapeBtn, ColorBtn, SizeBtn, FontBtn, PenBtn, UndoBtn, RedoBtn, ClearBtn, CopyBtn, SaveBtn };
     enum class Drag { None, Pen, Shape, Move, LinkFrom, Erase, Resize };
     struct Hit { Rect r; int id = None, arg = 0; };
     struct Entry { int id, arg; double w; };
@@ -21,8 +21,19 @@ struct FreeformPage final : ToolPage {
     static constexpr const char* kToolIcons[kToolCount] = {"cursor", "pen", "text-field", "widget-add", "pen-new-round", "link", "eraser-square"};
     static constexpr const char* kToolTips[kToolCount] = {"Select and move (V)", "Pen (P)", "Text (T)", "Concept node (N)", "Shape (R)", "Arrow between items (L)", "Eraser (E)"};
 
+    // What a side button of a tablet's pen can do: a tool (the same numbers as Tool), or one of the rest. The ids are what the file keeps.
+    enum PenAct { EraseOnce = kToolCount, PenUndo, PenRedo, PenNothing, kPenActCount };
+    struct PenActInfo { const char *id, *icon, *tip; };
+    static constexpr PenActInfo kPenActs[kPenActCount] = {
+        {"select", "cursor", "Select and move"}, {"pen", "pen", "Pen"}, {"text", "text-field", "Text"}, {"node", "widget-add", "Concept node"},
+        {"shape", "pen-new-round", "Shape"}, {"arrow", "link", "Arrow between items"}, {"eraser", "eraser-square", "Eraser"},
+        {"eraser-once", "eraser", "Eraser for one use, then the pen"}, {"undo", "undo-left-round", "Undo"}, {"redo", "undo-right-round", "Redo"},
+        {"nothing", "forbidden-circle", "Nothing"}};
+    static constexpr double kPenCell = 40, kPenPad = 16, kPenHead = 28, kPenRow = kPenHead + kPenCell + 10;
+
     ff::Items items;
     ff::History hist;
+    bool eraseOnce = false;  // the eraser came from the pen's button: the pen is back after one use
     int tool = Select, style = ff::kShapeRounded, sizeIdx = 1;
     bool fillShapes = false;
     unsigned color = 0xf5f5f5;
@@ -67,13 +78,17 @@ struct FreeformPage final : ToolPage {
     int shapeHover = -1;
     double shapeScroll = 0;
     double fontScroll = 0;
+    int penAct[2] = {EraseOnce, Select};  // the button closer to the tip, the other one
+    Rect penPop;
+    bool penOpen = false;
+    int penHover = -1;  // the row times kPenActCount, plus the action
     std::string flashMsg;
     Clock::time_point flashUntil{};
 
     ~FreeformPage() override { commitEdit(); }
     void blur() override { commitEdit(); }
     bool animating() const override { return tipMoving; }
-    bool grabsKeys() const override { return editId != 0 || fontOpen || shapesOpen; }
+    bool grabsKeys() const override { return editId != 0 || fontOpen || shapesOpen || penOpen; }
     const char* name() const override { return "Freeform"; }
     const char* icon() const override { return "pen-new-round"; }
     bool roundClip() const override { return false; }
@@ -85,6 +100,11 @@ struct FreeformPage final : ToolPage {
     void init() override {
         items = ff::parse(readFile(dataDir() + "/freeform.txt"));
         ffdraw::fitAll(items);
+        std::istringstream pen(readFile(dataDir() + "/freeform-pen.txt"));
+        std::string id;
+        for (int& act : penAct)
+            if (pen >> id)
+                for (int i = 0; i < kPenActCount; i++) if (id == kPenActs[i].id) act = i;
         color = ffdraw::luma(boardColor()) > 0.5 ? kColors[1] : kColors[0];
     }
     void persist() const { trWriteAtomic(dataDir(), "freeform.txt", ff::serialize(items)); }
@@ -312,7 +332,7 @@ struct FreeformPage final : ToolPage {
         const Hit h = hover;
         if (h.id == None) return false;
         switch (h.id) {
-            case ToolBtn: commitEdit(); tool = h.arg; break;
+            case ToolBtn: commitEdit(); tool = h.arg; eraseOnce = false; break;
             case StyleBtn:
                 style = h.arg;
                 mshape.clear();
@@ -326,6 +346,7 @@ struct FreeformPage final : ToolPage {
                 changeSelected([&](ff::Item& it) { it.size = it.kind == ff::Item::Text ? kTextSizes[sizeIdx] : it.kind == ff::Item::Link ? it.size : kLineSizes[sizeIdx]; });
                 break;
             case FontBtn: openFonts(!fontOpen); break;
+            case PenBtn: penOpen = true; penHover = -1; break;
             case UndoBtn: undo(); break;
             case RedoBtn: redo(); break;
             case ClearBtn: clearBoard(); break;
@@ -335,6 +356,32 @@ struct FreeformPage final : ToolPage {
         return true;
     }
 
+    // A tool that is already picked gives way to the pen, so the same button goes there and back.
+    bool penButton(uint32_t button) override {
+        if (drag != Drag::None || (button != BTN_STYLUS && button != BTN_STYLUS2)) return false;
+        const int act = penAct[button == BTN_STYLUS2];
+        if (act == PenNothing) return false;
+        if (act == PenUndo) { undo(); return true; }
+        if (act == PenRedo) { redo(); return true; }
+        commitEdit();
+        const int want = act == EraseOnce ? Eraser : act;
+        eraseOnce = act == EraseOnce && tool != Eraser;
+        tool = tool == want ? Pen : want;
+        return true;
+    }
+    Rect penCell(int i) const {
+        return {penPop.x + kPenPad + i % kPenActCount * kPenCell, penPop.y + kPenPad + i / kPenActCount * kPenRow + kPenHead, kPenCell, kPenCell};
+    }
+    int penCellAt(double x, double y) const {
+        for (int i = 0; i < 2 * kPenActCount; i++) if (penCell(i).contains(x, y)) return i;
+        return -1;
+    }
+    void pickPenAct(double x, double y) {
+        const int i = penCellAt(x, y);
+        if (i < 0) return;
+        penAct[i / kPenActCount] = i % kPenActCount;
+        if (!trWriteAtomic(dataDir(), "freeform-pen.txt", std::string(kPenActs[penAct[0]].id) + " " + kPenActs[penAct[1]].id + "\n")) flash("Could not save the pen buttons");
+    }
     bool click(double x, double y, bool press) override {
         if (!press) return release();
         bubbleHide(tip);
@@ -342,6 +389,11 @@ struct FreeformPage final : ToolPage {
             if (shapePop.contains(x, y)) { pickShape(x, y); return true; }
             shapesOpen = false;
             if (hitAt(x, y).id == ShapeBtn) return true;
+        }
+        if (penOpen) {
+            if (penPop.contains(x, y)) { pickPenAct(x, y); return true; }
+            penOpen = false;
+            if (hitAt(x, y).id == PenBtn) return true;
         }
         if (fontOpen) {  // the font list takes the click; a click anywhere else closes it (on its own button that is all it does)
             if (fontPop.contains(x, y)) { pickFont(y); return true; }
@@ -475,7 +527,7 @@ struct FreeformPage final : ToolPage {
         const bool hoverChanged = now.id != hover.id || now.arg != hover.arg;
         hover = now;
         if (hoverChanged) {
-            const char* label = now.id != None && !fontOpen && !shapesOpen && drag == Drag::None ? tipOf(now) : nullptr;
+            const char* label = now.id != None && !fontOpen && !shapesOpen && !penOpen && drag == Drag::None ? tipOf(now) : nullptr;
             for (const Hit& h : hits)
                 if (label && h.id == now.id && h.arg == now.arg)
                     bubbleShow(tip, std::to_string(h.id) + ":" + std::to_string(h.arg), i18n::tr(label), h.r.x, h.r.y, h.r.w, h.r.h, W, H);
@@ -489,6 +541,17 @@ struct FreeformPage final : ToolPage {
             } else if (cell < 0) bubbleHide(tip);
             const bool changed = cell != shapeHover || hoverChanged;
             shapeHover = cell;
+            return changed;
+        }
+        if (penOpen) {
+            const int cell = penCellAt(x, y);
+            if (cell >= 0 && cell != penHover) {
+                const Rect c = penCell(cell);
+                const PenActInfo& a = kPenActs[cell % kPenActCount];
+                bubbleShow(tip, "penact:" + std::to_string(cell), i18n::tr(a.tip), c.x, c.y, c.w, c.h, W, H);
+            } else if (cell < 0) bubbleHide(tip);
+            const bool changed = cell != penHover || hoverChanged;
+            penHover = cell;
             return changed;
         }
         if (fontOpen) {
@@ -692,7 +755,7 @@ struct FreeformPage final : ToolPage {
             }
             case Drag::Move: if (!dragMoved) return true; hist.record(dragBefore); break;
             case Drag::Resize: if (!dragMoved) return true; hist.record(dragBefore); break;
-            case Drag::Erase: break;
+            case Drag::Erase: if (erased && eraseOnce) { tool = Pen; eraseOnce = false; } break;
             case Drag::LinkFrom: finishLink(); return true;
         }
         persist();
@@ -730,7 +793,7 @@ struct FreeformPage final : ToolPage {
 
     // ---- keys ---------------------------------------------------------------------------------------------------------------------
     bool imeContext(ImeContext& context) override {
-        if (shapesOpen) return false;
+        if (shapesOpen || penOpen) return false;
         if (fontOpen) {
             context = imeField(fontFilter, fontFilter.size(), imeCaretFor(fontFilter, fontFilter.size(),
                 {fontPop.x + 16, fontPop.y, std::max(0.0, fontPop.w - 32), kSearchH}, 15));
@@ -757,6 +820,7 @@ struct FreeformPage final : ToolPage {
 
     bool key(const KeyEvent& k) override {
         if (shapesOpen) { if (k.sym == XKB_KEY_Escape) shapesOpen = false; return true; }
+        if (penOpen) { if (k.sym == XKB_KEY_Escape) penOpen = false; return true; }
         if (fontOpen) return fontKey(k);
         if (editId) return editKey(k);
         if (k.ctrl) {
@@ -788,7 +852,7 @@ struct FreeformPage final : ToolPage {
         }
         const char* letters = "vptnrle";
         for (int i = 0; i < kToolCount; i++)
-            if (k.sym == static_cast<xkb_keysym_t>(letters[i]) && !k.shift) { tool = i; return true; }
+            if (k.sym == static_cast<xkb_keysym_t>(letters[i]) && !k.shift) { tool = i; eraseOnce = false; return true; }
         return false;
     }
 
@@ -801,10 +865,12 @@ struct FreeformPage final : ToolPage {
     }
     Cursor cursor(double x, double y) const override {
         if (!canvas.contains(x, y)) return hover.id != None ? Cursor::Pointer : Cursor::Default;
+        if (tool == Pen && !(fontOpen && fontPop.contains(x, y)) && !(shapesOpen && shapePop.contains(x, y)) && !(penOpen && penPop.contains(x, y))) return Cursor::Dot;
         if (tool == TextTool || tool == Node) return Cursor::Text;
         if (handleUnder(toBoard(x, y)) >= 0) return Cursor::Pointer;
         return tool == Select && ff::topAt(items, toBoard(x, y), kReach) >= 0 ? Cursor::Pointer : Cursor::Default;
     }
+    CursorDot cursorDot() const override { return {kLineSizes[sizeIdx], color}; }
 
 #include "freeform_view.inc"
 };
