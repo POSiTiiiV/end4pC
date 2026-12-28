@@ -25,6 +25,10 @@ end4pC config
 
 Wallpapers are read from `~/Pictures/Wallpapers` by default (Settings > Desktop). The Hyprland page of Settings writes to `~/.config/hypr/hyprland/shellOverrides/`, and the monitor and idle options to `~/.config/hypr/monitors.lua` and `hypridle.conf`.
 
+### Wind speed
+
+In **Settings > Services > Weather > Wind speed unit**, choose **km/h** (default) or **mph** for the Wind tile. This leaves the temperature unit unchanged. From a terminal, run `end4pC "set weatherWindUnit mph"` or `end4pC "set weatherWindUnit kmh"`.
+
 ### App names
 
 In an app’s own **Settings**, turn on **Hide app name and icon**. Each switch applies only to that app. Document names, toolbar controls, and launcher entries stay visible. T3xt already uses document tabs in its toolbar, so its switch hides the app name in the window title.

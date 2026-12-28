@@ -144,6 +144,9 @@ test('identity', executable('identity-test', 'tests/identity/test_identity.cpp',
 # The remembered power profile per power source (src/power_profile.h)
 test('power_profile', executable('power-profile-test', 'tests/power_profile/test_power_profile.cpp', install: false))
 
+# Wind speed in the weather panel (src/weather_units.h)
+test('weather_units', executable('weather-units-test', 'tests/weather/test_weather_units.cpp', install: false))
+
 # The login screen's users, sessions, host configs and greetd wire shapes (src/greetdata.h, src/greetproto.h)
 test('greetdata', executable('greetdata-test', 'tests/greet/test_greetdata.cpp', install: false, dependencies: threads))
 
