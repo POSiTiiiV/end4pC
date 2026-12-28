@@ -66,6 +66,8 @@ This is [end4pC](https://github.com/pctrade/end4pC) by pctrade (GPL-3.0) with my
 
 Install it with the three commands under [Install](#install) and pick Hyprland. If `~/.config/end4pC` or `~/.local/share/end4pC/config.json` already exist, move them away first, or you keep your old version or settings. Your own wallpapers go in `~/Pictures/Wallpapers`; the monitor is set in `~/.config/hypr/monitors.lua`. `Super+/` shows every key.
 
+`end4pC update` brings my latest version of the shell. It leaves your Hyprland config and settings alone; the newest ones of mine are in the two places above. (I refresh them with `tools/save-rice.py`.)
+
 ## Install
 
 On Arch Linux, Fedora and Void Linux the installer does everything (it asks before it changes anything, and moves your old configs to a backup, never deletes them). It asks which compositors you want set up — Hyprland, niri, sway, MangoWC or KDE Plasma (`--compositors hyprland,niri,sway,mango,kde`):
