@@ -1,4 +1,4 @@
-// What Fil3s draws. Included once by fil3s.cpp, inside its anonymous namespace.
+// What Files draws. Included once by fil3s.cpp, inside its anonymous namespace.
 #pragma once
 
 #include "../gui/app_name.h"
@@ -373,7 +373,7 @@ void drawSidebar(cairo_t* cr, const Rect& card) {
             src(cr, color("primary_container"));
             cairo_fill(cr);
             icon(cr, "folder-open", x + 8 + 12, ly + 12, 24, color("on_primary_container"));
-            text(cr, "Fil3s", x + 8 + size + 14, ly + (size - textHeight("Fil3s", 24, true)) / 2, 24, true, color("on_surface"));
+            text(cr, "Files", x + 8 + size + 14, ly + (size - textHeight("Files", 24, true)) / 2, 24, true, color("on_surface"));
         }
     }
 

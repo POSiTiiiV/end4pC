@@ -1,4 +1,4 @@
-// What View3r asks of poppler: opening a document, drawing a page, the links, the outline, searching and the selected text. Every call into poppler
+// What Viewer asks of poppler: opening a document, drawing a page, the links, the outline, searching and the selected text. Every call into poppler
 // holds g.docMutex (the drawing and search threads work at the same time as the window). Included once by view3r.cpp, inside its anonymous namespace.
 #pragma once
 

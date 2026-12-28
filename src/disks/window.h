@@ -1,4 +1,4 @@
-// What Disk Manag3r does and its Wayland window: reading the disks, choosing one, the mouse, the keys, the loop.
+// What Disk Manager does and its Wayland window: reading the disks, choosing one, the mouse, the keys, the loop.
 // Included once by part3d.cpp, inside its anonymous namespace (after ui.h).
 #pragma once
 
@@ -298,7 +298,7 @@ bool connectWayland() {
     xdg_surface_add_listener(g.xsurface, &kXdgSurfaceListener, nullptr);
     g.toplevel = xdg_surface_get_toplevel(g.xsurface);
     xdg_toplevel_add_listener(g.toplevel, &kToplevelListener, nullptr);
-    xdg_toplevel_set_title(g.toplevel, "Disk Manag3r");
+    xdg_toplevel_set_title(g.toplevel, "Disk Manager");
     xdg_toplevel_set_app_id(g.toplevel, "end4pC-part3d");
     xdg_toplevel_set_min_size(g.toplevel, kMinW, kMinH);
     wl_surface_commit(g.surface);

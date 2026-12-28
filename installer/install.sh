@@ -8,7 +8,7 @@
 #   ./install.sh --no-dots       do not copy the dotfiles
 #   ./install.sh --no-build      copy the shell's source but do not build it
 #   ./install.sh --skip-aur      do not try the AUR packages
-#   ./install.sh --apps play3r,fil3s   which of the shell's own programs (Play3r, Fil3s, T3xt...) to build: a list, `all` (default) or `none`
+#   ./install.sh --apps play3r,fil3s   which of the shell's own programs (Player, Files, Text...) to build: a list, `all` (default) or `none`
 #   ./install.sh --dry-run       show what it would do, change nothing
 #
 # What it does, in order:
@@ -19,7 +19,7 @@
 #   2. moves the config folders it is going to replace (kitty, foot, btop, fish, geany, gtk-3.0, gtk-4.0, hypr, matugen, kde-material-you-colors, Kvantum) to a backup
 #      folder, and copies the ones of this package to ~/.config;
 #   3. puts the shell in ~/.config/end4pC (an existing git checkout is left as it is), asks which of its own programs you want (packages/shell-apps.txt:
-#      Play3r, Fil3s, T3xt... numbers, 0 for none of them, Enter = all) and builds it;
+#      Player, Files, Text... numbers, 0 for none of them, Enter = all) and builds it;
 #   4. sets up each compositor you picked: Hyprland with the hypr folder of step 2; niri, sway and MangoWC with the configs of templates/ in
 #      ~/.config/niri, ~/.config/sway and ~/.config/mango (an existing config can be kept: then only the lines that start the shell are added);
 #   5. makes a first colour palette and writes the kitty and foot colours (and the sway title-bar colours).
@@ -757,8 +757,8 @@ if [ "$DO_BUILD" = 1 ]; then
         if [ -d build ]; then meson setup --reconfigure build "${APPS_OPT[@]}" >/dev/null; else meson setup build "${APPS_OPT[@]}" >/dev/null; fi
         ninja -C build
         [ -x build/end4pC ] || die "the build did not produce build/end4pC"
-        # A program is built only when it was picked and its libraries are there (Play3r needs ffmpeg, taglib and the PipeWire headers; View3r poppler;
-        # Vid3os mpv): the application-menu entries are made for the ones that were built.
+        # A program is built only when it was picked and its libraries are there (Player needs ffmpeg, taglib and the PipeWire headers; Viewer poppler;
+        # Videos mpv): the application-menu entries are made for the ones that were built.
         built=(); missing=()
         for id in "${SHELL_APPS[@]}"; do
             if [ -x "build/end4pC-$id" ]; then built+=("${APP_NAMES[$id]}"); else missing+=("${APP_NAMES[$id]}"); fi

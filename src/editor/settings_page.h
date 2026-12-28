@@ -1,4 +1,4 @@
-// The settings of T3xt, a page of the window (the gear in the header; drawn by src/gui/settings_page.h). Included by ui.h, inside the anonymous
+// The settings of Text, a page of the window (the gear in the header; drawn by src/gui/settings_page.h). Included by ui.h, inside the anonymous
 // namespace of editor.cpp. What a change does and where it is kept (t3xt.txt) is in window.h.
 #pragma once
 
@@ -34,7 +34,7 @@ const std::vector<SRow>& settingRows() {
         toggle(1, g.lineNumbers, "lineNumbers", "Line numbers", "The number of each line, on the left.");
         toggle(1, g.markLine, "markLine", "Highlight the current line", "A soft band behind the line the cursor is on.");
         r.push_back({SKind::Toggle, 1, "hideAppName", "Hide the app name", "The name in the title of the window.", {}, 0, 0, 1, "", [] { return std::string(g_appName.hidden ? "1" : "0"); },
-                     [](const std::string& v) { g_appName.setHidden(v == "1"); if (g.toplevel) xdg_toplevel_set_title(g.toplevel, g_appName.hidden ? "" : "T3xt"); g.dirty = true; }});
+                     [](const std::string& v) { g_appName.setHidden(v == "1"); if (g.toplevel) xdg_toplevel_set_title(g.toplevel, g_appName.hidden ? "" : "Text"); g.dirty = true; }});
 
         number(SKind::Segment, 2, t3::tabWidth, "tabWidth", "Tab width", "How many columns a tab takes, and how far the Tab key indents.", {{"2", "2"}, {"3", "3"}, {"4", "4"}, {"8", "8"}}, 0, 0, 1, "");
         r.push_back({SKind::Segment, 2, "indentWith", "Indent with", "What the Tab key writes. The text that is already there is left alone.", {{"spaces", "Spaces"}, {"tabs", "Tabs"}}, 0, 0, 1, "",
@@ -42,7 +42,7 @@ const std::vector<SRow>& settingRows() {
         toggle(2, t3::autoIndent, "autoIndent", "Automatic indent", "Enter starts the new line at the same indentation, one level deeper after an opening bracket.");
         toggle(3, g.autoSave, "autoSave", "Save automatically", "A file is saved a second after you stop typing, and when you close it. A new document needs a name first (Ctrl+S).");
         toggle(3, t3::trimOnSave, "trim", "Remove spaces at the end of lines", "When a file is saved. Not in Markdown, patches and .tsv files, where those spaces mean something.");
-        toggle(3, g.restoreSession, "restore", "Reopen the last files", "T3xt starts with the files that were open when you closed it.");
+        toggle(3, g.restoreSession, "restore", "Reopen the last files", "Text starts with the files that were open when you closed it.");
         return r;
     }();
     return rows;

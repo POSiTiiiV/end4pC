@@ -1,4 +1,4 @@
-// What Imag3s draws. Included once by images.cpp, inside its anonymous namespace.
+// What Images draws. Included once by images.cpp, inside its anonymous namespace.
 #pragma once
 
 #include "../gui/app_name.h"
@@ -333,9 +333,9 @@ void drawHeader(cairo_t* cr, int W) {
     rx -= h + 6;
     g_appNameMenu.drawButton(cr, {rx, y, h, h}, g.px, g.py);
     rx -= 14;
-    if (!g_appName.hidden && rx - x >= textWidth("Imag3s", 20, true)) {
-        text(cr, "Imag3s", x, y + (h - textHeight("Imag3s", 20, true)) / 2, 20, true, color("on_surface"));
-        x += textWidth("Imag3s", 20, true) + 18;
+    if (!g_appName.hidden && rx - x >= textWidth("Images", 20, true)) {
+        text(cr, "Images", x, y + (h - textHeight("Images", 20, true)) / 2, 20, true, color("on_surface"));
+        x += textWidth("Images", 20, true) + 18;
     }
     const double room = rx - x;
     if (room > 60 && g.image) {

@@ -1,4 +1,4 @@
-// The settings of T3rminal, a page of the window (the gear in the header; drawn by src/gui/settings_page.h). Included by ui.h, inside the anonymous namespace of terminal.cpp. The window part (what a change does, the keys) is in window.h.
+// The settings of Terminal, a page of the window (the gear in the header; drawn by src/gui/settings_page.h). Included by ui.h, inside the anonymous namespace of terminal.cpp. The window part (what a change does, the keys) is in window.h.
 #pragma once
 
 void changed(const std::string& key);  // window.h: applies a setting that was just changed and saves them

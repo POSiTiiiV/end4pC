@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Vid3os
+Name=Videos
 GenericName=Video Player
 Comment=A light video player: the controls go away while it plays
 # @DIR@ is the folder of the shell (~/.config/end4pC); scripts/install-desktop-entries.sh writes the real file to ~/.local/share/applications

@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=T3rminal
+Name=Terminal
 GenericName=Terminal
 Comment=A terminal with tabs and split panes in the colours of the shell
 # @DIR@ is the folder of the shell (~/.config/end4pC); scripts/install-desktop-entries.sh writes the real file to ~/.local/share/applications

@@ -1,4 +1,4 @@
-// Play3r: the music player of the shell. A window of its own (a separate program, like the Tools window) that plays your music with the
+// Player: the music player of the shell. A window of its own (a separate program, like the Tools window) that plays your music with the
 // engine of src/player/engine.cpp, shows the cover, the synced lyrics and the queue, and looks like the rest of the shell.
 //   end4pC-play3r [files or folders...]     without arguments it opens ~/Music paused
 #include <cairo.h>
@@ -60,7 +60,7 @@ struct Field {
 };
 
 constexpr int kDefaultW = 1000, kDefaultH = 640, kMinW = 820, kMinH = 520;
-// kPad: the padding inside the cards. kEdge, kGap and kTop: the margin of the window, the space between the cards and where they start: the same as in Fil3s.
+// kPad: the padding inside the cards. kEdge, kGap and kTop: the margin of the window, the space between the cards and where they start: the same as in Files.
 constexpr double kDragEdge = 36, kDragScroll = 10;  // dragging a song: the strip at the edge of the list that scrolls it, and how much per turn of the loop
 constexpr double kPad = 24, kRadius = 36, kLeftW = 400, kEdge = 16, kGap = 12, kTop = 72;
 
@@ -606,7 +606,7 @@ int g_wakeFd = -1;         // written by that thread to wake the loop
 void chooseFolder(bool forDownloads = false) {
     std::thread([forDownloads] {
         std::string out;
-        if (FILE* f = popen("zenity --file-selection --directory --title='Play3r' 2>/dev/null", "r")) {
+        if (FILE* f = popen("zenity --file-selection --directory --title='Player' 2>/dev/null", "r")) {
             char buf[4096];
             size_t n;
             while ((n = fread(buf, 1, sizeof buf, f)) > 0) out.append(buf, n);

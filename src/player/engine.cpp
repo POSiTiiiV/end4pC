@@ -1,4 +1,4 @@
-// The audio engine of Play3r. See engine.h.
+// The audio engine of Player. See engine.h.
 #include "engine.h"
 
 #include <algorithm>
@@ -180,8 +180,8 @@ struct Engine::Impl {
             return e;
         }();
         pw_properties* props = pw_properties_new(PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY, "Playback", PW_KEY_MEDIA_ROLE, "Music",
-                                                 PW_KEY_APP_NAME, "Play3r", PW_KEY_NODE_NAME, "Play3r", PW_KEY_NODE_LATENCY, "2048/48000", nullptr);
-        stream = pw_stream_new_simple(pw_thread_loop_get_loop(loop), "Play3r", props, &events, this);
+                                                 PW_KEY_APP_NAME, "Player", PW_KEY_NODE_NAME, "Player", PW_KEY_NODE_LATENCY, "2048/48000", nullptr);
+        stream = pw_stream_new_simple(pw_thread_loop_get_loop(loop), "Player", props, &events, this);
         if (!stream) return false;
         uint8_t buffer[1024];
         spa_pod_builder builder = SPA_POD_BUILDER_INIT(buffer, sizeof buffer);

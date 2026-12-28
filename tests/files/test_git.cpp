@@ -1,4 +1,4 @@
-// The git reading of Fil3s: what `git` prints becomes the numbers and lists of the repository dashboard.
+// The git reading of Files: what `git` prints becomes the numbers and lists of the repository dashboard.
 #include <cstdio>
 
 #include "../../src/files/gitmodel.h"

@@ -6,7 +6,7 @@ Usage:
   system_session.py --apps-list KIND           "desktop-file|Name" lines of the apps that can open that kind
   system_session.py --apps-set KIND DESKTOP    for every type of that kind the app can open, not only the common ones
   system_session.py --terminals-list           "command|Name" lines of the terminals
-  system_session.py --chooser on|off|status    Fil3s as the Open / Save dialog of other programs (scripts/fil3s-chooser.sh)
+  system_session.py --chooser on|off|status    Files as the Open / Save dialog of other programs (scripts/fil3s-chooser.sh)
   system_session.py --audio-get                sink=ID, source=ID, micmute=0|1
   system_session.py --audio-list sinks|sources "ID|Name" lines
   system_session.py --audio-set ID | --mic-mute 0|1
@@ -186,7 +186,7 @@ def files_sync():
     """Makes the default file manager the one the bus starts for FileManager1. Idempotent; without a matching service file the override goes."""
     mine = os.path.join(DATA, "dbus-1", "services", FM_NAME + ".service")
     if default_for("inode/directory") == CHOOSER_DESKTOP and os.access(CHOOSER_BIN, os.X_OK):
-        return  # (Fil3s answers FileManager1 through its chooser service: chooser_sync writes that file)
+        return  # (Files answers FileManager1 through its chooser service: chooser_sync writes that file)
     prog = exec_program(default_for("inode/directory"))
     text = next((t for _, p, t in service_files() if prog and p == prog), None)
     if text is None:
@@ -207,7 +207,7 @@ def files_sync():
 
 
 # ---- the file chooser of other programs
-# Firefox, Geany and every GTK / Qt program ask xdg-desktop-portal for their Open and Save dialogs. When Fil3s is the default file manager it
+# Firefox, Geany and every GTK / Qt program ask xdg-desktop-portal for their Open and Save dialogs. When Files is the default file manager it
 # answers them too (build/end4pC-portal-filechooser opens it in --pick mode); with any other file manager the dialogs are the system's again.
 CHOOSER_NAME = "end4pc"
 CHOOSER_KEY = "org.freedesktop.impl.portal.FileChooser"

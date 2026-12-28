@@ -1,4 +1,4 @@
-// What T3rminal draws: the rail with the tabs, the header, the panes with their text. Included once by terminal.cpp, inside its anonymous namespace.
+// What Terminal draws: the rail with the tabs, the header, the panes with their text. Included once by terminal.cpp, inside its anonymous namespace.
 #pragma once
 
 #include "../gui/app_name.h"
@@ -30,7 +30,7 @@ Color colorOf(const t3r::Rgb& c) { return {c.r / 255.0, c.g / 255.0, c.b / 255.0
 
 // The colours the shell writes for its terminals (kitty includes the same file): the 16 colours, the text, the background, the cursor, the selection,
 // and the colours of the high part of the 256 palette that starship and other programs use. When the file is there it wins over what is derived below,
-// so T3rminal looks like kitty does. Lines are `name  #rrggbb`.
+// so Terminal looks like kitty does. Lines are `name  #rrggbb`.
 std::string terminalThemePath() {
     const char* given = std::getenv("END4PC_KITTY_THEME");
     return given && *given ? given : envDir("XDG_STATE_HOME", homeDir() + "/.local/state") + "/quickshell/user/generated/terminal/kitty-theme.conf";
@@ -417,8 +417,8 @@ Rect drawChrome(cairo_t* cr, int W, int H) {
         cairo_fill(cr);
         icon(cr, "code-square", titleX + 10, markY + 10, 20, color("on_primary_container"));
         titleX += mark + 12;
-        text(cr, "T3rminal", titleX, y + (h - textHeight("T3rminal", 20, true)) / 2, 20, true, color("on_surface"));
-        titleX += textWidth("T3rminal", 20, true) + 20;
+        text(cr, "Terminal", titleX, y + (h - textHeight("Terminal", 20, true)) / 2, 20, true, color("on_surface"));
+        titleX += textWidth("Terminal", 20, true) + 20;
     }
     const double titleWidth = rx - kPaneGap - titleX;
     if (!title.empty() && titleWidth > 40) {

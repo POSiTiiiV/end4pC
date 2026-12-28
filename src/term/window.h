@@ -1,4 +1,4 @@
-// What T3rminal does and its Wayland window: the tabs and panes, the keys, the mouse, the clipboard, the loop.
+// What Terminal does and its Wayland window: the tabs and panes, the keys, the mouse, the clipboard, the loop.
 // Included once by terminal.cpp, inside its anonymous namespace (after ui.h).
 #pragma once
 
@@ -656,7 +656,7 @@ void render() {
     g.dirty = false;
     setHover();
     if (const Pane* p = focusedPane()) {  // the title of the window follows the program in the pane that has the keyboard
-        const std::string title = paneLabel(*p) + " - T3rminal";
+        const std::string title = paneLabel(*p) + " - Terminal";
         if (title != g.windowTitle) { g.windowTitle = title; xdg_toplevel_set_title(g.toplevel, title.c_str()); }
     }
 }
@@ -749,7 +749,7 @@ bool connectWayland() {
     xdg_surface_add_listener(g.xsurface, &kXdgSurfaceListener, nullptr);
     g.toplevel = xdg_surface_get_toplevel(g.xsurface);
     xdg_toplevel_add_listener(g.toplevel, &kToplevelListener, nullptr);
-    xdg_toplevel_set_title(g.toplevel, "T3rminal");
+    xdg_toplevel_set_title(g.toplevel, "Terminal");
     xdg_toplevel_set_app_id(g.toplevel, "end4pC-t3rminal");
     xdg_toplevel_set_min_size(g.toplevel, kMinW, kMinH);
     wl_surface_commit(g.surface);

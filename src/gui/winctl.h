@@ -1,4 +1,4 @@
-// Minimize and maximize buttons for the shell's own windows (Play3r, Fil3s, Settings...). Those windows draw their own header with a close
+// Minimize and maximize buttons for the shell's own windows (Player, Files, Settings...). Those windows draw their own header with a close
 // button; the compositors the shell runs on tile or float windows by themselves, but on KDE Plasma (KWin) nothing else gives a window these
 // two buttons, so there they get two round buttons beside the close one. Everywhere else nothing is added.
 // Included (outside the anonymous namespace) after xdg-shell-client-protocol.h.

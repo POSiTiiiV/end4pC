@@ -1,4 +1,4 @@
-// The small drawing helpers of the separate windows (Play3r, Fil3s) (the same look and the same files as the other windows of the shell: colors.json, the shell font,
+// The small drawing helpers of the separate windows (Player, Files) (the same look and the same files as the other windows of the shell: colors.json, the shell font,
 // the Solar or Material icons, the shapes of assets/shapes.txt). Included once by a program, inside its anonymous namespace.
 #pragma once
 
@@ -82,7 +82,7 @@ void loadColors() {
     g_colorsStamp = mtimeOf(colorsPath());
 }
 
-// Colours turned round the hue circle (the code of T3xt and the ANSI colours of T3rminal are made from the primary colour of the shell).
+// Colours turned round the hue circle (the code of Text and the ANSI colours of Terminal are made from the primary colour of the shell).
 struct Hsl { double h, s, l; };
 Hsl toHsl(const Color& c) {
     const double mx = std::max({c.r, c.g, c.b}), mn = std::min({c.r, c.g, c.b}), l = (mx + mn) / 2, d = mx - mn;

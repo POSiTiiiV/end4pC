@@ -1,4 +1,4 @@
-// What T3xt draws. Included once by editor.cpp, inside its anonymous namespace.
+// What Text draws. Included once by editor.cpp, inside its anonymous namespace.
 #pragma once
 
 #include "../gui/app_name.h"

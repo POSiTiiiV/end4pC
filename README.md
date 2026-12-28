@@ -50,9 +50,9 @@ It started as a C++ port of my Quickshell config and keeps its Material 3 look.
 - **Wallpaper and themes:** local, Wallhaven, Unsplash and Pexels wallpapers, palettes generated from the wallpaper (matugen) or ready-made themes.
 - **Capture and tools:** screenshots and recording with annotations, OCR, Google Lens and QR; Tools with a translator, notes, converters, timers, a key bind editor and more.
 - **Desktop and system:** widgets, lock screen, game overlay, hot corners, Task Manager, accessibility, and a Settings app that configures almost everything.
-- **Ten small programs of their own**, in the same Material look: [**Play3r**](docs/play3r.md), a music player with synced lyrics; [**Fil3s**](docs/fil3s.md), a file manager with one-click conversions and archives; [**T3xt**](docs/t3xt.md), a text editor with syntax highlighting in the colours of the shell; [**Imag3s**](docs/imag3s.md), an image viewer where you can also draw on the picture; [**Calculat3**](docs/calculat3.md), a calculator with scientific, programming and unit modes; [**View3r**](docs/view3r.md), a PDF viewer; [**Disk Manag3r**](docs/part3d.md), a disk manager that makes bootable USB drives from an ISO; [**Vid3os**](docs/vid3os.md), a video player; [**Softwar3**](docs/softwar3.md), a software store for Flatpak, pacman and the AUR; and [**T3rminal**](docs/t3rminal.md), a terminal with tabs and split panes.
+- **Ten small programs of their own**, in the same Material look: [**Player**](docs/play3r.md), a music player with synced lyrics; [**Files**](docs/fil3s.md), a file manager with one-click conversions and archives; [**Text**](docs/t3xt.md), a text editor with syntax highlighting in the colours of the shell; [**Images**](docs/imag3s.md), an image viewer where you can also draw on the picture; [**Calculator**](docs/calculat3.md), a calculator with scientific, programming and unit modes; [**Viewer**](docs/view3r.md), a PDF viewer; [**Disk Manager**](docs/part3d.md), a disk manager that makes bootable USB drives from an ISO; [**Videos**](docs/vid3os.md), a video player; [**Software**](docs/softwar3.md), a software store for Flatpak, pacman and the AUR; and [**Terminal**](docs/t3rminal.md), a terminal with tabs and split panes.
 
-Play3r's Downloader tab only runs the separate program `yt-dlp` on links you give it: download only what you have the right to (see the [disclaimer](docs/play3r.md#disclaimer)).
+Player's Downloader tab only runs the separate program `yt-dlp` on links you give it: download only what you have the right to (see the [disclaimer](docs/play3r.md#disclaimer)).
 
 The full list is in [Features](docs/features.md).
 
@@ -60,7 +60,7 @@ The full list is in [Features](docs/features.md).
 
 This is [end4pC](https://github.com/pctrade/end4pC) by pctrade (GPL-3.0) with my own changes and my setup, not the official version. On top of upstream it has:
 
-- a dashboard in the notch, K-pop and YouTube wallpapers, wallpaper fit, widgets placed per wallpaper, a keybind cheatsheet, tabs in Fil3s and many fixes (`git log`);
+- a dashboard in the notch, K-pop and YouTube wallpapers, wallpaper fit, widgets placed per wallpaper, a keybind cheatsheet, tabs in Files and many fixes (`git log`);
 - **my Hyprland config** in `installer/dots/hypr` (illogical-impulse plus my layer in `custom/`: keybinds, glass windows, scrolling layout, gestures);
 - **my shell settings** in `assets/default-config.json`, used the first time the shell starts.
 
@@ -90,21 +90,21 @@ The shell comes with ten small apps of its own. The installer **asks which ones 
 
 | Program | Number |
 |---|---|
-| Play3r (music player) | `1` |
-| Fil3s (file manager) | `2` |
-| T3xt (text editor) | `3` |
-| Imag3s (image viewer) | `4` |
-| Calculat3 (calculator) | `5` |
-| View3r (PDF viewer) | `6` |
-| Vid3os (video player) | `7` |
-| Softwar3 (software store) | `8` |
-| Disk Manag3r (disks and bootable USB) | `9` |
-| T3rminal (terminal) | `10` |
+| Player (music player) | `1` |
+| Files (file manager) | `2` |
+| Text (text editor) | `3` |
+| Images (image viewer) | `4` |
+| Calculator (calculator) | `5` |
+| Viewer (PDF viewer) | `6` |
+| Videos (video player) | `7` |
+| Software (software store) | `8` |
+| Disk Manager (disks and bootable USB) | `9` |
+| Terminal (terminal) | `10` |
 
 | You type | You get |
 |---|---|
 | **just Enter** | **all ten** (this is the default) |
-| `1 3 5` (numbers separated by spaces) | only Play3r, T3xt and Calculat3 |
+| `1 3 5` (numbers separated by spaces) | only Player, Text and Calculator |
 | `0` | **none of the apps**: only the shell with Settings, Tools and the lock screen |
 
 The shell itself, Settings, Tools and the lock screen are always installed; the numbers only decide the ten apps. To skip the question: `install.sh --apps play3r,fil3s` (names, separated by commas), `--apps none` or `--apps all`. Changed your mind? `meson configure build -Dapps=play3r,fil3s` and `ninja -C build` inside `~/.config/end4pC` (see [Requirements and install](docs/install.md)). `--dry-run` shows what you would get without changing anything.
@@ -117,7 +117,7 @@ Other distributions, the packages it needs, updating (`end4pC update`) and launc
 |---|---|
 | [Requirements and install](docs/install.md) | Packages, installer, building by hand, updating, launching |
 | [Features](docs/features.md) | Everything the shell does |
-| [Play3r](docs/play3r.md) · [Fil3s](docs/fil3s.md) · [T3xt](docs/t3xt.md) · [Imag3s](docs/imag3s.md) · [Calculat3](docs/calculat3.md) · [View3r](docs/view3r.md) · [Disk Manag3r](docs/part3d.md) · [Vid3os](docs/vid3os.md) · [Softwar3](docs/softwar3.md) · [T3rminal](docs/t3rminal.md) | The music player, the file manager, the text editor, the image viewer, the calculator, the PDF viewer, the disk manager, the video player, the software store and the terminal |
+| [Player](docs/play3r.md) · [Files](docs/fil3s.md) · [Text](docs/t3xt.md) · [Images](docs/imag3s.md) · [Calculator](docs/calculat3.md) · [Viewer](docs/view3r.md) · [Disk Manager](docs/part3d.md) · [Videos](docs/vid3os.md) · [Software](docs/softwar3.md) · [Terminal](docs/t3rminal.md) | The music player, the file manager, the text editor, the image viewer, the calculator, the PDF viewer, the disk manager, the video player, the software store and the terminal |
 | [Command line reference](docs/commands.md) | Every `end4pC` command |
 | [Keybinds](docs/keybinds.md) | The default binds and how to edit them |
 | [Configuration](docs/configuration.md) | Where the settings live |

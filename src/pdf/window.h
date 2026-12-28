@@ -1,4 +1,4 @@
-// What View3r does and its Wayland window: opening, the zoom and the scroll, searching, the links, the selection, the keys, the mouse, the loop.
+// What Viewer does and its Wayland window: opening, the zoom and the scroll, searching, the links, the selection, the keys, the mouse, the loop.
 // Included once by view3r.cpp, inside its anonymous namespace (after ui.h).
 #pragma once
 
@@ -153,7 +153,7 @@ void applyLoaded() {
             g.restorePage = std::clamp(p.page, 0, std::max(0, static_cast<int>(g.sizes.size()) - 1));
             break;
         }
-        if (g.toplevel) xdg_toplevel_set_title(g.toplevel, (shownName() + " — View3r").c_str());
+        if (g.toplevel) xdg_toplevel_set_title(g.toplevel, (shownName() + " — Viewer").c_str());
         g.dirty = true;
     }
 }
@@ -200,7 +200,7 @@ void startDialogThread(std::vector<std::string> argv) {
     }).detach();
 }
 void chooseFile() {
-    startDialogThread({"zenity", "--file-selection", std::string("--file-filter=") + i18n::tr("Documents") + " | *.pdf *.PDF", "--title=View3r"});
+    startDialogThread({"zenity", "--file-selection", std::string("--file-filter=") + i18n::tr("Documents") + " | *.pdf *.PDF", "--title=Viewer"});
 }
 
 // ---- the view ----------------------------------------------------------------------------------------------------------------------------
@@ -940,7 +940,7 @@ bool connectWayland() {
     xdg_surface_add_listener(g.xsurface, &kXdgSurfaceListener, nullptr);
     g.toplevel = xdg_surface_get_toplevel(g.xsurface);
     xdg_toplevel_add_listener(g.toplevel, &kToplevelListener, nullptr);
-    xdg_toplevel_set_title(g.toplevel, "View3r");
+    xdg_toplevel_set_title(g.toplevel, "Viewer");
     xdg_toplevel_set_app_id(g.toplevel, "end4pC-view3r");
     xdg_toplevel_set_min_size(g.toplevel, kMinW, kMinH);
     wl_surface_commit(g.surface);

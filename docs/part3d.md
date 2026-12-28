@@ -1,12 +1,12 @@
 [← end4pC docs](README.md)
 
-# Disk Manag3r: the disk manager
+# Disk Manager: the disk manager
 
 A disk manager that is a program of its own (`end4pC-diskmanag3r`, or `end4pC diskmanag3r`), always floating in the middle of the screen. It shows the disks of the machine, their partitions and how full each one is, and it makes **bootable USB drives** from the ISO of a distribution. It uses no library for partitions: it reads what `lsblk` prints, in a thread of its own, and refreshes every two seconds, so a drive you plug in shows up by itself.
 
 ## Launching it
 
-**Application menu / launcher:** look for **Disk Manag3r**. From a terminal or a key bind: `end4pC diskmanag3r`. Existing bindings using `end4pC part3d` also work.
+**Application menu / launcher:** look for **Disk Manager**. From a terminal or a key bind: `end4pC diskmanag3r`. Existing bindings using `end4pC part3d` also work.
 
 ## Reading the disks
 

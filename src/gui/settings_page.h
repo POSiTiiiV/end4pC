@@ -1,4 +1,4 @@
-// The settings of a separate window (T3rminal, T3xt) as a page of it: groups of rows with a switch, a segmented button, a slider or chips, no file to edit.
+// The settings of a separate window (Terminal, Text) as a page of it: groups of rows with a switch, a segmented button, a slider or chips, no file to edit.
 // Included once by a program, inside its anonymous namespace, after hot(). The program gives the rows, the names of the pages and the choices of the
 // chips; its `g` has settingsPage, settingsScroll, settingsMax, dragSlider and sliderTracks, its ids SetTab, SetToggle, SetSegment, SetSlider and SetChip.
 #pragma once

@@ -352,7 +352,7 @@ void dmEmpty(DashCtx& X) {
     }
     X.text(i18n::tr("Nothing playing"), 28, true, 0, 250, "on_surface", 1, kDmW, 1);
     X.text(i18n::tr("Play something and it shows up here"), 15, false, 0, 286, "on_surface_variant", 1, kDmW, 1);
-    const std::string label = i18n::tr("Open Play3r");
+    const std::string label = i18n::tr("Open Player");
     const double w = clkTextWidth(X.L, label, 14, true) + 68;
     homeButton(X, DmPlay, "", cx - w / 2, 316, w, 44, 1, app.color("primary"), app.color("on_primary"));
     drawIcon(X.cr, "play", cx - w / 2 + 20, 328, 20, app.color("on_primary"), true);

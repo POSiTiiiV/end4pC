@@ -1,4 +1,4 @@
-// One terminal of T3rminal: a shell on a pty, and libvterm to understand what it writes. Nothing here draws or knows about windows, so it is tested alone
+// One terminal of Terminal: a shell on a pty, and libvterm to understand what it writes. Nothing here draws or knows about windows, so it is tested alone
 // (tests/term/test_term.cpp). The screen and the scrollback are read as lines of Cells; the keys go in through key() and unichar(), which make the right
 // escape sequences for the mode the program is in (application cursor keys, bracketed paste, mouse reporting).
 #pragma once

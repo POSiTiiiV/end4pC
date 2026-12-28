@@ -1,4 +1,4 @@
-// The queue, the lyrics and the settings of Play3r. Included once by player.cpp, inside its anonymous namespace (after draw.h).
+// The queue, the lyrics and the settings of Player. Included once by player.cpp, inside its anonymous namespace (after draw.h).
 #pragma once
 
 struct LyricWord { double from = 0, to = 0; int bytes = 0; };  // a word (or syllable) of a line: when it starts and ends, and how many bytes of the text it is

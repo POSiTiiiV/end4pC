@@ -1,4 +1,4 @@
-// The tabs of Fil3s: opening, switching and closing keep the state of each one. The whole program is included, without a window.
+// The tabs of Files: opening, switching and closing keep the state of each one. The whole program is included, without a window.
 #define main fil3s_main
 #include "../../src/files/fil3s.cpp"
 #undef main

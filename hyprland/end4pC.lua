@@ -131,7 +131,7 @@ hl.window_rule({
     decorate    = false,
 })
 
--- Fil3s picker opens in front of Tools without changing normal Fil3s windows.
+-- Files picker opens in front of Tools without changing normal Files windows.
 hl.window_rule({
     name  = "end4pC-fil3s-picker",
     match = { class = "^end4pC-fil3s-picker$" },
@@ -140,7 +140,7 @@ hl.window_rule({
     size   = "(monitor_w*0.6) (monitor_h*0.7)",
 })
 
--- Calculat3 is always a floating window in the middle of the screen.
+-- Calculator is always a floating window in the middle of the screen.
 hl.window_rule({
     name  = "end4pC-calculat3",
     match = { class = "^end4pC-calculat3$" },
@@ -149,7 +149,7 @@ hl.window_rule({
     size   = "(monitor_w*0.5) (monitor_h*0.78)",
 })
 
--- Disk Manag3r is always a floating window in the middle of the screen.
+-- Disk Manager is always a floating window in the middle of the screen.
 hl.window_rule({
     name  = "end4pC-part3d",
     match = { class = "^end4pC-part3d$" },
@@ -174,7 +174,7 @@ hl.window_rule({
     decorate    = false,
 })
 
--- T3rminal (end4pC-t3rminal): it tiles or floats as any terminal. Its background can be translucent (Settings > Appearance > Background
+-- Terminal (end4pC-t3rminal): it tiles or floats as any terminal. Its background can be translucent (Settings > Appearance > Background
 -- opacity), and Hyprland blurs a window in the shape of its rounding: the compositor rounds it to the radius the app is drawn with (36), so
 -- the blur does not show square at the corners. The blur itself stays on (no no_blur here); the border and shadow are left as they are.
 hl.window_rule({

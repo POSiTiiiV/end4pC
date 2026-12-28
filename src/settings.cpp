@@ -670,7 +670,7 @@ std::vector<Page> makePages() {
         {Choice, "language", "Language", "The language of the shell, of this window and of the lock screen. System language follows your session (LANG). A language that is not translated yet shows English. You can fix or add one in ~/.local/share/end4pC/i18n.", {{"", "System language"}, {"ar", "العربية"}, {"be", "Беларуская"}, {"ca", "Català"}, {"cs", "Čeština"}, {"de", "Deutsch"}, {"en", "English"}, {"es", "Español"}, {"fr", "Français"}, {"gl-ES", "Galego"}, {"he", "עברית"}, {"hu", "Magyar"}, {"it", "Italiano"}, {"ja", "日本語"}, {"ko", "한국어"}, {"nl", "Nederlands"}, {"nn", "Norsk nynorsk"}, {"pl", "Polski"}, {"pt-BR", "Português (Brasil)"}, {"ru", "Русский"}, {"sv", "Svenska"}, {"tr", "Türkçe"}, {"uk-UA", "Українська"}, {"vi", "Tiếng Việt"}, {"zh-Hans", "简体中文"}, {"zh-Hant", "繁體中文"}}},
         {Action, "langTemplate", "Translate", "Your language is missing or has mistakes? This opens its file in your text editor, ready to translate: the left side of each line is the English text, change only the right side. Save it and pick the language again to see it. With the system language in English the file is called translate-me.json; rename it to your language code (fr.json, ja.json...).", {}, 0, 100, 1, "Open file"},
         {Text, "preferredPlayer", "Preferred player", "The music player the bar and the player card follow first."},
-        {Choice, "clock24", "Clock format", "Choose 24-hour or 12-hour time for the bar, lock screen, and Fil3s file timestamps.", {{"1", "24-hour"}, {"0", "12-hour"}}},
+        {Choice, "clock24", "Clock format", "Choose 24-hour or 12-hour time for the bar, lock screen, and Files file timestamps.", {{"1", "24-hour"}, {"0", "12-hour"}}},
         {Toggle, "clockDate", "Show the date", "The date next to the time in a horizontal bar."},
         {Text, "worldClocks", "World clocks", "Time zones for the World tab of the clock popup, separated by commas: Europe/Madrid, Asia/Tokyo. Type - for none. The names are in /usr/share/zoneinfo."},
         {Split, "sys:timezone", "Time zone", "The time zone of the computer, for every app. It asks for your password. Type to search the list.", {}},
@@ -2959,7 +2959,7 @@ void rebuildRuleRows() {
                 const std::string dir = n > 0 ? std::string(exe, static_cast<size_t>(n)).substr(0, std::string(exe, static_cast<size_t>(n)).rfind('/') + 1) : "";
                 for (const char* name : {"settings", "tools", "play3r", "fil3s", "t3xt", "t3rminal", "imag3s", "calculat3", "view3r", "part3d", "vid3os", "softwar3"}) {
                     const std::string cls = std::string("end4pC-") + name;
-                    // Keep the Disk Manag3r window class for existing compositor rules.
+                    // Keep the Disk Manager window class for existing compositor rules.
                     const std::string binary = cls == "end4pC-part3d" ? "end4pC-diskmanag3r" : cls;
                     if (!dir.empty() && access((dir + binary).c_str(), X_OK) == 0 && seen.insert(cls).second) r.opts.push_back({cls, cls});
                 }

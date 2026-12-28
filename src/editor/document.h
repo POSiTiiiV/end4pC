@@ -1,4 +1,4 @@
-// The text of T3xt: a document is a vector of lines (UTF-8, no line endings inside), a cursor and an anchor (the selection), an undo history, and the
+// The text of Text: a document is a vector of lines (UTF-8, no line endings inside), a cursor and an anchor (the selection), an undo history, and the
 // cache of the highlighter. Every change goes through replaceRange, so undo is one simple thing. No window code in here: it is tested on its own
 // (tests/editor/test_editor.cpp).
 #pragma once
@@ -24,7 +24,7 @@ struct Pos {
     bool operator<(const Pos& o) const { return line < o.line || (line == o.line && col < o.col); }
 };
 
-// The settings that change what a key writes or how a tab looks (T3xt's settings page). A file is never rewritten because of them.
+// The settings that change what a key writes or how a tab looks (Text's settings page). A file is never rewritten because of them.
 inline int tabWidth = 4;
 inline bool softTabs = true, autoIndent = true;
 inline bool trimOnSave = true;  // spaces and tabs at the end of lines go away when a file is saved

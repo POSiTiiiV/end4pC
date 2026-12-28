@@ -59,7 +59,7 @@ A tab of the dashboard takes the place of the popup that does the same: the noti
 
 ### App names
 
-In an app’s own **Settings**, turn on **Hide app name and icon**. Each switch applies only to that app. Document names, toolbar controls, and launcher entries stay visible. T3xt already uses document tabs in its toolbar, so its switch hides the app name in the window title.
+In an app’s own **Settings**, turn on **Hide app name and icon**. Each switch applies only to that app. Document names, toolbar controls, and launcher entries stay visible. Text already uses document tabs in its toolbar, so its switch hides the app name in the window title.
 
 ### Wallpaper collages
 

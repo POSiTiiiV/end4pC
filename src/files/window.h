@@ -1,4 +1,4 @@
-// What Fil3s does and its Wayland window: navigation, selection, the operations, the menu, the keys, the loop.
+// What Files does and its Wayland window: navigation, selection, the operations, the menu, the keys, the loop.
 // Included once by fil3s.cpp, inside its anonymous namespace (after ui.h).
 #pragma once
 
@@ -2034,7 +2034,7 @@ bool connectWayland() {
     xdg_surface_add_listener(g.xsurface, &kXdgSurfaceListener, nullptr);
     g.toplevel = xdg_surface_get_toplevel(g.xsurface);
     xdg_toplevel_add_listener(g.toplevel, &kToplevelListener, nullptr);
-    xdg_toplevel_set_title(g.toplevel, g.pick.on ? g.pick.title.c_str() : "Fil3s");
+    xdg_toplevel_set_title(g.toplevel, g.pick.on ? g.pick.title.c_str() : "Files");
     xdg_toplevel_set_app_id(g.toplevel, g.pick.on ? "end4pC-fil3s-picker" : "end4pC-fil3s");
     xdg_toplevel_set_min_size(g.toplevel, kMinW, kMinH);
     wl_surface_commit(g.surface);

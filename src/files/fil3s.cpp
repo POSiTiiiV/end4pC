@@ -1,5 +1,5 @@
 #include "../icontheme.h"
-// Fil3s: the file manager of the shell. A window of its own (a separate program, like Play3r) that is light on purpose: one process, folders read in
+// Files: the file manager of the shell. A window of its own (a separate program, like Player) that is light on purpose: one process, folders read in
 // a thread, thumbnails decoded in workers, no toolkit. It looks like the rest of the shell and does the everyday things: browse, search, copy, move,
 // rename, trash, convert images / video / audio with one click, make and extract archives.
 //   end4pC-fil3s [folder]     without arguments it opens the home folder
@@ -125,7 +125,7 @@ bool isDeleteConfirmation(Dlg dialog) {
     return dialog == Dlg::ConfirmDelete || dialog == Dlg::ConfirmEmptyTrash;
 }
 
-// Fil3s as the file chooser of other programs (--pick): the choice is printed, one path per line, and the exit code is 1 when nothing was chosen.
+// Files as the file chooser of other programs (--pick): the choice is printed, one path per line, and the exit code is 1 when nothing was chosen.
 struct Pick {
     bool on = false, dir = false, save = false, multiple = false;
     std::string title, name;         // the window title; the name suggested when saving
@@ -280,7 +280,7 @@ struct App {
     wl_data_source* dragSource = nullptr;
     wl_data_source* tabSource = nullptr;  // the drag that carries a tab, until its target answers
     int pressedTab = 0, tabDrag = 0;      // ids: the tab under the button, the tab being dragged
-    bool tabAccepted = false;             // a Fil3s window under the pointer takes it
+    bool tabAccepted = false;             // a Files window under the pointer takes it
     int dndTabAt = -1, dndReadTabAt = -1; // where a dragged tab would land here
     wl_surface* dragIcon = nullptr;
     std::vector<std::string> dragPaths;

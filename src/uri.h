@@ -1,4 +1,4 @@
-// File paths as file:// addresses and back: what drag and drop and the clipboard carry (Fil3s, the shelf of the dashboard).
+// File paths as file:// addresses and back: what drag and drop and the clipboard carry (Files, the shelf of the dashboard).
 #pragma once
 
 #include <cctype>

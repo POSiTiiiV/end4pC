@@ -1,19 +1,19 @@
 [← end4pC docs](README.md)
 
-# Calculat3: the calculator
+# Calculator: the calculator
 
 A calculator that is a program of its own (`end4pC-calculat3`, or `end4pC calculat3 [expression]`). It looks like the rest of the shell, and its window is always floating and in the middle of the screen (a window rule in `hyprland/end4pC.lua`). No toolkit.
 
 ## Launching it
 
-- **Application menu / launcher:** look for **Calculat3**. From a terminal or a key bind: `end4pC calculat3`, or `end4pC calculat3 "2^10 + sqrt(16)"` to start on an expression. In Tools > Keybinds it is a Shell action.
+- **Application menu / launcher:** look for **Calculator**. From a terminal or a key bind: `end4pC calculat3`, or `end4pC calculat3 "2^10 + sqrt(16)"` to start on an expression. In Tools > Keybinds it is a Shell action.
 
 ## Modes (Ctrl+1 to Ctrl+4)
 
 - **Basic:** digits, the four operations, percent, parentheses, square root, powers, memory of the last answer (`ans`).
 - **Scientific:** trigonometry and its inverses, hyperbolic functions, logarithms, powers and roots, factorial, combinations and permutations, gcd and lcm, constants (π, e, φ, τ), complex numbers (`sqrt(-4)` is `2i`), and the angle unit (Degrees, Radians, Gradians).
 - **Programming:** integers in binary, octal, decimal and hexadecimal shown at once, word sizes of 8, 16, 32 and 64 bits, and `and`, `or`, `xor`, `not`, shifts. Digits that do not belong to the base are disabled.
-- **Convert:** units of length, mass, temperature, speed, area, volume, time, data and more (the same ones as Fil3s and Tools), with a swap button.
+- **Convert:** units of length, mass, temperature, speed, area, volume, time, data and more (the same ones as Files and Tools), with a swap button.
 
 ## Typing
 

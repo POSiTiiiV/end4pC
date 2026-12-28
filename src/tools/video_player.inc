@@ -118,7 +118,7 @@ private:
 #undef X
         mpv = api.mpv_create();
         if (!mpv) return false;
-        // (as in Vid3os: local files only, nothing of the user's mpv setup)
+        // (as in Videos: local files only, nothing of the user's mpv setup)
         for (const auto& o : {std::pair{"vo", "libmpv"}, {"idle", "yes"}, {"keep-open", "yes"}, {"config", "no"}, {"load-scripts", "no"}, {"ytdl", "no"}, {"osc", "no"},
                               {"osd-level", "0"}, {"terminal", "no"}, {"hwdec", "auto-safe"}, {"audio-display", "no"}, {"load-unsafe-playlists", "no"}, {"sid", "no"}})
             api.mpv_set_option_string(mpv, o.first, o.second);

@@ -1,4 +1,4 @@
-// T3xt: the highlighter and the document, without a window. `meson test -C build`.
+// Text: the highlighter and the document, without a window. `meson test -C build`.
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>

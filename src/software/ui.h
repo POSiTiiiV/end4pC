@@ -1,4 +1,4 @@
-// What Softwar3 draws. Included once by softwar3.cpp, inside its anonymous namespace.
+// What Software draws. Included once by softwar3.cpp, inside its anonymous namespace.
 #pragma once
 
 #include "../gui/app_name.h"
@@ -618,7 +618,7 @@ double drawSettings(cairo_t* cr, const Rect& area, double top) {
     y += h + 12;
     toggleRow(cr, {area.x, y, area.w, h}, 1, "Pacman", g.havePacman ? i18n::tr("Packages of the Arch repositories. Installing and removing asks for your password.") : i18n::tr("Pacman was not found: this is not an Arch system."), g.usePacman && g.havePacman, g.havePacman);
     y += h + 12;
-    toggleRow(cr, {area.x, y, area.w, h}, 2, "AUR", !g.aurHelper.empty() ? i18n::tr("Packages that anyone can publish. You read the PKGBUILD before installing, and your helper runs the install in Softwar3.") : i18n::tr("Needs yay or paru. Install one of them to use the AUR."), g.useAur && !g.aurHelper.empty(), !g.aurHelper.empty());
+    toggleRow(cr, {area.x, y, area.w, h}, 2, "AUR", !g.aurHelper.empty() ? i18n::tr("Packages that anyone can publish. You read the PKGBUILD before installing, and your helper runs the install in Software.") : i18n::tr("Needs yay or paru. Install one of them to use the AUR."), g.useAur && !g.aurHelper.empty(), !g.aurHelper.empty());
     y += h + 12;
     const Rect helperRow{area.x, y, area.w, 112};
     src(cr, color("surface_container_high"));
@@ -947,7 +947,7 @@ void drawPackagePage(cairo_t* cr, int W, int H) {
 
 void drawHelp(cairo_t* cr, int W, int H) {
     const Rect r = dialogBox(cr, W, H, 640, 560);
-    text(cr, i18n::tr("How Softwar3 works"), r.x + 28, r.y + 26, 24, true, color("on_surface"));
+    text(cr, i18n::tr("How Software works"), r.x + 28, r.y + 26, 24, true, color("on_surface"));
     discButton(cr, {r.x + r.w - 28 - 40, r.y + 22, 40, 40}, DialogClose, "close-circle");
     const char* tips[][2] = {
         {"Search", "Type anywhere: the search finds apps and packages in every source that is on."},
@@ -1116,7 +1116,7 @@ void drawWindow(cairo_t* cr, int W, int H) {
         src(cr, color("primary_container"));
         cairo_fill(cr);
         icon(cr, "bag-smile", kPad + 10, y + 10, 24, color("on_primary_container"));
-        text(cr, "Softwar3", kPad + h + 10, y + (h - textHeight("Softwar3", 20, true)) / 2, 20, true, color("on_surface"));
+        text(cr, "Software", kPad + h + 10, y + (h - textHeight("Software", 20, true)) / 2, 20, true, color("on_surface"));
     }
     discButton(cr, {W - kPad - h, y, h, h}, BtnClose, "close-circle");
     double rx = W - kPad - 2 * h - 6;

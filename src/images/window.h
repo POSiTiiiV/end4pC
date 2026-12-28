@@ -1,4 +1,4 @@
-// What Imag3s does and its Wayland window: opening and loading pictures, the folder, the view, the edit, saving, the keys, the mouse, the loop.
+// What Images does and its Wayland window: opening and loading pictures, the folder, the view, the edit, saving, the keys, the mouse, the loop.
 // Included once by images.cpp, inside its anonymous namespace (after ui.h).
 #pragma once
 
@@ -132,7 +132,7 @@ void startLoad(const std::string& path) {
 
 void updateTitle() {
     if (!g.toplevel) return;
-    const std::string t = (g.path.empty() ? std::string() : shortName() + " — ") + "Imag3s";
+    const std::string t = (g.path.empty() ? std::string() : shortName() + " — ") + "Images";
     xdg_toplevel_set_title(g.toplevel, t.c_str());
 }
 
@@ -210,7 +210,7 @@ void chooseFile() {
     filter += i18n::tr("Pictures");
     filter += " |";
     for (const std::string& e : g.extensions) filter += " *." + e + " *." + [&] { std::string u = e; for (char& c : u) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c))); return u; }();
-    startDialogThread({"zenity", "--file-selection", filter, "--title=Imag3s"}, false);
+    startDialogThread({"zenity", "--file-selection", filter, "--title=Images"}, false);
 }
 
 void copyPicture() {
@@ -263,7 +263,7 @@ bool saveTo(const std::string& out, bool overwrite) {
 void saveCopy() { if (g.image) saveTo(copyPathFor(g.path), false); }
 void saveCopyAs() {
     if (!g.image) return;
-    startDialogThread({"zenity", "--file-selection", "--save", "--confirm-overwrite", "--filename=" + copyPathFor(g.path), "--title=Imag3s"}, true);
+    startDialogThread({"zenity", "--file-selection", "--save", "--confirm-overwrite", "--filename=" + copyPathFor(g.path), "--title=Images"}, true);
 }
 
 // ---- switching away from edits ---------------------------------------------------------------------------------------------------------
@@ -749,7 +749,7 @@ bool connectWayland() {
     xdg_surface_add_listener(g.xsurface, &kXdgSurfaceListener, nullptr);
     g.toplevel = xdg_surface_get_toplevel(g.xsurface);
     xdg_toplevel_add_listener(g.toplevel, &kToplevelListener, nullptr);
-    xdg_toplevel_set_title(g.toplevel, "Imag3s");
+    xdg_toplevel_set_title(g.toplevel, "Images");
     xdg_toplevel_set_app_id(g.toplevel, "end4pC-imag3s");
     xdg_toplevel_set_min_size(g.toplevel, kMinW, kMinH);
     wl_surface_commit(g.surface);

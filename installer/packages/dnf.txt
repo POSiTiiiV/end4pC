@@ -19,14 +19,14 @@ pam-devel
 systemd-devel
 fontconfig-devel
 libglvnd-devel
-# Play3r (the music player): ffmpeg decodes, TagLib reads the tags, PipeWire plays (and has the headers)
+# Player (the music player): ffmpeg decodes, TagLib reads the tags, PipeWire plays (and has the headers)
 ffmpeg-free-devel
 taglib-devel
 pipewire-devel
-# View3r (the PDF viewer): Poppler metadata and Splash rendering
+# Viewer (the PDF viewer): Poppler metadata and Splash rendering
 poppler-glib-devel
 poppler-devel
-# T3rminal (the terminal): libvterm understands what the programs write to it
+# Terminal (the terminal): libvterm understands what the programs write to it
 libvterm-devel
 # the video on the lock screen and the software store
 mpv-devel
@@ -65,7 +65,7 @@ zenity
 ImageMagick
 libnotify
 
-# --- the Downloader tab of Play3r (audio from a link)
+# --- the Downloader tab of Player (audio from a link)
 yt-dlp
 
 # --- audio, media
@@ -98,7 +98,7 @@ glib2
 dconf
 gsettings-desktop-schemas
 
-# --- archives (Fil3s uses zip, 7z, tar, bsdtar and unrar for its Compress and Extract entries); Ark adds Extract / Compress to the menu of Dolphin
+# --- archives (Files uses zip, 7z, tar, bsdtar and unrar for its Compress and Extract entries); Ark adds Extract / Compress to the menu of Dolphin
 ark
 zip
 unzip

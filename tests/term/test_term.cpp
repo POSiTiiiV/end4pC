@@ -1,4 +1,4 @@
-// T3rminal: the session (a shell on a pty, understood by libvterm), without a window. `meson test -C build`.
+// Terminal: the session (a shell on a pty, understood by libvterm), without a window. `meson test -C build`.
 #include <chrono>
 #include <cstdio>
 #include <thread>

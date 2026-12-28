@@ -179,8 +179,8 @@ test('media', executable('media-test', 'tests/media/test_media.cpp',
 # The separate programs of the shell are optional (meson_options.txt): `apps` says which ones are built.
 apps = get_option('apps')
 
-# Play3r: the music player. ffmpeg decodes, PipeWire plays, TagLib reads the tags (src/player/). It is built only when the three libraries are there:
-# a machine without them gets the rest of the shell (and no Play3r) instead of a failed build.
+# Player: the music player. ffmpeg decodes, PipeWire plays, TagLib reads the tags (src/player/). It is built only when the three libraries are there:
+# a machine without them gets the rest of the shell (and no Player) instead of a failed build.
 pipewire = dependency('libpipewire-0.3', required: false)
 avformat = dependency('libavformat', required: false)
 avcodec = dependency('libavcodec', required: false)
@@ -194,17 +194,17 @@ if 'play3r' in apps and pipewire.found() and avformat.found() and avcodec.found(
     dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, sdbus, player_audio],
     install: false)
 
-  # The audio engine of Play3r without a sound card: `meson test -C build` (it plays a file of ~/Music through a fake output and skips without one)
+  # The audio engine of Player without a sound card: `meson test -C build` (it plays a file of ~/Music through a fake output and skips without one)
   test('player_engine', executable('player-engine-test', 'tests/player/test_engine.cpp', 'src/player/engine.cpp', dependencies: player_audio, install: false), timeout: 60)
-  # The editing of the queue of Play3r (moving, removing, favorites): plain C++, no libraries.
+  # The editing of the queue of Player (moving, removing, favorites): plain C++, no libraries.
   test('player_queue', executable('player-queue-test', 'tests/player/test_queue.cpp', install: false))
   test('player_download', executable('player-download-test', 'tests/player/test_download.cpp', install: false))
 elif 'play3r' in apps
-  message('Play3r (the music player) is not built: it needs libpipewire, ffmpeg (libavformat, libavcodec, libswresample) and taglib')
+  message('Player (the music player) is not built: it needs libpipewire, ffmpeg (libavformat, libavcodec, libswresample) and taglib')
 endif
 
 if 'fil3s' in apps
-  # Fil3s: the file manager (src/files/). Light on purpose: no libraries beyond the ones every window of the shell already uses.
+  # Files: the file manager (src/files/). Light on purpose: no libraries beyond the ones every window of the shell already uses.
   executable('end4pC-fil3s', 'src/files/fil3s.cpp', generated,
     dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, gio],
     install: false)
@@ -212,12 +212,12 @@ if 'fil3s' in apps
     dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, gio], install: false), timeout: 30)
   test('files-git', executable('files-git-test', 'tests/files/test_git.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 
-  # The file chooser of the system (src/portal_chooser.c): xdg-desktop-portal asks it for the dialogs of other programs and it opens Fil3s in --pick mode.
+  # The file chooser of the system (src/portal_chooser.c): xdg-desktop-portal asks it for the dialogs of other programs and it opens Files in --pick mode.
   executable('end4pC-portal-filechooser', 'src/portal_chooser.c', dependencies: [sdbus], install: false)
 endif
 
 if 't3xt' in apps
-  # T3xt: the text editor (src/editor/). Its own libraries are only the ones every window of the shell uses; the highlighter and the document are tested alone.
+  # Text: the text editor (src/editor/). Its own libraries are only the ones every window of the shell uses; the highlighter and the document are tested alone.
   executable('end4pC-t3xt', 'src/editor/editor.cpp', generated,
     dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads],
     install: false)
@@ -225,7 +225,7 @@ if 't3xt' in apps
 endif
 
 if 't3rminal' in apps
-  # T3rminal: the terminal (src/term/). The session (a shell on a pty, understood by libvterm) is tested alone.
+  # Terminal: the terminal (src/term/). The session (a shell on a pty, understood by libvterm) is tested alone.
   vterm = dependency('vterm', required: false)
   if vterm.found()
     executable('end4pC-t3rminal', 'src/term/terminal.cpp', generated,
@@ -233,12 +233,12 @@ if 't3rminal' in apps
       install: false)
     test('term', executable('term-test', 'tests/term/test_term.cpp', dependencies: [vterm], cpp_args: ['-O1'], install: false), timeout: 30)
   else
-    warning('libvterm not found: T3rminal is left out of the build')
+    warning('libvterm not found: Terminal is left out of the build')
   endif
 endif
 
 if 'imag3s' in apps
-  # Imag3s: the image viewer with annotations (src/images/). The model of the edits (marks, undo, turn and mirror) is tested alone.
+  # Images: the image viewer with annotations (src/images/). The model of the edits (marks, undo, turn and mirror) is tested alone.
   executable('end4pC-imag3s', 'src/images/images.cpp', generated,
     dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, gio],
     install: false)
@@ -246,7 +246,7 @@ if 'imag3s' in apps
 endif
 
 if 'calculat3' in apps
-  # Calculat3: the calculator (src/calc/). The maths (parser, functions, bases, number format) is in engine.h and is tested alone.
+  # Calculator: the calculator (src/calc/). The maths (parser, functions, bases, number format) is in engine.h and is tested alone.
   executable('end4pC-calculat3', 'src/calc/calculat3.cpp', generated,
     dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads],
     install: false)
@@ -254,16 +254,16 @@ if 'calculat3' in apps
 endif
 
 if 'diskmanag3r' in apps or 'part3d' in apps
-  # Disk Manag3r: the disk manager (src/disks/). `lsblk` is read in a thread of its own; the reading and the rules of what may be written to are tested alone.
+  # Disk Manager: the disk manager (src/disks/). `lsblk` is read in a thread of its own; the reading and the rules of what may be written to are tested alone.
   executable('end4pC-diskmanag3r', 'src/disks/part3d.cpp', generated,
     dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads],
     install: false)
-  # The program that runs as root to write an image to a drive (started with pkexec by Disk Manag3r); it checks the drive again by itself.
+  # The program that runs as root to write an image to a drive (started with pkexec by Disk Manager); it checks the drive again by itself.
   executable('end4pC-diskmanag3r-write', 'src/disks/bootwrite.cpp', install: false)
   test('disks', executable('disks-test', 'tests/disks/test_disks.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 endif
 
-# View3r: the document viewer (src/pdf/). poppler reads and draws the pages in a thread of its own; where the pages go (zoom, turn, fit) is tested alone.
+# Viewer: the document viewer (src/pdf/). poppler reads and draws the pages in a thread of its own; where the pages go (zoom, turn, fit) is tested alone.
 poppler_glib = dependency('poppler-glib', required: false)
 if 'view3r' in apps and poppler_glib.found()
   gesture_xml = '/usr/share/wayland-protocols/unstable/pointer-gestures/pointer-gestures-unstable-v1.xml'
@@ -286,7 +286,7 @@ if 'view3r' in apps and poppler_glib.found()
   test('pdf', executable('pdf-test', 'tests/pdf/test_pdf.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 endif
 
-# Vid3os: the video player (src/video/). libmpv decodes and renders in software into the shared-memory buffers; the controls are drawn over it.
+# Videos: the video player (src/video/). libmpv decodes and renders in software into the shared-memory buffers; the controls are drawn over it.
 mpv_lib = dependency('mpv', required: false)
 if 'vid3os' in apps and mpv_lib.found()
   executable('end4pC-vid3os', 'src/video/vid3os.cpp', generated,
@@ -296,7 +296,7 @@ if 'vid3os' in apps and mpv_lib.found()
 endif
 
 if 'softwar3' in apps
-  # Softwar3: the software store (src/software/). It asks flatpak, pacman and (when switched on) the AUR helper; the parsers of what they print are tested alone.
+  # Software: the software store (src/software/). It asks flatpak, pacman and (when switched on) the AUR helper; the parsers of what they print are tested alone.
   software_jxl = dependency('libjxl', required: false)
   software_args = []
   software_deps = [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads]

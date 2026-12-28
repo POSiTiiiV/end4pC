@@ -1,4 +1,4 @@
-// T3rminal: the terminal of the shell. A window of its own (a separate program, like T3xt and Fil3s): a rail with the tabs on the left, the panes
+// Terminal: the terminal of the shell. A window of its own (a separate program, like Text and Files): a rail with the tabs on the left, the panes
 // (split side by side or one over the other) on the right, in the colours of the shell. The shell and the escape sequences are libvterm and a pty
 // (session.h); everything else here is the window.
 //   end4pC-t3rminal                     opens the shell of the user

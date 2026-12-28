@@ -1,4 +1,4 @@
-// What Calculat3 does and its Wayland window: the expression being typed, working it out, the history, the keys, the mouse, the loop.
+// What Calculator does and its Wayland window: the expression being typed, working it out, the history, the keys, the mouse, the loop.
 // Included once by calculat3.cpp, inside its anonymous namespace (after ui.h).
 #pragma once
 
@@ -646,7 +646,7 @@ bool connectWayland() {
     xdg_surface_add_listener(g.xsurface, &kXdgSurfaceListener, nullptr);
     g.toplevel = xdg_surface_get_toplevel(g.xsurface);
     xdg_toplevel_add_listener(g.toplevel, &kToplevelListener, nullptr);
-    xdg_toplevel_set_title(g.toplevel, "Calculat3");
+    xdg_toplevel_set_title(g.toplevel, "Calculator");
     xdg_toplevel_set_app_id(g.toplevel, "end4pC-calculat3");
     xdg_toplevel_set_min_size(g.toplevel, kMinW, kMinH);
     wl_surface_commit(g.surface);

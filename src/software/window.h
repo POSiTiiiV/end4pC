@@ -1,4 +1,4 @@
-// What Softwar3 does and its Wayland window: asking the package tools (in threads), the jobs, the keys, the mouse, the loop.
+// What Software does and its Wayland window: asking the package tools (in threads), the jobs, the keys, the mouse, the loop.
 // Included once by softwar3.cpp, inside its anonymous namespace (after ui.h).
 #pragma once
 
@@ -1021,7 +1021,7 @@ bool connectWayland() {
     xdg_surface_add_listener(g.xsurface, &kXdgSurfaceListener, nullptr);
     g.toplevel = xdg_surface_get_toplevel(g.xsurface);
     xdg_toplevel_add_listener(g.toplevel, &kToplevelListener, nullptr);
-    xdg_toplevel_set_title(g.toplevel, "Softwar3");
+    xdg_toplevel_set_title(g.toplevel, "Software");
     xdg_toplevel_set_app_id(g.toplevel, "end4pC-softwar3");
     xdg_toplevel_set_min_size(g.toplevel, kMinW, kMinH);
     wl_surface_commit(g.surface);

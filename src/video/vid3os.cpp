@@ -1,4 +1,4 @@
-// Vid3os: the video player of the shell. A window of its own (a separate program, like Play3r, Fil3s, T3xt and Imag3s): libmpv decodes and draws the video
+// Videos: the video player of the shell. A window of its own (a separate program, like Player, Files, Text and Images): libmpv decodes and draws the video
 // (in software, into the same shared-memory buffers as every window of the shell), and the controls are drawn over it and go away by themselves while it
 // plays. It only plays: no editing. No toolkit.
 //   end4pC-vid3os [file]     without arguments it waits for a file to be opened

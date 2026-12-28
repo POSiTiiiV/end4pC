@@ -1,12 +1,12 @@
-// Fil3s: drag and drop of files, the way every file manager does it. Included once by window.h, inside the anonymous namespace.
-//   as the source: drag the selected items out of the window (to the other pane, to another Fil3s, to any program that takes files);
+// Files: drag and drop of files, the way every file manager does it. Included once by window.h, inside the anonymous namespace.
+//   as the source: drag the selected items out of the window (to the other pane, to another Files, to any program that takes files);
 //   as the target: drop files from here or from another program on a folder, on a place of the sidebar, or on the folder shown.
 // The files travel as a list of file:// addresses (text/uri-list); plain drops move them, Ctrl copies, Shift moves (the compositor says which).
 #pragma once
 
 constexpr uint32_t kDndCopy = WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY, kDndMove = WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE;
 const char* const kUriList = "text/uri-list";
-const char* const kTabMime = "application/x-end4pc-fil3s-tab";  // a tab of Fil3s, see tabText
+const char* const kTabMime = "application/x-end4pc-fil3s-tab";  // a tab of Files, see tabText
 
 // ---- a tab as text -----------------------------------------------------------------------------------------------------------------------
 // What moves to another window: the folders (two when split) and the newest part of their history, one "word address" per line.
@@ -149,7 +149,7 @@ void onSourceSend(void*, wl_data_source* source, const char* mime, int32_t fd) {
         close(fd);
     }).detach();
 }
-// A tab let go where no Fil3s takes it (on the desktop, on another program, on the files below the strip) gets a window of its own.
+// A tab let go where no Files takes it (on the desktop, on another program, on the files below the strip) gets a window of its own.
 // shortcut: a compositor that cancels drags with Esc also ends here, tell the two apart with dnd_drop_performed if one ever does.
 void onSourceCancelled(void*, wl_data_source* source) {
     const bool tab = source == g.tabSource;

@@ -1,12 +1,12 @@
 [← end4pC docs](README.md)
 
-# T3rminal: the terminal
+# Terminal: the terminal
 
-T3rminal is the terminal of the shell, a program of its own (`end4pC-t3rminal`, or `end4pC t3rminal [command]`), like Play3r, Fil3s and T3xt. It is made of a **rail** on the left with the tabs, and on the right the **panes** of the tab, which you can split side by side or one over the other. It follows the theme and the wallpaper of the shell, it runs **fish** by default, and it has a settings page you can click through instead of a file to edit.
+Terminal is the terminal of the shell, a program of its own (`end4pC-t3rminal`, or `end4pC t3rminal [command]`), like Player, Files and Text. It is made of a **rail** on the left with the tabs, and on the right the **panes** of the tab, which you can split side by side or one over the other. It follows the theme and the wallpaper of the shell, it runs **fish** by default, and it has a settings page you can click through instead of a file to edit.
 
 ## Opening it
 
-- From the application menu or the launcher: look for **T3rminal** (`end4pC update` and the installer add its entry).
+- From the application menu or the launcher: look for **Terminal** (`end4pC update` and the installer add its entry).
 - From a terminal or a key bind: `end4pC t3rminal`. To run a command in the window instead of the shell: `end4pC t3rminal htop`.
 - In Tools > Keybinds it is a Shell action, so you can give it a key (for example Super+Enter).
 - It needs `libvterm` (`libvterm-devel` on Fedora and Void). Without it the program is left out of the build, and the installer already asks for it.
@@ -15,7 +15,7 @@ T3rminal is the terminal of the shell, a program of its own (`end4pC-t3rminal`, 
 
 ```
 +------+--------------------------------------------------------------+
-| (+)  |  (shape) T3rminal   folder       [gear][|][-][x][-][o][x]    |
+| (+)  |  (shape) Terminal   folder       [gear][|][-][x][-][o][x]    |
 |      |  +-------------------------+  +-------------------------+    |
 | tab  |  |                         |  |                         |    |
 | tab  |  |        pane             |  |        pane             |    |
@@ -72,11 +72,11 @@ The gear in the header opens a page with five groups (Esc or the gear again goes
 
 ## Translucent background and blur
 
-*Appearance > Background opacity* goes from 30 % to 100 % (80 % by default, like the `background_opacity 0.8` of the kitty of the shell). Less than 100 % lets the wallpaper and the windows behind show through; the text, the cursor and the colours a program sets stay solid. The blur behind it is the compositor's: **Hyprland** blurs translucent windows with its own blur setting, and on desktops with the `ext-background-effect` protocol (niri, recent KWin) T3rminal asks for the blur of the whole window. Hyprland blurs a window in the shape of its rounding, so the shell's Hyprland file has a rule for `end4pC-t3rminal` that rounds it to 36 px (the radius the window is drawn with): without it the blur would show square at the corners. Reload Hyprland after updating to get it. Set 100 % to turn it all off.
+*Appearance > Background opacity* goes from 30 % to 100 % (80 % by default, like the `background_opacity 0.8` of the kitty of the shell). Less than 100 % lets the wallpaper and the windows behind show through; the text, the cursor and the colours a program sets stay solid. The blur behind it is the compositor's: **Hyprland** blurs translucent windows with its own blur setting, and on desktops with the `ext-background-effect` protocol (niri, recent KWin) Terminal asks for the blur of the whole window. Hyprland blurs a window in the shape of its rounding, so the shell's Hyprland file has a rule for `end4pC-t3rminal` that rounds it to 36 px (the radius the window is drawn with): without it the blur would show square at the corners. Reload Hyprland after updating to get it. Set 100 % to turn it all off.
 
 ## Colours, starship and Neovim
 
-- The colours are the ones the shell writes for its terminals (`kitty-theme.conf`, the file kitty includes too: the 16 colours, the text, the background, the cursor, the selection and the high colours that starship uses), so T3rminal looks like kitty and follows the theme and the wallpaper. Without that file they are derived from the palette of the shell.
+- The colours are the ones the shell writes for its terminals (`kitty-theme.conf`, the file kitty includes too: the 16 colours, the text, the background, the cursor, the selection and the high colours that starship uses), so Terminal looks like kitty and follows the theme and the wallpaper. Without that file they are derived from the palette of the shell.
 - **starship** works (its pills, icons and colours); use a Nerd Font for the icons.
 - **Neovim** paints its own dark background by default, which looks like a box inside the pane. When the shell writes the terminal colours (the Kitty template), it also writes `~/.config/nvim/init.lua` with the colours of the terminal (`termguicolors` off), so Neovim follows the theme. It does this only when you have no Neovim config yet, or the file is the one it wrote; delete the first line of that file to make it yours.
 

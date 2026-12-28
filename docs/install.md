@@ -10,14 +10,14 @@ On Arch (package names):
 meson ninja gcc pkgconf
 wayland wayland-protocols wlr-protocols
 cairo pango gdk-pixbuf2 librsvg
-poppler-glib                  # View3r only
+poppler-glib                  # Viewer only
 libxkbcommon pam systemd-libs
-ffmpeg taglib pipewire        # Play3r only
+ffmpeg taglib pipewire        # Player only
 ```
 
-`ffmpeg`, `taglib` and `pipewire` are only for Play3r: without them everything else builds and Play3r is skipped (the build says so).
+`ffmpeg`, `taglib` and `pipewire` are only for Player: without them everything else builds and Player is skipped (the build says so).
 
-The separate programs (Play3r, Fil3s, T3xt, Imag3s, Calculat3, View3r, Vid3os, Softwar3, Disk Manag3r, T3rminal) are optional: the installer asks which ones you want (or `--apps play3r,fil3s`, `--apps none`). By hand it is the meson option `apps`: `meson setup build -Dapps=play3r,fil3s` (all of them when it is not given), and later `meson configure build -Dapps=...` and `ninja -C build`.
+The separate programs (Player, Files, Text, Images, Calculator, Viewer, Videos, Software, Disk Manager, Terminal) are optional: the installer asks which ones you want (or `--apps play3r,fil3s`, `--apps none`). By hand it is the meson option `apps`: `meson setup build -Dapps=play3r,fil3s` (all of them when it is not given), and later `meson configure build -Dapps=...` and `ninja -C build`.
 
 The build looks for the protocol XML files in `/usr/share/wayland-protocols` and `/usr/share/wlr-protocols`. If `wlr-protocols` is missing (Void does not package it), the copy in [`protocols/`](../protocols/) is used. It needs `wayland-protocols` 1.37 or newer: the overview and the window switcher use `ext-image-copy-capture`.
 
@@ -34,8 +34,8 @@ The build looks for the protocol XML files in `/usr/share/wayland-protocols` and
 | Screenshots, recording | `grim`, `slurp`, `wf-recorder`, `wl-clipboard`, `swappy` (optional editor), `jq` |
 | OCR, QR | `tesseract`, `zxing-cpp` or `zbar` (reading QR codes) |
 | Audio, microphone | `wireplumber` (`wpctl`), `pipewire-pulse` (`pactl`) |
-| Fil3s conversions and archives | `imagemagick`, `ffmpeg`, `zip`, `7zip`, `libarchive` (bsdtar), optionally `rar` |
-| Media player, Play3r | `playerctl`, `cava` (optional visualizer); Play3r also uses `zenity` (folder chooser) and `python` (lyrics) |
+| Files conversions and archives | `imagemagick`, `ffmpeg`, `zip`, `7zip`, `libarchive` (bsdtar), optionally `rar` |
+| Media player, Player | `playerctl`, `cava` (optional visualizer); Player also uses `zenity` (folder chooser) and `python` (lyrics) |
 | Wi-Fi, Bluetooth, battery | `networkmanager`, `bluez-utils`, `upower` |
 | Power profile | `power-profiles-daemon` |
 | Brightness | `ddcutil` (external monitors) or `brightnessctl` |
@@ -95,7 +95,7 @@ Binaries produced in `build/`:
 | `end4pC-imag3s` | The image viewer |
 | `end4pC-calculat3` | The calculator |
 | `end4pC-diskmanag3r` | The disk manager (reads `lsblk`; making a bootable USB uses `pkexec`, `umount` and `zenity` or the file chooser) |
-| `end4pC-diskmanag3r-write` | The part of Disk Manag3r that writes an image to a USB drive, as root, through `pkexec` |
+| `end4pC-diskmanag3r-write` | The part of Disk Manager that writes an image to a USB drive, as root, through `pkexec` |
 | `end4pC-view3r` | The PDF viewer (needs `poppler-glib`; it is not built without it) |
 | `end4pC-vid3os` | The video player (needs `libmpv`, in the `mpv` package) |
 | `end4pC-softwar3` | The software store (uses `flatpak`, `pacman`, and `yay` or `paru` for the AUR, if you have them) |
@@ -147,7 +147,7 @@ exec_once=/home/you/.config/end4pC/build/end4pC run
 end4pC update              # shows what is new and asks before applying it
 end4pC update --check      # only says whether there is something new
 end4pC update -y           # applies it without asking
-end4pC update --install-app t3rminal  # builds and registers T3rminal from the current checkout
+end4pC update --install-app t3rminal  # builds and registers Terminal from the current checkout
 end4pC update --rollback   # goes back to the version that ran before the last update
 end4pC --version
 ```

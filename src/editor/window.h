@@ -1,4 +1,4 @@
-// What T3xt does and its Wayland window: the documents, the keys, the mouse, find and replace, files, the clipboard, the loop.
+// What Text does and its Wayland window: the documents, the keys, the mouse, find and replace, files, the clipboard, the loop.
 // Included once by editor.cpp, inside its anonymous namespace (after ui.h).
 #pragma once
 
@@ -1021,7 +1021,7 @@ bool connectWayland() {
     xdg_surface_add_listener(g.xsurface, &kXdgSurfaceListener, nullptr);
     g.toplevel = xdg_surface_get_toplevel(g.xsurface);
     xdg_toplevel_add_listener(g.toplevel, &kToplevelListener, nullptr);
-    xdg_toplevel_set_title(g.toplevel, g_appName.hidden ? "" : "T3xt");
+    xdg_toplevel_set_title(g.toplevel, g_appName.hidden ? "" : "Text");
     xdg_toplevel_set_app_id(g.toplevel, "end4pC-t3xt");
     xdg_toplevel_set_min_size(g.toplevel, kMinW, kMinH);
     wl_surface_commit(g.surface);
@@ -1037,7 +1037,7 @@ void tick() {
         g.repeatAt = now + std::chrono::milliseconds(std::max(1, 1000 / std::max(1, g.kbRate)));
     }
     if (g_appName.refresh() && g.toplevel)
-        xdg_toplevel_set_title(g.toplevel, g_appName.hidden ? "" : "T3xt");
+        xdg_toplevel_set_title(g.toplevel, g_appName.hidden ? "" : "Text");
     if (mtimeOf(colorsPath()) != g_colorsStamp) { loadColors(); g.dirty = true; }
     if (g.band.step() | g.sideBand.step()) g.dirty = true;
     if (g.selecting && g.dialog == Dlg::None) {  // dragging near the top or bottom edge scrolls the text by itself

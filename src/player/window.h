@@ -1,4 +1,4 @@
-// The window of Play3r: Wayland, the buffers, the input and the loop. Included once by player.cpp, inside its anonymous namespace.
+// The window of Player: Wayland, the buffers, the input and the loop. Included once by player.cpp, inside its anonymous namespace.
 #pragma once
 
 void onFrameDone(void*, wl_callback* cb, uint32_t) {
@@ -482,7 +482,7 @@ bool connectWayland() {
     xdg_surface_add_listener(g.xsurface, &kXdgSurfaceListener, nullptr);
     g.toplevel = xdg_surface_get_toplevel(g.xsurface);
     xdg_toplevel_add_listener(g.toplevel, &kToplevelListener, nullptr);
-    xdg_toplevel_set_title(g.toplevel, "Play3r");
+    xdg_toplevel_set_title(g.toplevel, "Player");
     xdg_toplevel_set_app_id(g.toplevel, "end4pC-play3r");
     xdg_toplevel_set_min_size(g.toplevel, kMinW, kMinH);
     wl_surface_commit(g.surface);

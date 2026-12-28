@@ -1,4 +1,4 @@
-// Files dragged onto the window from another program (Fil3s, Dolphin): the page that is shown takes them (ToolPage::takesFiles, dropFiles).
+// Files dragged onto the window from another program (Files, Dolphin): the page that is shown takes them (ToolPage::takesFiles, dropFiles).
 // They are always copies as far as the other program is told: nothing is moved.
 struct FileDrop {
     std::map<wl_data_offer*, bool> offers;  // what other programs offer (drags and the clipboard), and whether it is a list of files

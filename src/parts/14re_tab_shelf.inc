@@ -423,7 +423,7 @@ void shelfCard(DashCtx& X, size_t k, double x, double y) {
         } else drawIcon(X.cr, i.kind == Dropped::Link ? "link" : shelfFileIcon(i, f), tx + kShThumbW / 2 - 20, ty + kShThumbH / 2 - (hot ? 34 : 20), 40, X.app.color(i.selected ? "on_surface" : ink.c_str()), true);
     }
     cairo_restore(X.cr);
-    const char* over = X.hot(id + ShFolder) ? "Show in Fil3s" : X.hot(id + ShPath) ? (i.kind == Dropped::File ? "Copy path" : "Copy") : X.hot(id + ShPhone) ? "Send to phone" : X.hot(id + ShDrop) ? "Remove" : X.hot(id + ShCheck) ? "Select" : nullptr;
+    const char* over = X.hot(id + ShFolder) ? "Show in Files" : X.hot(id + ShPath) ? (i.kind == Dropped::File ? "Copy path" : "Copy") : X.hot(id + ShPhone) ? "Send to phone" : X.hot(id + ShDrop) ? "Remove" : X.hot(id + ShCheck) ? "Select" : nullptr;
     const char* on = i.selected ? "on_secondary_container" : "on_surface";
     std::string name = i.kind == Dropped::Text ? std::string(i18n::tr("Text")) : shelfName(i), sub;
     if (S.said == id + ShPath) sub = i18n::tr("Copied");

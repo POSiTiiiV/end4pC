@@ -210,9 +210,9 @@ say "${G}updated to $(version)${N}"
 "$PROJECT/scripts/install-desktop-entries.sh" >/dev/null 2>&1 || true
 chosen="$(meson introspect "$BUILD" --buildoptions 2>/dev/null | python3 -c 'import json, sys; print(" ".join(next((o["value"] for o in json.load(sys.stdin) if o["name"] == "apps"), [])))' 2>/dev/null || true)"
 if [ -x "$BUILD/end4pC-play3r" ]; then
-    echo "The programs you chose (Play3r, Fil3s, T3xt...) are in your application menu: look for them in the launcher, or run  end4pC play3r / fil3s / t3xt / t3rminal / imag3s / calculat3 / view3r / diskmanag3r / vid3os / softwar3"
+    echo "The programs you chose (Player, Files, Text...) are in your application menu: look for them in the launcher, or run  end4pC play3r / fil3s / t3xt / t3rminal / imag3s / calculat3 / view3r / diskmanag3r / vid3os / softwar3"
 elif [[ "$chosen" == *play3r* ]]; then
-    echo "Play3r (the music player) was not built: it needs ffmpeg, taglib and the PipeWire headers (Arch: pacman -S ffmpeg taglib pipewire; Fedora: dnf install ffmpeg-free-devel taglib-devel pipewire-devel), then  end4pC update  or  ninja -C $BUILD"
+    echo "Player (the music player) was not built: it needs ffmpeg, taglib and the PipeWire headers (Arch: pacman -S ffmpeg taglib pipewire; Fedora: dnf install ffmpeg-free-devel taglib-devel pipewire-devel), then  end4pC update  or  ninja -C $BUILD"
 fi
 for app in "${ADDED_APPS[@]}"; do
     if [ ! -x "$BUILD/end4pC-$app" ]; then

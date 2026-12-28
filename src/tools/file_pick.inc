@@ -1,4 +1,4 @@
-// The file dialog of a page: Fil3s (its picker opens in front of Tools), else kdialog, else zenity.
+// The file dialog of a page: Files (its picker opens in front of Tools), else kdialog, else zenity.
 class FilePick {
 public:
     bool active() const { return proc.active(); }
@@ -16,7 +16,7 @@ public:
     bool finished(std::vector<std::string>& paths) {
         if (!proc.finished()) return false;
         const int code = proc.exitCode();
-        if ((code == 127 || (stage == 0 && code == 2)) && stage < 2) {  // (not installed, or Fil3s could not open)
+        if ((code == 127 || (stage == 0 && code == 2)) && stage < 2) {  // (not installed, or Files could not open)
             stage++;
             if (launch()) return false;
         }
