@@ -1,0 +1,3 @@
+#!/bin/sh
+# The name other programs look for when an app needs a terminal (without it they take the first one they know, such as Konsole).
+exec "$(dirname "$(readlink -f "$0")")/open-default.sh" terminal "$@"

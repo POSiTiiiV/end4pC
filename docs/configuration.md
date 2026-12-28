@@ -25,6 +25,10 @@ end4pC config
 
 Wallpapers are read from `~/Pictures/Wallpapers` by default (Settings > Desktop). The Hyprland page of Settings writes to `~/.config/hypr/hyprland/shellOverrides/`, and the monitor and idle options to `~/.config/hypr/monitors.lua` and `hypridle.conf`.
 
+### Default apps
+
+**Settings > System > Default Apps** chooses what opens links, mail, folders, images, videos, music, PDFs, text and code, archives, and the terminal. It writes the system's own list (`~/.config/mimeapps.list`), so other programs follow it too. A choice covers every file type of its kind that the app can open. `scripts/open-default.sh browser|mail|files|text|terminal` opens the chosen app, for a key bind; apps that need a terminal find it through `scripts/xdg-terminal-exec` (the installer links it into `~/.local/bin`).
+
 ### Presets
 
 **Settings > Appearance > Presets** has 26 ready-made looks (four Material ones first) beside the ones you save. A built-in one changes the bar, the colors, the dock and the shapes, never the wallpaper, the places of the desktop widgets or your personal settings. Features (the tabs of the dashboard and Tools, the app grid...) stay as you set them. A look of your own is saved as a preset, **My look** with the date and time, before another one replaces it, however many you try, and **Undo last preset** goes back one step.

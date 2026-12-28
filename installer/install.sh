@@ -776,6 +776,8 @@ if [ -x "$PROJECT/build/end4pC" ] || [ "$DRY" = 1 ]; then
     section "The end4pC command"
     run mkdir -p "$HOME/.local/bin"
     run ln -sfn "$PROJECT/build/end4pC" "$HOME/.local/bin/end4pC"
+    # apps that need a terminal open the one of Settings > System > Default Apps (a program of that name that is already installed stays)
+    command -v xdg-terminal-exec >/dev/null || run ln -sfn "$PROJECT/scripts/xdg-terminal-exec" "$HOME/.local/bin/xdg-terminal-exec"
     case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) warn "~/.local/bin is not in this shell's PATH yet (fish: it is, in the new config; bash/zsh: add it to ~/.profile)" ;; esac
 fi
 

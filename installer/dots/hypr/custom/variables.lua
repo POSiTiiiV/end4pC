@@ -1,7 +1,6 @@
 hl.env("qsConfig", "end4-pC")
 -- Task manager for Ctrl+Shift+Escape: btop in kitty (Mission Center was too slow)
 taskManager = "kitty -1 btop"
--- File manager for Super+E: Fil3s (endpc++), Dolphin if it is missing
-fileManager = "~/.config/hypr/hyprland/scripts/launch_first_available.sh '" .. os.getenv("HOME") .. "/.config/end4pC/build/end4pC-fil3s' 'dolphin'"
--- Terminal for Super+Q / Super+Return / Super+T / Ctrl+Alt+T: kitty, T3rminal (endpc++) if it is missing
-terminal = "~/.config/hypr/hyprland/scripts/launch_first_available.sh 'kitty -1' '" .. os.getenv("HOME") .. "/.config/end4pC/build/end4pC-t3rminal'"
+-- Super+E and Super+Q / Return / T: the apps chosen in Settings > System > Default Apps
+fileManager = "~/.config/end4pC/scripts/open-default.sh files"
+terminal = "~/.config/end4pC/scripts/open-default.sh terminal"

@@ -4,7 +4,8 @@
 Usage:
   system_session.py --apps-get                 kind=desktop-file lines
   system_session.py --apps-list KIND           "desktop-file|Name" lines of the apps that can open that kind
-  system_session.py --apps-set KIND DESKTOP
+  system_session.py --apps-set KIND DESKTOP    for every type of that kind the app can open, not only the common ones
+  system_session.py --terminals-list           "command|Name" lines of the terminals
   system_session.py --chooser on|off|status    Fil3s as the Open / Save dialog of other programs (scripts/fil3s-chooser.sh)
   system_session.py --audio-get                sink=ID, source=ID, micmute=0|1
   system_session.py --audio-list sinks|sources "ID|Name" lines
@@ -15,9 +16,10 @@ Usage:
   system_session.py --greeter-get | --greeter-set 0|1   the end4pC login screen (greetd): read it, or install / undo it (pkexec asks for the password)
   system_session.py --bundle                   everything the System page lists and reads, in one process:
                                                "@@name" lines, each followed by that command's lines
-KIND is one of: browser mail files video music image pdf text
+KIND is one of: browser mail files video music image pdf text archive
 """
 import glob
+import json
 import os
 import re
 import subprocess
@@ -28,17 +30,40 @@ DATA = os.environ.get("XDG_DATA_HOME", os.path.join(HOME, ".local/share"))
 APP_DIRS = [os.path.join(DATA, "applications"), "/usr/local/share/applications", "/usr/share/applications",
             "/var/lib/flatpak/exports/share/applications", os.path.join(DATA, "flatpak/exports/share/applications")]
 
-# kind -> (the mime types it sets, the one that decides which apps are offered)
+# kind -> (the mime types it always sets, the one that decides which apps are offered, the others of that kind: set when the app says it opens them)
 KINDS = {
-    "browser": (["x-scheme-handler/http", "x-scheme-handler/https", "text/html"], "x-scheme-handler/https"),
-    "mail": (["x-scheme-handler/mailto"], "x-scheme-handler/mailto"),
-    "files": (["inode/directory"], "inode/directory"),
-    "video": (["video/mp4", "video/x-matroska", "video/webm", "video/mpeg"], "video/mp4"),
-    "music": (["audio/mpeg", "audio/flac", "audio/x-wav", "audio/ogg"], "audio/mpeg"),
-    "image": (["image/png", "image/jpeg", "image/webp", "image/gif"], "image/png"),
-    "pdf": (["application/pdf"], "application/pdf"),
-    "text": (["text/plain"], "text/plain"),
+    "browser": (["x-scheme-handler/http", "x-scheme-handler/https", "text/html"], "x-scheme-handler/https",
+                r"application/xhtml\+xml|application/x-extension-\w+|x-scheme-handler/(about|unknown|chrome)"),
+    "mail": (["x-scheme-handler/mailto"], "x-scheme-handler/mailto", r"message/rfc822"),
+    "files": (["inode/directory", "application/x-directory"], "inode/directory", r"inode/.*"),
+    "video": (["video/mp4", "video/x-matroska", "video/webm", "video/mpeg"], "video/mp4", r"video/.*"),
+    "music": (["audio/mpeg", "audio/flac", "audio/x-wav", "audio/ogg", "audio/x-vorbis+ogg", "audio/x-opus+ogg", "audio/x-flac+ogg"], "audio/mpeg", r"audio/.*"),
+    "image": (["image/png", "image/jpeg", "image/webp", "image/gif"], "image/png", r"image/.*"),
+    "pdf": (["application/pdf"], "application/pdf", r"application/pdf"),
+    "text": (["text/plain", "application/json", "application/xml", "application/yaml", "application/toml", "application/x-shellscript",
+              "application/x-php", "application/x-perl", "application/x-ruby", "application/sql"], "text/plain", r"text/(?!html|calendar|vcard|csv|tab-).*"),
+    "archive": (["application/zip"], "application/zip",
+                r"application/(zip|gzip|bzip2|zstd|vnd\.rar|x-(7z-compressed|rar|tar|bzip[123]?|xz|lzma|lzip|lz4|lzop|lha|arj|cpio|compress|.*-compressed-tar))"),
 }
+
+
+def mime_database(name):
+    """The lines of a file of the shared mime database ("types", or "aliases": old name, the name files really get)."""
+    try:
+        with open(os.path.join("/usr/share/mime", name)) as f:
+            return f.read().splitlines()
+    except OSError:
+        return []
+
+
+def types_of(kind, declared):
+    """Every type an app gets when it is chosen for a kind: a text editor all text and code (few of them list it all), the others what they list."""
+    always, _, others = KINDS[kind]
+    alias = dict(line.split(" ", 1) for line in mime_database("aliases") if " " in line)
+    offered = set(declared) | {alias[m] for m in declared if m in alias}
+    if kind == "text":
+        offered |= set(mime_database("types"))
+    return always + sorted(m for m in offered if re.fullmatch(others, m) and m not in always)
 
 
 def run(*cmd):
@@ -49,6 +74,7 @@ def run(*cmd):
 
 
 def desktop_entries():
+    """desktop-file -> (name, the mime types it opens, hidden from menus)"""
     out = {}
     for d in APP_DIRS:
         for path in glob.glob(os.path.join(d, "*.desktop")):
@@ -71,8 +97,7 @@ def desktop_entries():
                             hidden = True
             except OSError:
                 continue
-            if not hidden:
-                out[did] = (name or did, set(m for m in mimes.split(";") if m))
+            out[did] = (name or did, set(m for m in mimes.split(";") if m), hidden)
     return out
 
 
@@ -324,7 +349,7 @@ def chooser_command(action):
 def apps_get():
     files_sync()  # (what was chosen before this existed gets its service file the first time the page is read)
     chooser_sync()
-    for kind, (_, key) in KINDS.items():
+    for kind, (_, key, _) in KINDS.items():
         print(f"{kind}={default_for(key)}")
 
 
@@ -332,16 +357,75 @@ def apps_list(kind):
     if kind not in KINDS:
         return
     key = KINDS[kind][1]
-    rows = [(name.lower(), did, name) for did, (name, mimes) in desktop_entries().items() if key in mimes]
+    now = default_for(key)
+    rows = [(name.lower(), did, name) for did, (name, mimes, hidden) in desktop_entries().items() if key in mimes and (not hidden or did == now)]
     for _, did, name in sorted(rows):
         print(f"{did}|{name}")
+
+
+def terminals_list():
+    """The terminals installed, and the one in use when it is another command (typed with `end4pC "set terminal ..."`)."""
+    rows = {}
+    for d in APP_DIRS:
+        for path in glob.glob(os.path.join(d, "*.desktop")):
+            try:
+                with open(path, errors="ignore") as f:
+                    entry = f.read().split("\n[", 1)[0]
+            except OSError:
+                continue
+            get = lambda key: next(iter(re.findall(rf"^{key}=(.*)$", entry, re.M)), "")
+            command = get("Exec").split(" ")[0]
+            if "TerminalEmulator" in get("Categories").split(";") and command and get("NoDisplay") != "true":
+                rows.setdefault(command, get("Name") or command)
+    try:
+        with open(os.path.join(DATA, "end4pC", "config.json")) as f:
+            now = json.load(f).get("terminal", "")
+    except (OSError, ValueError):
+        now = ""
+    if now:
+        rows.setdefault(now, now)
+    for command, name in sorted(rows.items(), key=lambda r: r[1].lower()):
+        print(f"{command}|{name}")
+
+
+def drop_file_scheme():
+    """An app set for file:// links gets every local file GTK programs open, before the type is looked at: no choice would count."""
+    path = os.path.join(CONFIG, "mimeapps.list")
+    try:
+        with open(path, errors="surrogateescape") as f:
+            lines = f.readlines()
+    except OSError:
+        return
+    kept = [line for line in lines if not line.startswith("x-scheme-handler/file=")]
+    if kept != lines:
+        with open(path + ".new", "w", errors="surrogateescape") as f:
+            f.writelines(kept)
+        os.replace(path + ".new", os.path.realpath(path))
+
+
+def terminal_entry(desktop):
+    """xdg-open runs apps like Micro and Vim without the terminal they need: the user's own copy of their entry opens it (Terminal=false then)."""
+    path = next((p for p in (os.path.join(d, desktop) for d in APP_DIRS) if os.path.exists(p)), None)
+    if not path:
+        return
+    with open(path, errors="surrogateescape") as f:
+        entry, bar, actions = f.read().partition("\n[Desktop Action")
+    if not re.search(r"^Terminal=true\s*$", entry, re.M):
+        return
+    opener = os.path.join(os.path.dirname(os.path.abspath(__file__)), "open-default.sh")
+    entry = re.sub(r"^Terminal=true\s*$", "Terminal=false", entry, flags=re.M)
+    entry = re.sub(r"^Exec=", lambda _: f"Exec={opener} terminal ", entry, flags=re.M)
+    os.makedirs(APP_DIRS[0], exist_ok=True)
+    with open(os.path.join(APP_DIRS[0], desktop), "w", errors="surrogateescape") as f:
+        f.write(entry + bar + actions)
 
 
 def apps_set(kind, desktop):
     if kind not in KINDS or not desktop.endswith(".desktop"):
         return
-    for mime in KINDS[kind][0]:
-        run("xdg-mime", "default", desktop, mime)
+    drop_file_scheme()
+    terminal_entry(desktop)
+    run("xdg-mime", "default", desktop, *types_of(kind, desktop_entries().get(desktop, ("", (), False))[1]))
     if kind == "files":
         files_sync()
         chooser_sync()
@@ -514,6 +598,7 @@ def bundle():
     section("sys:mono", lambda: print("\n".join(ap.fonts(True))))
     for kind in KINDS:
         section("sys:app:" + kind, apps_list, kind)
+    section("terminal", terminals_list)
     section("sys:sink", audio_list, "sinks")
     section("sys:source", audio_list, "sources")
     section("sys:power", power_list)
@@ -527,6 +612,8 @@ def main(a):
         apps_get()
     elif a[:1] == ["--apps-list"] and len(a) > 1:
         apps_list(a[1])
+    elif a[:1] == ["--terminals-list"]:
+        terminals_list()
     elif a[:1] == ["--apps-set"] and len(a) > 2:
         apps_set(a[1], a[2])
     elif a[:1] == ["--chooser"] and len(a) > 1:

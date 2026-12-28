@@ -636,7 +636,9 @@ std::vector<Page> makePages() {
         {Split, "sys:app:video", "Video player", "Opens videos.", {}},
         {Split, "sys:app:music", "Music player", "Opens audio files.", {}},
         {Split, "sys:app:pdf", "PDF viewer", "Opens PDF documents.", {}},
-        {Split, "sys:app:text", "Text editor", "Opens plain text files.", {}},
+        {Split, "sys:app:text", "Text editor", "Opens text and code files.", {}},
+        {Split, "sys:app:archive", "Archives", "Opens zip, 7z, rar and tar files.", {}},
+        {Split, "terminal", "Terminal", "Opens with the terminal shortcut, and runs apps and commands that need one.", {}},
         {Text, "screenshotDir", "Screenshots folder", "Where screenshots are saved. Empty: Pictures/Screenshots."},
         {Toggle, "screenshotCopy", "Copy screenshots", "Also put each screenshot in the clipboard, ready to paste."},
         {Toggle, "screenshotWindows", "Select windows in snip", "Highlight windows under the pointer and browse regular and special workspaces with W."},
@@ -667,7 +669,6 @@ std::vector<Page> makePages() {
         {Choice, "language", "Language", "The language of the shell, of this window and of the lock screen. System language follows your session (LANG). A language that is not translated yet shows English. You can fix or add one in ~/.local/share/end4pC/i18n.", {{"", "System language"}, {"ar", "العربية"}, {"be", "Беларуская"}, {"ca", "Català"}, {"cs", "Čeština"}, {"de", "Deutsch"}, {"en", "English"}, {"es", "Español"}, {"fr", "Français"}, {"gl-ES", "Galego"}, {"he", "עברית"}, {"hu", "Magyar"}, {"it", "Italiano"}, {"ja", "日本語"}, {"ko", "한국어"}, {"nl", "Nederlands"}, {"nn", "Norsk nynorsk"}, {"pl", "Polski"}, {"pt-BR", "Português (Brasil)"}, {"ru", "Русский"}, {"sv", "Svenska"}, {"tr", "Türkçe"}, {"uk-UA", "Українська"}, {"vi", "Tiếng Việt"}, {"zh-Hans", "简体中文"}, {"zh-Hant", "繁體中文"}}},
         {Action, "langTemplate", "Translate", "Your language is missing or has mistakes? This opens its file in your text editor, ready to translate: the left side of each line is the English text, change only the right side. Save it and pick the language again to see it. With the system language in English the file is called translate-me.json; rename it to your language code (fr.json, ja.json...).", {}, 0, 100, 1, "Open file"},
         {Text, "preferredPlayer", "Preferred player", "The music player the bar and the player card follow first."},
-        {Text, "terminal", "Terminal", "Used to open apps and commands that need one."},
         {Choice, "clock24", "Clock format", "Choose 24-hour or 12-hour time for the bar, lock screen, and Fil3s file timestamps.", {{"1", "24-hour"}, {"0", "12-hour"}}},
         {Toggle, "clockDate", "Show the date", "The date next to the time in a horizontal bar."},
         {Text, "worldClocks", "World clocks", "Time zones for the World tab of the clock popup, separated by commas: Europe/Madrid, Asia/Tokyo. Type - for none. The names are in /usr/share/zoneinfo."},
@@ -781,7 +782,7 @@ std::vector<Page> makePages() {
         else if (pg.name == "Services") sections(pg, {{"weatherUnit", "Weather"}, {"updatesEnable", "Updates"}, {"lyricsProvider", "Lyrics"}, {"webappAdd", "Webapps"}, {"searchEngine", "Search"}, {"scoreOdds", "Score"}});
         // Every dropdown of System and the font of the shell has the same width: it must not depend on the options, which arrive later (the list of installed
         // fonts is read when the page opens), or the button grows when they do.
-        for (auto& r : pg.rows) if (r.kind == Split && (r.key.compare(0, 4, "sys:") == 0 || r.key == "fontFamily")) r.splitW = 280;
+        for (auto& r : pg.rows) if (r.kind == Split && (r.key.compare(0, 4, "sys:") == 0 || r.key == "fontFamily" || r.key == "terminal")) r.splitW = 280;
     }
     if (compositorName() != "Hyprland" && compositorName() != "Niri" && compositorName() != "MangoWC")
         for (auto& pg : p) std::erase_if(pg.rows, [](const Row& r) { return r.key == "borderColor"; });
@@ -1617,7 +1618,7 @@ void loadSystem() {
     }
     for (auto& pg : g.pages)
         for (auto& r : pg.rows) {
-            if (r.kind != Split || r.key.compare(0, 4, "sys:") != 0) continue;
+            if (r.kind != Split || (r.key.compare(0, 4, "sys:") != 0 && r.key != "terminal")) continue;
             r.opts.clear();
             for (const std::string& line : sec[r.key]) {
                 const size_t bar = line.find('|');
