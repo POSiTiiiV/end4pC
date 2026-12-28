@@ -204,7 +204,7 @@ Config sanitized(Config c) {
     c.barShadow = c.barShadow ? 1 : 0;
     c.dynamicIsland = c.dynamicIsland ? 1 : 0;
     c.islandClick = c.islandClick ? 1 : 0;
-    c.islandLyrics = c.islandLyrics ? 1 : 0;
+    if (c.islandLyrics < 0 || c.islandLyrics > 3) c.islandLyrics = 1;
     if (c.dashTabs.find_first_not_of("abcdefghijklmnopqrstuvwxyz,-") != std::string::npos) c.dashTabs.clear();
     if (c.lockAnimation != "none" && c.lockAnimation != "split_h" && c.lockAnimation != "split_v" && c.lockAnimation != "shape" && c.lockAnimation != "zoom") c.lockAnimation = "none";
     if (c.lockAnimationPace != "classic" && c.lockAnimationPace != "snappy") c.lockAnimationPace = "snappy";
@@ -1204,8 +1204,8 @@ std::string setConfig(App& app, const std::string& key, const std::string& value
         if (value != "0" && value != "1") return "value must be 0 or 1";
         next.islandClick = value == "1";
     } else if (key == "islandLyrics") {
-        if (value != "0" && value != "1") return "value must be 0 or 1";
-        next.islandLyrics = value == "1";
+        if (value.size() != 1 || value[0] < '0' || value[0] > '3') return "value must be 0 (nothing), 1 (lyrics), 2 (title and artist) or 3 (the same, scrolling)";
+        next.islandLyrics = value[0] - '0';
     } else if (key == "dynamicIsland") {
         if (value != "0" && value != "1") return "value must be 0 or 1";
         next.dynamicIsland = value == "1";

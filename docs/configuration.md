@@ -27,7 +27,9 @@ Wallpapers are read from `~/Pictures/Wallpapers` by default (Settings > Desktop)
 
 ### Presets
 
-**Settings > Appearance > Presets** has 26 ready-made looks (four Material ones first) beside the ones you save. A built-in one changes the bar, the colors, the dock and the shapes, never the wallpaper, the places of the desktop widgets or your personal settings. The look from before your very first preset is kept as **Before presets**, and **Undo last preset** goes back one step.
+**Settings > Appearance > Presets** has 26 ready-made looks (four Material ones first) beside the ones you save. A built-in one changes the bar, the colors, the dock and the shapes, never the wallpaper, the places of the desktop widgets or your personal settings. Features (the tabs of the dashboard and Tools, the app grid...) stay as you set them. A look of your own is saved as a preset, **My look** with the date and time, before another one replaces it, however many you try, and **Undo last preset** goes back one step.
+
+With **Colors from my wallpaper** on, a preset leaves the colors alone: they keep coming from the wallpaper, and only light or dark is the preset's.
 
 With **Presets change the windows** on (it is off at first) a preset also sets the rounding, gaps, borders and blur of Hyprland. That goes to a file of the shell's own, `~/.local/state/end4pC/hypr-look.lua`, which the shell's `hyprland/end4pC.lua` loads; nothing in `~/.config/hypr` is written, and turning it off deletes the file.
 
@@ -46,9 +48,9 @@ A preset is a small JSON file with settings of `config.json`; the ones it leaves
 
 ### Dynamic island and dashboard
 
-**Settings > Bar** has **Dynamic island**, **Expand island on click** (`islandClick`: open the card with a click instead of by resting on it) and **Lyrics in the island** (`islandLyrics`, on at first; songs are looked up at the lyrics source of Services). `dashTabs` is the order of the dashboard's tabs, `-name` hides one: `end4pC set dashTabs home,calendar,-weather`; `-` alone is the default order.
+**Settings > Bar** has **Dynamic island**, **Expand island on click** (`islandClick`: open the card with a click instead of by resting on it) and **Text in the island** (`islandLyrics`: 1 the lyrics, looked up at the lyrics source of Services; 2 title and artist; 3 the same, scrolling when it is too long; 0 nothing). `dashTabs` is the order of the dashboard's tabs, `-name` hides one: `end4pC set dashTabs home,calendar,-weather`; `-` alone is the default order. With the island the dashboard grows out of it; every other bar gets it as a card beside the bar (`Super+D` or `end4pC dashboard`).
 
-A tab of the dashboard takes the place of the popup that does the same: with the notch on the bar, its notification button, avatar and media widget (and the hot corners for them) open the Notifications, Controls and Media tabs, and the clock popup has no Pomodoro while there is a Focus tab. Hide a tab and its popup is back.
+A tab of the dashboard takes the place of the popup that does the same: the notification button, avatar and media widget of the bar (and the hot corners for them) open the Notifications, Controls and Media tabs, and the clock popup has no Pomodoro while there is a Focus tab. Hide a tab and its popup is back.
 
 ### Wallpaper collages
 

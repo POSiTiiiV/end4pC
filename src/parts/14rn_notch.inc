@@ -33,7 +33,9 @@ int notchTick(App& app, std::chrono::steady_clock::time_point now) {
     static bool playing = false;
     if (std::exchange(playing, app.musicStatus == "Playing") != (app.musicStatus == "Playing")) g_dm.nextPoll = {};  // (it was paused: where is it now?)
     std::string line;
-    if (app.cfg.islandLyrics && app.musicStatus == "Playing" && islandShowsMusic(app) && !islandShowsRec(app) && !app.musicTitle.empty()) {
+    const int words = app.cfg.islandLyrics;
+    if (words >= 2 && islandShowsMusic(app) && !islandShowsRec(app) && !app.musicTitle.empty()) line = app.musicTitle + (app.musicArtist.empty() ? "" : " – " + app.musicArtist);
+    if (words == 1 && app.musicStatus == "Playing" && islandShowsMusic(app) && !islandShowsRec(app) && !app.musicTitle.empty()) {
         const std::string key = app.musicTitle + "\x1f" + app.musicArtist;
         dashPlayerPoll(app, lines.empty() ? 3600000 : 4000);  // (only a song with lyrics is asked again and again)
         if (!g_dm.poll.valid() && !app.media.status.empty()) {  // (after the answer: it has the length)
@@ -54,10 +56,16 @@ int notchTick(App& app, std::chrono::steady_clock::time_point now) {
         }
     }
     static double wide = 0;  // the room the line asks for
-    if (line != N.line) {
-        N.old = std::exchange(N.line, line);
-        N.turn = g_animEnabled ? 0 : 1;
-        wide = 0;
+    static int shown = 0;
+    static std::chrono::steady_clock::time_point runAt{};
+    if (line != N.line || words != shown) {
+        if (line != N.line) {
+            N.old = std::exchange(N.line, line);
+            N.turn = g_animEnabled ? 0 : 1;
+        }
+        shown = words;
+        wide = N.run = N.off = 0;
+        runAt = now;
         if (!line.empty()) {
             cairo_surface_t* s = cairo_image_surface_create(CAIRO_FORMAT_A8, 1, 1);
             cairo_t* cr = mkcr(s);
@@ -65,11 +73,25 @@ int notchTick(App& app, std::chrono::steady_clock::time_point now) {
             int w = 0;
             pango_layout_get_pixel_size(L, &w, nullptr);
             wide = std::max(0.0, w + 2 * kNotchLinePad + 2 - kIslandGap);
+            if (words == 3 && g_animEnabled && pango_layout_is_ellipsized(L)) {
+                pango_layout_set_width(L, -1);
+                pango_layout_get_pixel_size(L, &w, nullptr);
+                N.run = w + 48;
+            }
             g_object_unref(L);
             cairo_destroy(cr);
             cairo_surface_destroy(s);
         }
         redraw = true;
+    }
+
+    if (N.run > 0 && !playing) runAt = now, redraw |= std::exchange(N.off, 0) != 0;  // (paused: back at its start)
+    else if (N.run > 0) {  // a pixel at a time, 30 a second, with a rest at the start
+        constexpr double kRest = 2, kSpeed = 30;
+        const double t = std::fmod(std::chrono::duration<double>(now - runAt).count(), kRest + N.run / kSpeed);
+        const double off = std::floor(std::max(0.0, t - kRest) * kSpeed);
+        redraw |= std::exchange(N.off, off) != off;
+        in(t < kRest ? kRest - t : 1 / kSpeed);
     }
 
     auto rings = notchRings(app);

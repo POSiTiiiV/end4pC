@@ -689,7 +689,7 @@ void drawIslandCard(App& app) {
     else setSource(cr, app.color("surface"), std::max(app.cfg.barOpacity, g_dash.on ? 94 : 0) / 100.0);  // (the dashboard covers widgets of the bar: they must not shine through)
     cairo_paint(cr);
     const double outA = 1 - std::clamp(t / 0.35, 0.0, 1.0);
-    if (outA > 0.01) {
+    if (outA > 0.01 && !C.loose) {
         PangoLayout* L = pango_cairo_create_layout(cr);
         cairo_save(cr);
         cairo_translate(cr, C.barOx, C.barOy);
@@ -813,6 +813,17 @@ bool islandBarBody(const Bar& bar, double& x0, double& x1) {
 struct IcPlace { bool ok = false, atBottom = false; int left = 0, edge = 0; };
 IcPlace islandPlace(App& app, Bar* bar) {
     IslandCard& C = app.ic;
+    C.loose = g_dash.on && !islandActive(app);
+    if (C.loose) {  // (no left margin: the compositor centers it in what the bar leaves free)
+        const double w = islandCardW(app), h = islandCardH(app);
+        C.surfW = static_cast<int>(kDashMaxW + 2 * (kIcOver + kIcRoom));
+        C.surfH = static_cast<int>(kDashMaxH + kIcOver + 2 * kIcRoom);
+        C.notch = false;
+        C.flip = app.cfg.barPosition == "bottom";
+        C.exp = {(C.surfW - w) / 2, C.flip ? C.surfH - kIcRoom - h : kIcRoom, w, h};
+        C.col = {(C.surfW - w * 0.4) / 2, C.flip ? C.surfH - kIcRoom - kBarHeight : kIcRoom, w * 0.4, kBarHeight};
+        return {true, C.flip, 0, static_cast<int>(kBarGap - kIcRoom)};
+    }
     double bx0 = 0, bx1 = 0;
     if (!islandBarBody(*bar, bx0, bx1)) return {};
     const bool split = app.cfg.barStyle == "split", atBottom = app.cfg.barPosition == "bottom";
@@ -838,7 +849,7 @@ IcPlace islandPlace(App& app, Bar* bar) {
 }
 
 void openIslandCard(App& app, Bar* bar) {
-    if (!bar || !hasSlot(*bar, "island") || !app.layerShell || !app.compositor || !app.shm) return;
+    if (!bar || (!hasSlot(*bar, "island") && !g_dash.on) || !app.layerShell || !app.compositor || !app.shm) return;
     IslandCard& C = app.ic;
     if (C.open()) return;
     const IcPlace at = islandPlace(app, bar);
@@ -850,10 +861,10 @@ void openIslandCard(App& app, Bar* bar) {
     attachScale(app, C.scale, C.surface, [&app] { drawIslandCard(app); });
     C.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, C.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-island-card");
     constexpr uint32_t kB = ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM, kT = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP, kL = ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT;
-    zwlr_layer_surface_v1_set_anchor(C.layer, (at.atBottom ? kB : kT) | kL);
+    zwlr_layer_surface_v1_set_anchor(C.layer, (at.atBottom ? kB : kT) | (C.loose ? 0 : kL));
     zwlr_layer_surface_v1_set_margin(C.layer, at.atBottom ? 0 : at.edge, 0, at.atBottom ? at.edge : 0, at.left);
     zwlr_layer_surface_v1_set_size(C.layer, C.surfW, C.surfH);
-    zwlr_layer_surface_v1_set_exclusive_zone(C.layer, -1);
+    zwlr_layer_surface_v1_set_exclusive_zone(C.layer, C.loose ? 0 : -1);
     zwlr_layer_surface_v1_set_keyboard_interactivity(C.layer, g_dash.on || g_icPowerMode ? ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND : ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
     islandRegion(app);
     popStart(C.anim);
@@ -907,7 +918,7 @@ void tickIslandCard(App& app, std::chrono::steady_clock::time_point now) {
     bool moving = false;
     if (popTick(C.anim, now, moving)) { closeIslandCard(app); return; }
     if (!popIsOut(C.anim)) {
-        if (!islandActive(app)) { g_icNotif = 0; g_icLive.active = false; retractIslandCard(app); return; }
+        if (islandActive(app) == C.loose) { g_icNotif = 0; g_icLive.active = false; retractIslandCard(app); return; }
         if (g_dash.on || g_icPowerMode) C.leaveAt = {};
         else if (islandNotifShown(app)) {
             const Notif* n = icNotifOf(app);

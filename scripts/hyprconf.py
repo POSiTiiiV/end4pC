@@ -202,7 +202,7 @@ def edit(sets, resets):
     look_forget(keys)
     for k, v in sets:  # Apply the values live, without waiting for a reload
         subprocess.run(["hyprctl", "eval", lua_line(k, v).strip()], capture_output=True)
-    if "input:accel_profile" in resets:
+    if "input:accel_profile" in resets or any(k.startswith("general:col:") for k in resets):
         # Hyprland's Lua API accepts named profiles but rejects its unset default.
         subprocess.run(["hyprctl", "reload"], capture_output=True)
 
@@ -236,6 +236,11 @@ def dump(keys):
             out = subprocess.run(["hyprctl", "getoption", key, "-j"], capture_output=True, text=True, timeout=3).stdout
             d = json.loads(out)
         except Exception:
+            continue
+        gradient = str(d.get("gradient", d.get("custom", ""))).split()  # "aarrggbb ... 0deg": a border, of which Settings shows the first color
+        if gradient:
+            argb = gradient[0].zfill(8)
+            print("%s=#%s%s" % (key, argb[2:], "" if argb[:2] == "ff" else argb[:2]))
             continue
         for t in ("bool", "int", "float", "str", "css"):  # css values are gaps, in the form "top right bottom left"
             if t in d:

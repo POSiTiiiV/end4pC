@@ -1386,22 +1386,7 @@ constexpr double kKbdRowH = 56, kKbdRowGap = 6, kKbdAddH = 48;
 
 constexpr int kKbdPickFit = 5;
 
-// The looks the popup of a widget offers: with the group styles the workspaces only have Dots and M3.
-std::vector<WidgetStyleOption> styleChoices(const App& app, const std::string& mod) {
-    std::vector<WidgetStyleOption> out = widgetStyleChoices(mod, sideBar(app));
-    if (groupSeparated(app.cfg)) return out;  // (Separated: every look of the widget)
-    if (mod == "notifications" && groupActive(app.cfg))
-        out.erase(std::remove_if(out.begin(), out.end(), [](const WidgetStyleOption& o) { return std::string(o.id) != "dot" && std::string(o.id) != "count"; }), out.end());
-    if (mod == "media" && groupActive(app.cfg))
-        out.erase(std::remove_if(out.begin(), out.end(), [](const WidgetStyleOption& o) { return std::string(o.id) != "progress" && std::string(o.id) != "plain"; }), out.end());
-    if (mod == "visualizer" && groupActive(app.cfg))
-        out.erase(std::remove_if(out.begin(), out.end(), [](const WidgetStyleOption& o) { return std::string(o.id) != "dots" && std::string(o.id) != "reflect"; }), out.end());
-    if (mod == "resources" && groupActive(app.cfg))
-        out.erase(std::remove_if(out.begin(), out.end(), [](const WidgetStyleOption& o) { return std::string(o.id) == "bars"; }), out.end());
-    if (mod == "workspaces" && groupActive(app.cfg))
-        out.erase(std::remove_if(out.begin(), out.end(), [](const WidgetStyleOption& o) { return std::string(o.id) != "gnome" && std::string(o.id) != "m3"; }), out.end());
-    return out;
-}
+std::vector<WidgetStyleOption> styleChoices(const App& app, const std::string& mod) { return widgetLookChoices(mod, sideBar(app), app.cfg.groupStyle); }
 constexpr double kStyleHeadH = 64, kStyleChipH = 48, kStyleChipGap = 8;
 constexpr double kDivSliderH = 58;
 bool clkIsDividerPick(const ClockPanel& P) { return P.styleMod.rfind("divider#", 0) == 0; }

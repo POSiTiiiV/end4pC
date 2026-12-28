@@ -2306,29 +2306,44 @@ PangoLayout* notchLayout(cairo_t* cr, const std::string& text, double maxW) {
     pango_font_description_free(fd);
     pango_layout_set_single_paragraph_mode(L, TRUE);
     pango_layout_set_ellipsize(L, PANGO_ELLIPSIZE_END);
-    pango_layout_set_width(L, static_cast<int>(maxW * PANGO_SCALE));
+    pango_layout_set_width(L, maxW < 0 ? -1 : static_cast<int>(maxW * PANGO_SCALE));
     pango_layout_set_text(L, text.c_str(), -1);
     return L;
 }
 double notchLineMax(const App& app) { return app.bars.empty() ? 280 : std::min(280.0, app.bars[0]->width / 6.0); }
-// The words that are sung, between x0 and x1: new ones come from below while the old ones leave at the top.
+// The words that are sung (or the title), between x0 and x1: new ones come from below while the old ones leave at the top.
 void notchLinePaint(cairo_t* cr, const App& app, double x0, double x1, double cy, double alpha) {
     if (x1 - x0 < 8) return;
     const double t = islandEase(std::clamp(g_notch.turn, 0.0, 1.0));
     cairo_save(cr);
     cairo_rectangle(cr, x0, cy - 13, x1 - x0, 26);
     cairo_clip(cr);
+    const bool runs = g_notch.run > 0;
+    if (runs) cairo_push_group(cr);
     for (const bool now : {false, true}) {
         const std::string& s = now ? g_notch.line : g_notch.old;
         const double a = now ? t : 1 - t;
         if (s.empty() || a < 0.01) continue;
-        PangoLayout* L = notchLayout(cr, s, notchLineMax(app));
+        PangoLayout* L = notchLayout(cr, s, runs && now ? -1 : notchLineMax(app));
         int w = 0, h = 0;
         pango_layout_get_pixel_size(L, &w, &h);
         setSource(cr, app.color("on_surface"), a * alpha);
-        cairo_move_to(cr, (x0 + x1 - w) / 2, cy - h / 2.0 + (now ? 14 * (1 - t) : -14 * t));
+        const double x = runs && now ? x0 - g_notch.off : (x0 + x1 - w) / 2, y = cy - h / 2.0 + (now ? 14 * (1 - t) : -14 * t);
+        cairo_move_to(cr, x, y);
         pango_cairo_show_layout(cr, L);
+        if (runs && now) { cairo_move_to(cr, x + g_notch.run, y); pango_cairo_show_layout(cr, L); }  // (the start again, behind its end)
         g_object_unref(L);
+    }
+    if (runs) {  // the ends fade out: the left one only once it has moved
+        cairo_pop_group_to_source(cr);
+        cairo_pattern_t* fade = cairo_pattern_create_linear(x0, 0, x1, 0);
+        const double edge = std::min(0.5, 14 / (x1 - x0));
+        cairo_pattern_add_color_stop_rgba(fade, 0, 0, 0, 0, 1 - std::clamp(g_notch.off / 8, 0.0, 1.0));
+        cairo_pattern_add_color_stop_rgba(fade, edge, 0, 0, 0, 1);
+        cairo_pattern_add_color_stop_rgba(fade, 1 - edge, 0, 0, 0, 1);
+        cairo_pattern_add_color_stop_rgba(fade, 1, 0, 0, 0, 0);
+        cairo_mask(cr, fade);
+        cairo_pattern_destroy(fade);
     }
     cairo_restore(cr);
 }

@@ -11,9 +11,11 @@
   presets.py --undo                      back to the look from before the last --apply (or --undo)
   presets.py --windows on|off            whether a preset also changes the windows (its "_hypr" part: rounding, gaps, border, blur). Off by default;
                                          turning it off puts the windows back (scripts/hyprconf.py --look-clear)
+  presets.py --colors own|preset         own: a preset leaves the colors alone, they keep coming from the wallpaper (--undo still brings back a whole look)
   presets.py --import FILE|NAME          make a preset out of one of the older shell (end4-pC): a file, or the name of one in the community
                                          collection, which is downloaded. Prints the new name, then a line for each thing not carried over
   presets.py --community                 the presets of that collection: name TAB author
+  presets.py --preview NAME              downloads the picture of one of them and prints where it is (Settings shrinks it and removes it)
 
 Presets live in ~/.local/share/end4pC/presets/NAME.json, the ones that come with the shell in the project's presets/ folder (a file of yours with the
 same name wins; they can not be changed or deleted). presets/bars/ has styles for the bar alone, one is applied with --apply bars/NAME. A preset may have only some of the settings: the others stay as they are. Only the look is saved: what belongs to this machine or to the person
@@ -40,6 +42,9 @@ PROJECT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILTIN = PROJECT + "/presets"
 UNDO = STATE + "/end4pC/preset-undo.json"
 WINDOWS = DATA + "/end4pC/preset-windows"  # this file exists: presets change the windows too
+OWN_COLORS = DATA + "/end4pC/preset-own-colors"  # this file exists: presets leave the colors to the wallpaper
+COLORS = {"theme", "themePrimary", "themeSecondary", "themeTertiary", "accent", "colorScheme"}
+APPLIED = STATE + "/end4pC/preset-applied.json"  # what the last preset set
 LOOK = os.path.expanduser("~/.local/state/end4pC/hypr-look.lua")  # written by scripts/hyprconf.py --look
 WALLPAPER_FILE = STATE + "/end4pC/wallpaper.txt"
 WIDGETS = ["todo", "weather", "player", "resources", "calendar", "clock", "usercard", "image", "timercards"]  # Each widget keeps its state in ~/.local/state/end4pC/NAME.txt
@@ -54,6 +59,7 @@ EXCLUDE = {
     "lyricsProvider", "aiClaude", "aiCodex", "aiCodexResetFormat", "avatarPath", "avatarPicture", "dockPinned",
     "trayExceptions", "barScreens", "widgetScreen",
     "displayName", "scoreSite", "scoreOdds",
+    "dashTabs", "hiddenToolsTabs", "toolsTabOrder", "launcherGrid", "launcherFiles", "islandClick", "islandLyrics", "wallpaperDir", "videoDir",
 }
 
 # The "_hypr" part of a preset: Hyprland's option, and the range of the number (none: a color, #rrggbb or #rrggbbaa).
@@ -209,6 +215,24 @@ def cmd_windows(value: str) -> int:
     return 0
 
 
+def cmd_colors(value: str) -> int:
+    if value != "own":
+        if os.path.exists(OWN_COLORS):
+            os.remove(OWN_COLORS)
+        return 0
+    os.makedirs(os.path.dirname(OWN_COLORS), exist_ok=True)
+    open(OWN_COLORS, "w").close()
+    cfg = read_config()
+    if cfg.get("theme") or cfg.get("accent") or cfg.get("colorScheme") == "scheme-monochrome":  # colors that do not come from the wallpaper
+        cfg.update(theme="", accent="")
+        if cfg.get("colorScheme") == "scheme-monochrome":
+            cfg["colorScheme"] = "scheme-tonal-spot"
+        write_config(CONFIG, cfg)
+        time.sleep(0.8)  # (as in apply)
+        ipc("applytheme ")
+    return 0
+
+
 def snapshot(description: str) -> dict:
     cfg = read_config()
     data = {k: v for k, v in cfg.items() if k not in EXCLUDE and not k.startswith("prefix")}
@@ -336,12 +360,21 @@ def open_widgets(widgets: dict, todo: list, gliding: set) -> None:
 
 
 def keep_look() -> None:
-    """Before a preset changes anything: the present look for --undo, and the very first time also as a preset of its own."""
-    look = snapshot("The look from before the first preset")
+    """Before a preset changes anything: the present look for --undo, and as a preset too when it is your own (not just what the last preset set)."""
+    look = snapshot("Your own look from before you tried presets")
     look["_preset"]["exact"] = True
-    first = preset_path("Before presets")
-    if not os.path.exists(UNDO) and not os.path.exists(first):
-        write_json(first, look)
+    try:
+        with open(APPLIED, encoding="utf-8") as f:
+            applied = json.load(f)
+    except (OSError, ValueError):
+        applied = None
+    if applied is None or any(look.get(k, v) != v for k, v in applied.items()):
+        name = first = time.strftime("My look (%d %b, %H.%M)")
+        n = 1
+        while os.path.exists(preset_path(name)):
+            n += 1
+            name = f"{first} {n}"
+        write_json(preset_path(name), look)
     write_json(UNDO, look)
 
 
@@ -374,13 +407,14 @@ def apply(preset: dict) -> None:
     cfg = read_config()
     if meta.get("exact"):  # the whole look: a setting that was not in the file then goes back to its default
         cfg = {k: v for k, v in cfg.items() if k in EXCLUDE or k.startswith("prefix")}
-    for key, value in preset.items():
-        if key not in EXCLUDE and not key.startswith("_"):
-            cfg[key] = value
+    own_colors = os.path.exists(OWN_COLORS) and not meta.get("exact")
+    applied = {k: v for k, v in preset.items() if k not in EXCLUDE and not k.startswith("_") and not (own_colors and k in COLORS)}
+    cfg.update(applied)
     write_config(CONFIG, cfg)
+    write_json(APPLIED, applied)
     if "positions" in meta:  # a bar style (presets/bars): no colors, windows or wallpaper to set
         return
-    set_windows(preset.get("_hypr", {}), bool(meta.get("exact")))
+    set_windows({k: v for k, v in preset.get("_hypr", {}).items() if not (own_colors and isinstance(v, str))}, bool(meta.get("exact")))
     wallpaper = meta.get("wallpaper", "")
     video = meta.get("video", "")
     if not video and "/video-stills/" in wallpaper:  # (saved before presets knew about videos: the still remembers its video)
@@ -428,13 +462,13 @@ def loads(raw: bytes) -> dict:
     return data
 
 
-def download(path: str) -> bytes:
+def download(path: str, limit: int = MAX_FILE) -> bytes:
     request = urllib.request.Request(COMMUNITY + urllib.parse.quote(path), headers={"User-Agent": "end4pC"})
     with urllib.request.urlopen(request, timeout=15) as r:
         if not r.geturl().startswith(COMMUNITY):
             raise ValueError("the download leads to another address")
-        raw = r.read(MAX_FILE + 1)
-    if len(raw) > MAX_FILE:
+        raw = r.read(limit + 1)
+    if len(raw) > limit:
         raise ValueError("the file is too big")
     return raw
 
@@ -670,6 +704,22 @@ def cmd_community() -> int:
     return 0
 
 
+def cmd_preview(name: str) -> int:
+    folder = os.path.join(os.path.dirname(COMMUNITY_CACHE), "community-previews")
+    try:
+        if name not in community():
+            raise ValueError("no such community preset")
+        raw = download("HEAD/presets/%s/preview.png" % name, 8 * 1024 * 1024)
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, name + ".full"), "wb") as f:
+            f.write(raw)
+    except (OSError, ValueError, http.client.HTTPException) as e:
+        print("no preview: %s" % e, file=sys.stderr)
+        return 1
+    print(f.name)
+    return 0
+
+
 def main() -> int:
     args = sys.argv[1:]
     if not args:
@@ -691,10 +741,14 @@ def main() -> int:
         return cmd_apply(rest[0])
     if action == "--undo":
         return cmd_undo()
+    if action == "--colors" and rest:
+        return cmd_colors(rest[0])
     if action == "--windows" and rest:
         return cmd_windows(rest[0])
     if action == "--import" and rest:
         return cmd_import(rest[0])
+    if action == "--preview" and rest:
+        return cmd_preview(rest[0])
     if action == "--community":
         return cmd_community()
     print(__doc__)

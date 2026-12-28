@@ -251,6 +251,7 @@ struct NotchRing { const char *icon, *role; double part; };
 struct Notch {
     std::string line, old;                     // the words that are sung, and the ones before them
     double turn = 1, lineW = 0, lineV = 0;     // turn 0..1: from the old words to the new ones; the room they take now
+    double run = 0, off = 0;                   // a title too long for its room: the way it scrolls before it starts again (0: it stands still), and where it is
     double open = 1, look = 0;                 // the eyes: how far they are open, and where they look
     std::vector<NotchRing> rings;              // a timer, the stopwatch, a recording
     double ringsW = 0, ringsV = 0;

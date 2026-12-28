@@ -314,11 +314,10 @@ bool dashKey(App& app, uint32_t key) {
     return false;
 }
 
-// Opens the dashboard (or turns the small card that is open into it). False: this bar has no notch to grow.
+// Opens the dashboard: the notch grows into it (or the small card that is open), a bar without one gets it as a card beside it. False: there is no bar.
 bool dashOpen(App& app, const std::string& tab, Bar* bar) {
-    if (!islandActive(app)) return false;
     if (!bar) bar = app.ic.open() ? app.ic.bar : mainBar(app);
-    if (!bar || !hasSlot(*bar, "island")) return false;
+    if (!bar || (islandActive(app) && !hasSlot(*bar, "island"))) return false;
     if (!tab.empty() && g_dash.on) dashSelect(app, tab);
     else if (!tab.empty()) g_dash.tab = tab;
     IslandCard& C = app.ic;
@@ -340,9 +339,8 @@ bool dashOpen(App& app, const std::string& tab, Bar* bar) {
     syncCatcher(app);
     return true;
 }
-// Is there a dashboard, with this tab in it?
+// Does the dashboard have this tab?
 bool dashHas(const App& app, const char* tab) {
-    if (!islandActive(app)) return false;
     for (const DashTab* t : dashShown(app.cfg.dashTabs)) if (std::string(t->id) == tab) return true;
     return false;
 }
@@ -360,15 +358,15 @@ std::string dashCommand(App& app, const std::string& a) {
         for (const DashTab& t : dashAllTabs()) out += std::string(t.id) + "\n";
         return out;
     }
-    if (a.empty() || a == "toggle") { if (open) retractIslandCard(app); else if (!dashOpen(app)) return "the dashboard needs the notch (bar style island or split)"; }
+    if (a.empty() || a == "toggle") { if (open) retractIslandCard(app); else if (!dashOpen(app)) return "there is no bar to open it from"; }
     else if (a == "close") { if (open) retractIslandCard(app); }
-    else if (a == "open") { if (!dashOpen(app)) return "the dashboard needs the notch (bar style island or split)"; }
+    else if (a == "open") { if (!dashOpen(app)) return "there is no bar to open it from"; }
     else {
         bool known = false;
         for (const DashTab& t : dashAllTabs()) known = known || a == t.id;
         if (!known) return "no such tab: " + a;
         if (open && a == dashTab(app).id) retractIslandCard(app);
-        else if (!dashOpen(app, a, nullptr)) return "the dashboard needs the notch (bar style island or split)";
+        else if (!dashOpen(app, a, nullptr)) return "there is no bar to open it from";
     }
     return app.ic.open() && g_dash.on && !popIsOut(app.ic.anim) ? "open" : "closed";
 }

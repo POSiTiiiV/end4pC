@@ -9,6 +9,7 @@
 #include "clipboard.h"
 #include "textsel_pango.h"
 #include "settingsearch.h"
+#include "widgetlooks.h"
 #include <fcntl.h>
 #include <sys/file.h>
 #include <sys/wait.h>
@@ -310,6 +311,8 @@ std::vector<Row> hyprRows() {
         {Slider, "hypr:decoration:shadow:range", "Shadow range", "How far the shadow spreads.", {}, 1, 60, 1, "px"},
         {Toggle, "hypr:decoration:dim_inactive", "Dim inactive windows", "Make the windows without focus darker."},
         {Slider, "hypr:decoration:dim_strength", "Dim strength", "How dark they get.", {}, 0, 100, 5, "%"},
+        {Text, "hypr:general:col:active_border", "Active border color", "A fixed color for the border of the focused window, like #7aa2f7. Two more digits make it see-through. Empty: the one of your Hyprland config."},
+        {Text, "hypr:general:col:inactive_border", "Inactive border color", "The same for the other windows."},
         {Toggle, "borderColor", "Palette border colors", "Color the window borders from the wallpaper palette. They change with it."},
         {Swatch, "borderActive", "Active border", "Color of the focused window's border.", {{"primary", "Primary"}, {"secondary", "Secondary"}, {"tertiary", "Tertiary"}, {"primary_container", "Primary container"}, {"secondary_container", "Secondary container"}, {"tertiary_container", "Tertiary container"}, {"outline", "Outline"}, {"outline_variant", "Outline variant"}}},
         {Slider, "borderActiveOpacity", "Active border opacity", "How strong the focused border is.", {}, 0, 100, 5, "%"},
@@ -424,9 +427,10 @@ std::vector<Page> makePages() {
           {"scheme-fidelity", "Fidelity"}, {"scheme-fruit-salad", "Fruit Salad"}, {"scheme-monochrome", "Monochrome"},
           {"scheme-rainbow", "Rainbow"}, {"scheme-vibrant", "Vibrant"}, {"scheme-smart", "Smart"}}},
         {Accent, "accent", "Accent color", "Colors taken from your wallpaper. Pick one and the whole palette is built around it, or pick any color on screen. Neutral then uses Tonal Spot."},
+        {Text, "accent", "Custom accent color", "Or type your own color, like #4cc2ff, and press Enter. Empty: from the wallpaper."},
         {Choice, "uiBackground", "UI background", "Themed follows the wallpaper colors. OLED turns the surfaces black.", {{"themed", "Themed"}, {"oled", "OLED"}}},
         {Choice, "uiBackground", "UI background", "Themed follows the wallpaper colors. White turns the main surfaces white.", {{"themed", "Themed"}, {"white", "White"}}},
-        {Slider, "barOpacity", "Transparency", "How see-through the bar and the panels are. The blur behind them shows through.", {}, 0, 100, 5, "%"},
+        {Slider, "barOpacity", "Transparency", "How see-through the bar and the panels are. The blur behind them shows through.", {}, 0, 100, 1, "%"},
         {Split, "fontFamily", "Font", "The font of the whole shell, like Google Sans Flex. Pick one of the installed fonts, or the system default.", {}},
         {Slider, "fontWeightText", "Text weight", "How heavy the normal text is, with a variable font like Google Sans Flex. 450 is the default.", {}, 300, 700, 10, ""},
         {Slider, "fontWeightTitle", "Title weight", "How heavy bold text and titles are. 550 is the default.", {}, 400, 900, 10, ""},
@@ -440,11 +444,12 @@ std::vector<Page> makePages() {
         {Swatch, "themeTertiary", "Tertiary color", "The third accent: small details and contrast.", {}},
         {Text, "presetSave", "Save the current look", "A name, and after a comma a description. Press Enter to save. The same name overwrites that preset."},
         {Action, "presetUndo", "Undo last preset", "Back to the look from before the last preset. Press it again to go forward.", {}, 0, 100, 1, "Undo"},
+        {Toggle, "presetOwnColors", "Colors from my wallpaper", "A preset changes the bar, the shapes and the layout, and the colors keep coming from your wallpaper instead of the theme of the preset. Light or dark is still the preset's.", {}},
         {Toggle, "presetWindows", "Presets change the windows", "Many presets also have a rounding, gaps, borders and a blur for the windows. They are kept in a file of the shell's own: your Hyprland files stay as they are, and turning this off puts the windows back."},
         {PresetCards, "presets", "Presets", "Click one to apply it. Yours keep the look and the wallpaper; hover them to overwrite or delete them. The built-in ones never change the wallpaper, the desktop widgets or your personal settings."},
-        {Action, "communityLoad", "Community presets", "Looks people made for the older end4-pC shell. The list is loaded from GitHub when you press the button.", {}, 0, 100, 1, "Show list"},
+        {Action, "communityLoad", "Community presets", "Looks people made for the older end4-pC shell. The list and the previews are loaded from GitHub when you press the button.", {}, 0, 100, 1, "Show list"},
         {Text, "communitySearch", "Search the community presets", "A name or an author."},
-        {CommunityList, "community", "Community presets", "Click one to download it and add it to your presets, as far as this shell can do the same. Pictures are not downloaded."},
+        {CommunityList, "community", "Community presets", "Click one to download it and add it to your presets, as far as this shell can do the same. The previews come from GitHub too, as you scroll. Wallpapers are not downloaded."},
         {Toggle, "templateKitty", "Kitty", "The shell's colors for kitty, in the same file the original end4-pC setup uses. The include line is added to kitty.conf if it is missing, and open windows follow at once.", {}},
         {Toggle, "templateFoot", "Foot", "The shell's colors for foot: foot.ini's include line is pointed at the theme foot itself ships for the shell's theme (in /usr/share/foot/themes), so changing the theme in the shell changes foot's too. Themes foot has no file for (Everforest, your own) leave foot.ini alone. The old foot.ini is kept once as foot.ini.end4pC-backup, and open windows follow at once.", {}},
         {Toggle, "templateKde", "KDE", "A color scheme named End4pC for Plasma and the KDE apps, made from the shell's colors and applied at once.", {}},
@@ -454,7 +459,7 @@ std::vector<Page> makePages() {
         {Choice, "barPosition", "Position", "Which edge of the screen the bar sits on.", {{"top", "Top"}, {"bottom", "Bottom"}, {"left", "Left"}, {"right", "Right"}}},
         {PresetCards, "barPresets", "Bar styles", "Ready-made bars for the edge it sits on now: the shape, the widgets and their order. Colors, wallpaper and everything else stay. Undo in Appearance, Presets brings the old bar back."},
         {Choice, "barStyle", "Style", "Shape of the bar.", {{"panel", "Panel"}, {"float", "Float"}, {"island", "Island"}, {"hug", "Hug"}, {"notch", "Notch"}, {"split", "Split hug"}}},
-        {Slider, "notchWidth", "Notch width", "How wide the Notch bar is, as a share of the screen. 0 makes it only as wide as its widgets need.", {}, 0, 100, 5, "%"},
+        {Slider, "notchWidth", "Notch width", "How wide the Notch bar is, as a share of the screen. 0 makes it only as wide as its widgets need.", {}, 0, 100, 1, "%"},
         {Slider, "islandRounding", "Island rounding", "How round the corners of each island are, as a share of its height. 50 makes them fully round.", {}, 0, 50, 1, "%"},
         {Toggle, "dynamicIsland", "Dynamic island", "A small island in the middle of the bar that replaces the avatar, the clock and the media widget: the avatar and the time, or the cover and a visualizer while music plays. Island and Split hug bars only.", {}},
         {Choice, "groupStyle", "Group style", "How the widgets sit on the bar. Free: each widget has its own look, as you set it in Widgets. The others put every widget on a cell of the bar (Pills: one chain per zone; Separated: a pill each; Transparent: no cells). Their widgets use a look without frame, and the look can not be changed from the popups of the bar, except in Separated: there you can pick any look from them.", {{"free", "Free"}, {"transparent", "Transparent"}, {"pills", "Pills"}, {"separated", "Separated"}}},
@@ -462,7 +467,7 @@ std::vector<Page> makePages() {
         {Text, "groupColor", "Custom group color", "Or type your own color, like #1e1e2e, and press Enter. Type - for the default."},
         {Action, "groupLooksReset", "Widget looks", "Back to the looks the Separated style gives the widgets, undoing the ones picked from their popups in the bar.", {}, 0, 100, 1, "Reset"},
         {Toggle, "islandClick", "Expand island on click", "The island opens when you click it instead of when the pointer rests on it.", {}},
-        {Toggle, "islandLyrics", "Lyrics in the island", "The line that is sung shows in the closed island. Songs are looked up at the lyrics source of Services.", {}},
+        {Choice, "islandLyrics", "Text in the island", "What the closed island shows while music plays. Lyrics: the line that is sung, looked up at the lyrics source of Services. Scrolling title: moves only when it is too long to fit.", {{"1", "Lyrics"}, {"2", "Title and artist"}, {"3", "Scrolling title"}, {"0", "Nothing"}}},
         {Choice, "barScreens", "Bar on screens", "Which screens get the bar. The other ones keep their wallpaper but have no bar.", {}},
         {Toggle, "barShadow", "Bar shadow", "A soft shadow under the bar, in every style. With the bar background off, the widgets keep their own shadow.", {}},
         {Toggle, "barBackground", "Bar background", "Turn it off to hide the bar's background: only the widgets stay, floating over the desktop.", {}},
@@ -476,6 +481,8 @@ std::vector<Page> makePages() {
         {Slider, "groupSpacing", "Spacing", "The space between the cells of the bar. 2 px by default.", {}, 2, 6, 1, "px"},
         {Slider, "sideBarSpacing", "Spacing", "The space between the widgets of the bar. 4 px by default.", {}, 0, 24, 1, "px"},
         {Widgets, "layoutEditor", "Widgets", "Drag a widget to move it between the left, center and right of the bar (top, middle and bottom in a vertical one). Right-click one to hide it, or drop it on Hidden."},
+        {Choice, "dividerStyle", "Dividers", "How the dividers between the widgets look. Right-click one on the bar to change only that one.", {{"line", "Line"}, {"dot", "Dot"}, {"space", "Space"}, {"slash", "Slash"}, {"backslash", "Backslash"}}},
+        {Slider, "dividerSpacing", "Space around dividers", "The extra room on both sides of a divider.", {}, 0, 24, 1, "px"},
         {Choice, "workspaceStyle", "Workspaces", "Icons, numbered squares, dots, a pill, ticks or numbered rings.", {{"icons", "Icons"}, {"default", "Squares"}, {"gnome", "Dots"}, {"pill", "Pill"}, {"bar", "Bars"}, {"ring", "Rings"}, {"m3", "M3"}}},
         {Choice, "workspaceStyle", "Workspaces", "Dots or M3: the group styles use these two.", {{"gnome", "Dots"}, {"m3", "M3"}}},
         {Choice, "workspaceNumbers", "Numbers style", "How the workspaces are numbered: 1 2 3, Roman numerals (I II III) or Chinese characters (一 二 三). Only the looks that show numbers.", {{"normal", "Normal"}, {"roman", "Roman"}, {"han", "Han chars"}}},
@@ -642,6 +649,7 @@ std::vector<Page> makePages() {
         {Slider, "notificationTimeout", "Popup time", "How long a popup stays on screen.", {}, 1000, 10000, 500, "ms"},
         {Choice, "notificationPosition", "Popup position", "Where the notification popups appear.",
          {{"top_left", "Top left"}, {"top_center", "Top center"}, {"top_right", "Top right"}, {"bottom_left", "Bottom left"}, {"bottom_center", "Bottom center"}, {"bottom_right", "Bottom right"}, {"widget", "Follow Notifications widget"}}},
+        {Swatch, "notificationShape", "Icon shape", "The shape behind the icon of a notification.", cwpShapeOpts()},
         {Toggle, "notificationAppIcons", "App icons", "A notification without a picture shows the icon of the app that sent it, instead of a symbol."},
         {Toggle, "conflictCheck", "Look for conflicting programs", "At the first start of a session, look for other bars, notification daemons or wallpaper programs that fight with end4pC, and offer to close them. You can also run it by hand with: end4pC conflicts", {}},
         {Net, "net:wifiAbsent", "No Wi-Fi card found", "This computer has no Wi-Fi card, or NetworkManager is not running.", {}, 0, 100, 1, "wi-fi-router-round"},
@@ -680,6 +688,7 @@ std::vector<Page> makePages() {
         {Choice, "wallpaperTransition", "Wallpaper transition", "How a new wallpaper replaces the old one.",
          {{"none", "None"}, {"fade", "Fade"}, {"wipe", "Wipe"}, {"circle", "Circle"}, {"slide", "Slide"}, {"blinds", "Blinds"}, {"diamond", "Diamond"}, {"split", "Split"}, {"ripple", "Ripple"}, {"dissolve", "Dissolve"}, {"glitch", "Glitch"}, {"random", "Random"}}},
         {Slider, "wallpaperTransitionMs", "Transition length", "How long the transition lasts.", {}, 100, 1500, 50, "ms"},
+        {Swatch, "selectorShape", "Selector shape", "The shape in the header of the wallpaper selector.", cwpShapeOpts()},
         {Text, "wallpaperDir", "Wallpaper folder", "Where the wallpaper selector looks for images."},
         {Text, "videoDir", "Video wallpaper folder", "Where the wallpaper selector looks for video wallpapers. They play with mpvpaper."},
         {Toggle, "videoPauseFullscreen", "Pause the video under fullscreen windows", "The video wallpaper stops while a window covers the screen, so it does not use the GPU for nothing."},
@@ -756,8 +765,14 @@ std::vector<Page> makePages() {
     for (auto& pg : p) {
         if (pg.name == "General") sections(pg, {{"language", "Language"}, {"preferredPlayer", "Apps"}, {"clock24", "Time"}, {"volumeMax", "Audio"}, {"batteryLow", "Battery"}});
         else if (pg.name == "Appearance") sections(pg, {{"colorMode", "Colors"}, {"fontFamily", "Font & Icons"}, {"theme", "Themes"}, {"presetSave", "Presets"}, {"templateKitty", "Templates"}});
-        else if (pg.name == "Bar") sections(pg, {{"barPosition", "Position & Style"}, {"layoutFor", "Widgets"}, {"workspaceStyle", "Workspaces"}, {"networkAlways", "Network"}, {"mediaHorizontalStyle", "Player"}, {"notificationPanelPosition", "Notifications"}, {"privacyAlways", "Privacy"}, {"quick:picker", "Quick actions"}, {"trayPinDefault", "Tray"}, {"batteryPercent", "Battery"}, {"resCpu", "Resources"}, {"aiClaude", "AI usage"}});
-        else if (pg.name == "Hyprland") sections(pg, {{"mon:map", "Displays"}, {"hypr:general:layout", "Layout"}, {"hypr:input:kb_layout", "Keyboard"}, {"hypr:input:sensitivity", "Mouse"}, {"hypr:input:touchpad:natural_scroll", "Touchpad"}, {"idle:lock", "Idle"}, {"hypr:decoration:rounding", "Look"}, {"borderColor", "Borders"}, {"hypr:animations:enabled", "Animations"}, {"hypr:general:resize_on_border", "Windows"}, {"hypr:misc:focus_on_activate", "Misc"}, {"rule:add", "Rules"}});
+        else if (pg.name == "Bar") {
+            std::vector<Row> looks;
+            for (const WidgetStyleSet& w : widgetStyleSets())  // (their looks come with the bar in use: loadLooks; workspaces and resources have a row of their own)
+                if (std::string(w.mod) != "workspaces" && std::string(w.mod) != "resources") looks.push_back({Split, std::string("look:") + w.mod, w.title, "Pick a look for this widget"});
+            pg.rows.insert(std::find_if(pg.rows.begin(), pg.rows.end(), [](const Row& r) { return r.key == "dividerStyle"; }), looks.begin(), looks.end());
+            sections(pg, {{"barPosition", "Position & Style"}, {"layoutFor", "Widgets"}, {"look:clock", "Widget looks"}, {"workspaceStyle", "Workspaces"}, {"networkAlways", "Network"}, {"mediaHorizontalStyle", "Player"}, {"notificationPanelPosition", "Notifications"}, {"privacyAlways", "Privacy"}, {"quick:picker", "Quick actions"}, {"trayPinDefault", "Tray"}, {"batteryPercent", "Battery"}, {"resCpu", "Resources"}, {"aiClaude", "AI usage"}});
+        }
+        else if (pg.name == "Hyprland") sections(pg, {{"mon:map", "Displays"}, {"hypr:general:layout", "Layout"}, {"hypr:input:kb_layout", "Keyboard"}, {"hypr:input:sensitivity", "Mouse"}, {"hypr:input:touchpad:natural_scroll", "Touchpad"}, {"idle:lock", "Idle"}, {"hypr:decoration:rounding", "Look"}, {"hypr:general:col:active_border", "Borders"}, {"hypr:animations:enabled", "Animations"}, {"hypr:general:resize_on_border", "Windows"}, {"hypr:misc:focus_on_activate", "Misc"}, {"rule:add", "Rules"}});
         else if (pg.name == "Niri") sections(pg, {{"niri:gaps", "Layout"}, {"niri:radius", "Windows"}, {"niri:follow", "Behavior"}, {"niri:repeatDelay", "Input"}, {"niriReset", "Reset"}});
         else if (pg.name == "Mango") sections(pg, {{"mango:gapsIn", "Layout"}, {"mango:radius", "Windows"}, {"mango:follow", "Behavior"}, {"mango:anim", "Animations"}, {"mango:repeatDelay", "Input"}, {"mango:cursorSize", "Cursor"}, {"mangoReset", "Reset"}});
         else if (pg.name == "Desktop") sections(pg, {{"wallpaperTransition", "Wallpaper"}, {"centeredWallpaper", "Centered wallpaper"}, {"collageMonitor", "Multiple wallpapers"}, {"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}});
@@ -963,6 +978,36 @@ void loadMonitorCollageSettings() {
     g.val["collageOverride"] = override;
 }
 
+// The look every widget has on the bar in use, and the ones it can have there (the same rules as rawWidgetStyle and widgetStyle in the shell).
+void loadLooks(const std::string& t) {
+    const std::string group = g.val["groupStyle"], clock = ",clock=" + jsonString(t, "barClock", "pill");
+    const bool side = g.val["barPosition"] == "left" || g.val["barPosition"] == "right", grouped = !side && group != "free";
+    const std::string own = !side && group == "separated" ? "," + jsonString(t, "groupLooks", "") : "";
+    const std::string looks = side ? "," + jsonString(t, "sideWidgetStyles", "") + clock : clock + "," + jsonString(t, "widgetStyles", "");
+    for (auto& pg : g.pages)
+        for (auto& r : pg.rows) {
+            if (!r.key.starts_with("look:")) continue;
+            const std::string mod = r.key.substr(5), tag = "," + mod + "=";
+            const auto valid = widgetStyleChoices(mod, side);
+            const auto find = [&](const std::string& list) {
+                for (size_t at = list.find(tag); at != std::string::npos; at = list.find(tag, at + 1)) {
+                    const std::string id = list.substr(at + tag.size(), list.find(',', at + 1) - at - tag.size());
+                    if (std::any_of(valid.begin(), valid.end(), [&](const WidgetStyleOption& o) { return id == o.id; })) return id;
+                }
+                return std::string();
+            };
+            std::string id = find(own);
+            if (id.empty()) {
+                id = find(looks);
+                if (id.empty()) id = valid.front().id;
+                if (grouped && !(groupKeepsM3(mod) && id == "m3")) id = groupMappedStyle(mod, id);
+            }
+            g.val[r.key] = id;
+            r.opts.clear();
+            for (const WidgetStyleOption& o : widgetLookChoices(mod, side, group)) r.opts.push_back({o.id, o.label});
+        }
+}
+
 void loadConfig() {
     const std::string t = readFile(configPath());
     g.val["hotCornerActions"].clear();
@@ -1055,6 +1100,7 @@ void loadConfig() {
     g.val.insert({"fakeRoundingSize", "0"});
     g.val.insert({"centeredWallpaper", "0"});
     g.val.insert({"centeredWallpaperShape", "Cookie7Sided"});
+    for (const char* k : {"notificationShape", "selectorShape"}) g.val.insert({k, "Cookie9Sided"});
     g.val.insert({"centeredWallpaperSize", "400"});
     g.val.insert({"centeredWallpaperColor", "primary_container"});
     g.val["collage"] = "0";
@@ -1173,6 +1219,7 @@ void loadConfig() {
         const size_t b = t.find(key), e = b == std::string::npos ? b : t.find('}', b);
         g.otherLayout = e == std::string::npos ? "" : t.substr(b, e - b);
     }
+    loadLooks(t);
     loadWidgetStates();
     if (g.focusRow < 0) g.configStamp = mtimeOf(configPath());
     const std::string st = g.val.count("iconStyle") ? g.val["iconStyle"] : "broken";
@@ -1450,10 +1497,16 @@ void loadHypr() {
 }
 
 void hyprSend(const std::string& key, const std::string& ui) {
-    g.val[key] = ui;
+    const std::string old = std::exchange(g.val[key], ui);
     if (key == "hypr:animPreset") { spawn({"python3", scriptPath("hyprconf.py"), "--anim-preset", ui}); g.val["hypr:animations:enabled"] = ui == "off" ? "0" : "1"; return; }
     const int fac = hyprFactor(key);
     std::string v = ui;
+    if (key.starts_with("hypr:general:col:") && !v.empty()) {  // #rrggbb or #rrggbbaa
+        if (v[0] == '#') v.erase(0, 1);
+        if ((v.size() != 6 && v.size() != 8) || v.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) { g.val[key] = old; return; }
+        g.val[key] = "#" + v;
+        v = "rgba(" + v + (v.size() == 6 ? "ff)" : ")");
+    }
     if (fac > 1) { char b[32]; std::snprintf(b, sizeof b, "%g", std::atoi(ui.c_str()) / double(fac)); v = b; }
     spawn({"python3", scriptPath("hyprconf.py"), "--set", key.substr(5), v});
 }
@@ -1612,6 +1665,7 @@ void loadPresets() {
     std::vector<std::pair<time_t, PresetInfo>> found;
     std::error_code ec;
     g_presetsStamp = mtimeOf(configDir() + "/presets");
+    g.val["presetOwnColors"] = fs::exists(configDir() + "/preset-own-colors", ec) ? "1" : "0";
     g.val["presetWindows"] = fs::exists(configDir() + "/preset-windows", ec) ? "1" : "0";
     for (const std::string& dir : {configDir() + "/presets", projectDir() + "/presets"}) {
     ec.clear();
@@ -1847,6 +1901,7 @@ void sendSet(const std::string& key, const std::string& value) {
         g.dirty = true;
         return;
     }
+    if (key == "presetOwnColors") { g.val[key] = value; spawn({"python3", scriptPath("presets.py"), "--colors", value == "1" ? "own" : "preset"}); g.dirty = true; return; }
     if (key == "presetWindows") { g.val[key] = value; spawn({"python3", scriptPath("presets.py"), "--windows", value == "1" ? "on" : "off"}); g.dirty = true; return; }
     if (key == "magnifier") { g.val[key] = value; ipc("magnifier set " + value); g.dirty = true; return; }
     if (key.compare(0, 4, "sys:") == 0) { sysSend(key, value); g.dirty = true; return; }
@@ -1868,6 +1923,14 @@ void sendSet(const std::string& key, const std::string& value) {
         return;
     }
     if (key == "layoutFor") { g.val[key] = value; loadConfig(); g.dirty = true; return; }
+    if (key.starts_with("look:")) {  // (Separated keeps the looks picked for it apart, as the popups of the bar do)
+        const bool side = g.val["barPosition"] == "left" || g.val["barPosition"] == "right";
+        g.val[key] = value;
+        ipc(std::string("set ") + (!side && g.val["groupStyle"] == "separated" ? "groupLook " : "widgetStyle ") + key.substr(5) + "=" + value);
+        g.configStamp = 0;
+        g.dirty = true;
+        return;
+    }
     if (isHyprKey(key)) { hyprSend(key, value); g.dirty = true; return; }
     if (isNiriKey(key)) { niriSend(key, value); g.dirty = true; return; }
     if (isMangoKey(key)) { mangoSend(key, value); g.dirty = true; return; }
@@ -3333,6 +3396,10 @@ bool rowAvailable(const Row& r) {
     if (r.key == "mon:enabled") return g_mons.size() > 1;
     if (r.key == "magnifier" || r.key == "screenshotWindows") return compositorName() == "Hyprland";
     if (r.key == "dockAutoHide" || r.key == "dockPin" || r.key == "dockMedia" || r.key == "dockLauncher" || r.key == "dockMagnify" || r.key == "dockIconSize" || r.key == "dockPinned") return g.val["dock"] == "1";
+    if (r.key.starts_with("look:")) return r.opts.size() > 1 && moduleUsed(r.key.substr(5));
+    if (r.key == "dividerStyle" || r.key == "dividerSpacing") return moduleUsed("divider");
+    if (r.key.starts_with("hypr:general:col:")) return g.val["borderColor"] != "1";  // (the palette paints them then)
+    if (r.key.starts_with("borderActive") || r.key.starts_with("borderInactive")) return g.val["borderColor"] == "1";
     if (r.key == "groupLooksReset") return g.val["groupStyle"] == "separated" && (g.val["barPosition"] == "top" || g.val["barPosition"] == "bottom");
     if (r.key == "groupSpacing") return g.val["layoutFor"] != "v" && (g.val["groupStyle"] == "pills" || g.val["groupStyle"] == "separated");
     if (r.key == "barSpacing") return g.val["layoutFor"] != "v" && g.val["groupStyle"] != "pills" && g.val["groupStyle"] != "separated";  // (the cells set the gap)
@@ -4345,7 +4412,7 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                     hot = g.hoverHit == static_cast<int>(g.hits.size()) - 1;
                 }
                 if (sel && shown.empty()) shown = r.opts[k].second;
-                if (r.key == "centeredWallpaperShape") {
+                if (r.key.ends_with("Shape")) {
                     const double cxm = x + kSw / 2, cym = y + oy + kSw / 2;
                     cairo_new_sub_path(cr);
                     cairo_arc(cr, cxm, cym, kSw / 2 - 1, 0, 2 * M_PI);
@@ -6551,7 +6618,7 @@ int main(int argc, char** argv) {
             timeout = std::clamp<long>(std::chrono::ceil<std::chrono::milliseconds>(nextFrame - before).count(), 0, 16);
         }
         else if (g.focusRow >= 0 || g.searchOpen || g.createPid > 0 || g.updChecking || collagePickBusy() || tileEditing()) timeout = 200;
-        if (g_sysBundle.valid() || g_communityJob.valid() || g_aboutPending.valid() || g_avatarPending.valid()) timeout = std::min(timeout, 32);
+        if (g_sysBundle.valid() || g_communityJob.valid() || communityPicsLoading() || g_aboutPending.valid() || g_avatarPending.valid()) timeout = std::min(timeout, 32);
         if (g.repeatKey) timeout = std::min<long>(timeout, std::max<long>(1, std::chrono::duration_cast<std::chrono::milliseconds>(g.repeatAt - before).count()));
 
         pollfd pfd = {wl_display_get_fd(g.display), POLLIN, 0};

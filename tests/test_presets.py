@@ -77,21 +77,37 @@ assert P.cmd_undo() == 0 and config() == {}
 P.write_config(P.CONFIG, {"theme": "nord", "barPosition": "bottom", "layout": {"left": ["clock"], "center": [], "right": []}})
 assert P.cmd_apply("bars/Taskbar") == 0 and config()["theme"] == "nord" and config()["barPosition"] == "bottom" and "docktopanel" in config()["layout"]["center"]
 assert P.cmd_undo() == 0 and config()["layout"]["left"] == ["clock"]
-for path in (P.CONFIG, P.UNDO, P.preset_path("Before presets")):
+for path in [P.CONFIG, P.UNDO, P.APPLIED] + glob.glob(P.PRESETS + "/My look*.json"):
     os.remove(path)
 
-# ---- apply, undo, "Before presets"
-mine = {"barStyle": "hug", "barOpacity": 61, "displayName": "me", "theme": ""}
+# ---- apply, undo, "My look (date)"
+def my_looks():
+    return sorted(P.read_preset(os.path.basename(f)[:-5])["barOpacity"] for f in glob.glob(P.PRESETS + "/My look*.json"))
+
+
+mine = {"barStyle": "hug", "barOpacity": 61, "displayName": "me", "theme": "", "dashTabs": "-notes"}
 P.write_json(P.CONFIG, mine)
 P.set_widget_state("clock", {"enabled": 1, "size": [200, 100], "pos": [5, 6]})
 assert P.cmd_apply("Nord") == 0
 assert config()["theme"] == "nord" and config()["displayName"] == "me"
 assert P.widget_state("clock")["pos"] == [5, 6]
-assert P.cmd_apply("Dracula") == 0
-assert P.read_preset("Before presets")["barOpacity"] == 61  # (the first look, not the one before the last)
+assert P.cmd_apply("Dracula") == 0 and my_looks() == [61]  # (Nord as it comes is not a look of your own)
 assert P.cmd_undo() == 0 and config()["theme"] == "nord"
-assert P.cmd_undo() == 0 and config()["theme"] == "dracula"
-assert P.cmd_apply("Before presets") == 0 and config() == mine
+assert P.cmd_undo() == 0 and config()["theme"] == "dracula" and my_looks() == [61]
+P.write_config(P.CONFIG, dict(config(), barOpacity=62))
+assert P.cmd_apply("Nord") == 0 and my_looks() == [61, 62]  # (a preset you changed is one, and the first is still there)
+first = next(n for n in (os.path.basename(f)[:-5] for f in glob.glob(P.PRESETS + "/My look*.json")) if P.read_preset(n)["barOpacity"] == 61)
+P.write_config(P.CONFIG, dict(config(), dashTabs="-ai"))
+assert P.cmd_apply(first) == 0 and config() == dict(mine, dashTabs="-ai") and my_looks() == [61, 62]  # (the dashboard's tabs are not part of a look)
+
+# ---- colors from the wallpaper, whatever the preset
+assert P.cmd_colors("own") == 0 and config()["theme"] == ""
+for name in ("Nord", "Windows 11", "Graphite Mono"):
+    want = P.read_preset(name)
+    assert P.cmd_apply(name) == 0 and config()["barStyle"] == want["barStyle"] and config()["colorMode"] == want["colorMode"]
+    assert (config()["theme"], config().get("accent", ""), config().get("colorScheme", "scheme-tonal-spot")) == ("", "", "scheme-tonal-spot"), name
+assert P.cmd_colors("preset") == 0 and P.cmd_apply("Nord") == 0 and config()["theme"] == "nord"
+P.write_config(P.CONFIG, mine)
 assert not os.path.exists(P.LOOK)  # the windows are left alone as long as the switch is off
 
 # ---- the built-in ones can not be changed; one of yours with the same name wins

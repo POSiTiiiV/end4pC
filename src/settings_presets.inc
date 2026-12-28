@@ -237,7 +237,7 @@ void drawPresetMock(cairo_t* cr, const PresetMock& m, double px, double py, doub
 }
 
 // ------------------------------------------------------------------ the community list
-constexpr double kCommH = 56, kCommGap = 10;
+constexpr double kCommTextH = 56, kCommGap = 10, kCommMinW = 250;
 std::vector<std::pair<std::string, std::string>> g_community;  // name, author
 std::future<std::string> g_communityJob;
 std::string g_communityAdding;  // the one being downloaded
@@ -250,7 +250,9 @@ void communityRun(const std::string& name) {  // "": the list
     g_communityJob = std::async(std::launch::async, [name] { return runCapture(presetsCmd(name.empty() ? "--community" : "--import " + shq(name))); });
     g.dirty = true;
 }
+void communityPicsPoll();
 void communityPoll() {
+    communityPicsPoll();
     if (!g_communityJob.valid() || g_communityJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
     const auto lines = linesOf(g_communityJob.get());
     g_communityNote.clear();
@@ -269,6 +271,44 @@ void communityPoll() {
     g_communityAdding.clear();
     g.dirty = true;
 }
+// The preview of a preset: downloaded when its card comes on screen, a few at a time, and kept small (the originals are 1 to 4 MB).
+using CommunityPic = std::shared_ptr<cairo_surface_t>;
+constexpr int kPreviewW = 480, kPreviewH = 270;
+std::map<std::string, CommunityPic> g_communityPics;  // (nullptr: it did not work, not tried again until the window opens again)
+std::map<std::string, std::future<CommunityPic>> g_communityPicJobs;
+bool communityPicsLoading() { return !g_communityPicJobs.empty(); }
+CommunityPic communityPic(const std::string& name) {  // (on a thread of its own)
+    // shortcut: a preview replaced later by its author stays the old one here, compare the "updated" of the list if that matters
+    const std::string small = cachePath() + "/community-previews/" + name + ".png";
+    if (access(small.c_str(), F_OK) != 0) {
+        std::string full = runCapture("python3 -I " + shq(scriptPath("presets.py")) + " --preview " + shq(name) + " 2>/dev/null");
+        while (!full.empty() && full.back() == '\n') full.pop_back();
+        if (full.empty()) return nullptr;
+        int w = 0, h = 0;
+        const bool sane = gdk_pixbuf_get_file_info(full.c_str(), &w, &h) && w <= 8192 && h <= 8192;
+        cairo_surface_t* pic = sane ? coverSurface(full, kPreviewW, kPreviewH) : nullptr;
+        unlink(full.c_str());
+        if (!pic) return nullptr;
+        if (cairo_surface_write_to_png(pic, (small + ".part").c_str()) == CAIRO_STATUS_SUCCESS) std::rename((small + ".part").c_str(), small.c_str());
+        return CommunityPic(pic, cairo_surface_destroy);
+    }
+    cairo_surface_t* pic = coverSurface(small, kPreviewW, kPreviewH);
+    return pic ? CommunityPic(pic, cairo_surface_destroy) : nullptr;
+}
+void communityPicWant(const std::string& name) {
+    if (g_communityPicJobs.size() >= 4 || g_communityPicJobs.count(name)) return;
+    std::packaged_task<CommunityPic()> job([name] { return communityPic(name); });
+    g_communityPicJobs[name] = job.get_future();
+    std::thread(std::move(job)).detach();  // (closing the window does not wait for a download)
+}
+void communityPicsPoll() {
+    std::erase_if(g_communityPicJobs, [](auto& j) {
+        if (j.second.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+        g_communityPics[j.first] = j.second.get();
+        g.dirty = true;
+        return true;
+    });
+}
 std::vector<std::pair<std::string, std::string>> communityShown() {
     const bool typing = g.focusRow >= 0 && g.pages[g.page].rows[g.focusRow].key == "communitySearch";
     std::string q = typing ? g.edit : g.val["communitySearch"];
@@ -278,13 +318,14 @@ std::vector<std::pair<std::string, std::string>> communityShown() {
     std::erase_if(out, [&](const auto& p) { return low(p.first + " " + p.second).find(q) == std::string::npos; });
     return out;
 }
-int communityCols(double w) { return std::max(1, static_cast<int>((w + kCommGap) / (kThW + kCommGap))); }
+int communityCols(double w) { return std::max(1, static_cast<int>((w + kCommGap) / (kCommMinW + kCommGap))); }
+double communityPicH(double w) { const int cols = communityCols(w); return std::round((w - (cols - 1) * kCommGap) / cols * kPreviewH / kPreviewW); }
 double communityHeight(RowLayout& rl, const Row& r, double w) {
     double tw = 0, dh = 0;
     measure(g_communityNote.empty() ? descOf(r) : g_communityNote, 12.5, false, w, tw, dh);
     rl.textH = dh;
     const int cols = communityCols(w), n = static_cast<int>(communityShown().size());
-    return 22 + dh + 16 + (n ? (n + cols - 1) / cols * (kCommH + kCommGap) - kCommGap : 40) + 22;
+    return 22 + dh + 16 + (n ? (n + cols - 1) / cols * (communityPicH(w) + kCommTextH + kCommGap) - kCommGap : 40) + 22;
 }
 void drawCommunity(cairo_t* cr, const RowLayout& rl, const Row& r, int row, double oy, bool live) {
     const double w = cardW() - 2 * kPadX;
@@ -294,20 +335,34 @@ void drawCommunity(cairo_t* cr, const RowLayout& rl, const Row& r, int row, doub
     const auto shown = communityShown();
     if (shown.empty()) { text(cr, i18n::tr("Nothing found."), kPadX, gy + oy + 8, 14, false, variant, w); return; }
     const int cols = communityCols(w);
-    const double cw = (w - (cols - 1) * kCommGap) / cols;
+    const double cw = (w - (cols - 1) * kCommGap) / cols, picH = communityPicH(w), ch = picH + kCommTextH;
     for (int k = 0; k < static_cast<int>(shown.size()); k++) {
-        const double x = kPadX + (k % cols) * (cw + kCommGap), y0 = gy + (k / cols) * (kCommH + kCommGap), y = y0 + oy;
-        if (y > cardH() || y + kCommH < 0) { if (live) g.hits.push_back({{x, y0, cw, kCommH}, row, k, CommunityList}); continue; }
+        const double x = kPadX + (k % cols) * (cw + kCommGap), y0 = gy + (k / cols) * (ch + kCommGap), y = y0 + oy;
+        if (y > cardH() || y + ch < 0) { if (live) g.hits.push_back({{x, y0, cw, ch}, row, k, CommunityList}); continue; }
         bool hot = false;
-        if (live) { hot = g.hoverHit == static_cast<int>(g.hits.size()); g.hits.push_back({{x, y0, cw, kCommH}, row, k, CommunityList}); }
+        if (live) { hot = g.hoverHit == static_cast<int>(g.hits.size()); g.hits.push_back({{x, y0, cw, ch}, row, k, CommunityList}); }
         const bool have = std::any_of(g_presets.begin(), g_presets.end(), [&](const PresetInfo& p) { return p.imported == shown[k].first; });
-        rrect(cr, x, y, cw, kCommH, 18);
+        rrect(cr, x, y, cw, ch, 18);
         src(cr, hot ? mix(primary, chip, 0.12) : chip);
         cairo_fill(cr);
+        const auto pic = g_communityPics.find(shown[k].first);
+        if (pic == g_communityPics.end()) communityPicWant(shown[k].first);
+        if (pic != g_communityPics.end() && pic->second) {
+            cairo_save(cr);
+            rrect(cr, x, y, cw, ch, 18);
+            cairo_clip(cr);
+            cairo_rectangle(cr, x, y, cw, picH);
+            cairo_translate(cr, x, y);
+            cairo_scale(cr, cw / kPreviewW, picH / kPreviewH);
+            cairo_set_source_surface(cr, pic->second.get(), 0, 0);
+            cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD);  // (no see-through line along the edges when it is scaled)
+            cairo_fill(cr);
+            cairo_restore(cr);
+        } else icon(cr, pic == g_communityPics.end() ? "gallery-minimalistic" : "gallery-remove", x + cw / 2 - 16, y + picH / 2 - 16, 32, variant);
         std::string name = shown[k].first;
         for (char& c : name) if (c == '_') c = ' ';
-        textFit(cr, name, x + 16, y + 9, cw - 62, 14, true, onSurface, 1);
-        textFit(cr, shown[k].second, x + 16, y + 30, cw - 62, 11.5, false, variant, 1);
-        icon(cr, g_communityAdding == shown[k].first ? "hourglass" : have ? "check-circle" : "download-minimalistic", x + cw - 38, y + (kCommH - 22) / 2, 22, have || hot ? primary : variant, have);
+        textFit(cr, name, x + 16, y + picH + 9, cw - 62, 14, true, onSurface, 1);
+        textFit(cr, shown[k].second, x + 16, y + picH + 30, cw - 62, 11.5, false, variant, 1);
+        icon(cr, g_communityAdding == shown[k].first ? "hourglass" : have ? "check-circle" : "download-minimalistic", x + cw - 38, y + picH + (kCommTextH - 22) / 2, 22, have || hot ? primary : variant, have);
     }
 }
