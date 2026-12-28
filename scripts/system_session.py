@@ -9,6 +9,7 @@ Usage:
   system_session.py --audio-get                sink=ID, source=ID, micmute=0|1
   system_session.py --audio-list sinks|sources "ID|Name" lines
   system_session.py --audio-set ID | --mic-mute 0|1
+  system_session.py --charge-set 80|85|100    set and read back the battery stop threshold
   system_session.py --power-get | --power-list | --power-set PROFILE
   system_session.py --hostname-set NAME        the host name of the computer (hostnamectl asks polkit; the shell's own agent shows the password box)
   system_session.py --time-get | --time-list | --time-zone NAME | --time-ntp 0|1   (time zone and automatic time, through timedatectl)
@@ -382,6 +383,76 @@ def audio_list(which):
         print(f"{i}|{name}")
 
 
+# ---- battery charging limit
+def battery_limit():
+    def read(path):
+        try:
+            with open(path, encoding="ascii") as source:
+                return source.read().strip()
+        except OSError:
+            return ""
+
+    batteries = []
+    for path in sorted(glob.glob("/sys/class/power_supply/*")):
+        if read(f"{path}/type") != "Battery" or read(f"{path}/scope") == "Device" or read(f"{path}/present") == "0":
+            continue
+        end = f"{path}/charge_control_end_threshold"
+        value = read(end)
+        start = read(f"{path}/charge_control_start_threshold")
+        if value.isdecimal() and 0 <= int(value) <= 100:
+            modes = read(f"{path}/charge_types").split()
+            mode = next((item[1:-1] for item in modes if item.startswith("[") and item.endswith("]")), "")
+            can_switch = {"Custom", "Standard"} <= {item.strip("[]") for item in modes}
+            batteries.append((end, value, start if start.isdecimal() else "",
+                              f"{path}/charge_types" if can_switch else "", mode))
+    # A single preset needs an unambiguous target.
+    return batteries[0] if len(batteries) == 1 else ("", "", "", "")
+
+
+def charge_get():
+    _, value, start, mode_path, mode = battery_limit()
+    if mode_path and mode != "Custom":
+        value, start = ("100" if mode == "Standard" else "inactive"), ""
+    print(f"chargeLimit={value}")
+    print(f"chargeStart={start if not mode_path or mode == 'Custom' else ''}")
+    print(f"chargeMode={mode if mode_path else ''}")
+
+
+def write_charge_setting(path, value):
+    try:
+        with open(path, "w", encoding="ascii") as setting:
+            setting.write(value + "\n")
+    except PermissionError:
+        # Authorize the system tee executable with the discovered sysfs path.
+        subprocess.run(
+            ["/usr/bin/pkexec", "--disable-internal-agent", "/usr/bin/tee", path],
+            input=value + "\n", text=True, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, check=True, timeout=120,
+        )
+
+
+def charge_set(value):
+    path, current, start, mode_path, mode = battery_limit()
+    use_standard = bool(mode_path) and value == "100"
+    if not path or value not in ("80", "85", "100") or (not use_standard and start and int(value) <= int(start)):
+        print("rejected")
+    else:
+        try:
+            if use_standard:
+                if mode != "Standard":
+                    write_charge_setting(mode_path, "Standard")
+            else:
+                if value != current:
+                    write_charge_setting(path, value)
+                if mode_path and mode != "Custom":
+                    write_charge_setting(mode_path, "Custom")
+        except (OSError, subprocess.SubprocessError):
+            print("failed")
+        else:
+            print("ok")
+    charge_get()
+
+
 # ---- power profile (via power-profiles-daemon on the system bus; powerprofilesctl takes 250 ms to start)
 PP = ["busctl", "--system"]
 PP_OBJ = ["net.hadess.PowerProfiles", "/net/hadess/PowerProfiles", "net.hadess.PowerProfiles"]
@@ -506,6 +577,7 @@ def bundle():
     section("get-apps", apps_get)
     section("get-audio", audio_get)
     section("get-power", power_get)
+    section("get-charge", charge_get)
     section("get-time", time_get)
     section("get-greeter", greeter_get)
     section("sys:cursor", lambda: print("\n".join(ap.themes("cursors"))))
@@ -539,6 +611,8 @@ def main(a):
         run("wpctl", "set-default", a[1])
     elif a[:1] == ["--mic-mute"] and len(a) > 1:
         run("wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "1" if a[1] == "1" else "0")
+    elif a[:1] == ["--charge-set"] and len(a) == 2:
+        charge_set(a[1])
     elif a[:1] == ["--power-get"]:
         power_get()
     elif a[:1] == ["--power-list"]:
