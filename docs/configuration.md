@@ -10,6 +10,7 @@ Your settings live in `~/.local/share/end4pC/` (or `$XDG_DATA_HOME/end4pC/`), **
 | `themes/` | Your own themes |
 | `actions/` | Your own launcher actions |
 | `i18n/<lang>.json` | Your own translation fixes |
+| `hidden-app-names/` | Individual app name preferences |
 
 The folder is created the first time the shell runs. Older versions kept it inside the project or in `~/.config/end4pC-user`: it is copied over once and nothing is deleted.
 
@@ -23,6 +24,10 @@ end4pC config
 ```
 
 Wallpapers are read from `~/Pictures/Wallpapers` by default (Settings > Desktop). The Hyprland page of Settings writes to `~/.config/hypr/hyprland/shellOverrides/`, and the monitor and idle options to `~/.config/hypr/monitors.lua` and `hypridle.conf`.
+
+### App names
+
+In an app’s own **Settings**, turn on **Hide app name and icon**. Each switch applies only to that app. Document names, toolbar controls, and launcher entries stay visible. T3xt already uses document tabs in its toolbar, so its switch hides the app name in the window title.
 
 ### Wallpaper collages
 

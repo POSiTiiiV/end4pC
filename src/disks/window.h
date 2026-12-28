@@ -123,6 +123,14 @@ bool modActive(const char* name) { return g.xkbState && xkb_state_mod_name_is_ac
 bool handleKey(uint32_t key) {
     if (!g.xkbState) return false;
     const xkb_keysym_t sym = xkb_state_key_get_one_sym(g.xkbState, key + 8);
+    if (g_appNameMenu.open) {
+        if (sym == XKB_KEY_Escape) g_appNameMenu.open = false;
+        else if (sym == XKB_KEY_Return || sym == XKB_KEY_space) {
+            g_appName.setHidden(!g_appName.hidden);
+        }
+        g.dirty = true;
+        return false;
+    }
     g.dirty = true;
     if (modActive(XKB_MOD_NAME_CTRL)) {
         switch (sym) {
@@ -188,7 +196,9 @@ void render() {
     cairo_set_source_rgba(cr, 0, 0, 0, 0);
     cairo_paint(cr);
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+    g_appNameMenu.button = {};
     drawWindow(cr, g.width, g.height);
+    g_appNameMenu.drawPopup(cr, g.width, g.px, g.py, g_appName.hidden);
     cairo_destroy(cr);
     cairo_surface_flush(f.surface);
     g.frameCallback = wl_surface_frame(g.surface);
@@ -211,10 +221,16 @@ void onTopConfigure(void*, xdg_toplevel*, int32_t w, int32_t h, wl_array* states
 void onTopClose(void*, xdg_toplevel*) { requestQuit(); }
 const xdg_toplevel_listener kToplevelListener = {onTopConfigure, onTopClose, nullptr, nullptr};
 
-void onPEnter(void*, wl_pointer*, uint32_t serial, wl_surface*, wl_fixed_t x, wl_fixed_t y) { g.enterSerial = serial; g.cursorShape = -1; g.inside = true; g.px = wl_fixed_to_double(x); g.py = wl_fixed_to_double(y); setHover(); }
-void onPLeave(void*, wl_pointer*, uint32_t, wl_surface*) { g.inside = false; setHover(); }
-void onPMotion(void*, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y) { g.px = wl_fixed_to_double(x); g.py = wl_fixed_to_double(y); onMotion(); }
-void onPButton(void*, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t state) { if (state == WL_POINTER_BUTTON_STATE_PRESSED) onClick(button); else onRelease(button); }
+void onPEnter(void*, wl_pointer*, uint32_t serial, wl_surface*, wl_fixed_t x, wl_fixed_t y) { g.enterSerial = serial; g.cursorShape = -1; g.inside = true; g.px = wl_fixed_to_double(x); g.py = wl_fixed_to_double(y); setHover(); g.dirty |= g_appNameMenu.hover(g.px, g.py, g.inside); }
+void onPLeave(void*, wl_pointer*, uint32_t, wl_surface*) { g.inside = false; setHover(); g.dirty |= g_appNameMenu.hover(g.px, g.py, g.inside); }
+void onPMotion(void*, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y) { g.px = wl_fixed_to_double(x); g.py = wl_fixed_to_double(y); onMotion(); g.dirty |= g_appNameMenu.hover(g.px, g.py, g.inside); }
+void onPButton(void*, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t state) {
+    if (button == 0x110 && state == WL_POINTER_BUTTON_STATE_PRESSED && g_appNameMenu.press(g.px, g.py, g_appName)) {
+        g.dirty = true;
+        return;
+    }
+    if (state == WL_POINTER_BUTTON_STATE_PRESSED) onClick(button); else onRelease(button);
+}
 void onPAxis(void*, wl_pointer*, uint32_t, uint32_t axis, wl_fixed_t value) { if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL) onWheel(wl_fixed_to_double(value)); }
 const wl_pointer_listener kPointerListener = {onPEnter, onPLeave, onPMotion, onPButton, onPAxis, [](void*, wl_pointer*) {}, [](void*, wl_pointer*, uint32_t) {},
                                               [](void*, wl_pointer*, uint32_t, uint32_t) {}, [](void*, wl_pointer*, uint32_t, int32_t) {}, nullptr, nullptr, nullptr};
@@ -295,6 +311,7 @@ void tick() {
         if (!handleKey(g.repeatKey)) g.repeatKey = 0;
         g.repeatAt = now + std::chrono::milliseconds(std::max(1, 1000 / std::max(1, g.kbRate)));
     }
+    if (g_appName.refresh()) g.dirty = true;
     if (mtimeOf(colorsPath()) != g_colorsStamp) { loadColors(); g.dirty = true; }
     if (!g.toast.empty() || g.boot.step == Boot::Running) g.dirty = true;
     if (std::chrono::duration<double>(now - g.scrollAt).count() < 1.4) g.dirty = true;  // the scroll marks fade
@@ -338,6 +355,7 @@ int run(int, char**) {
     if (jsonValue(cfg, "iconStyle", style) && !style.empty()) g_iconStyle = style;
     i18n::load(lang, assetsDir(), dataDir() + "/i18n");
     applyShellFont(fontFamilyFromConfig(dataDir() + "/config.json"), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightText", 450), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightTitle", 550));
+    g_appName.refresh();
     loadColors();
     if (!connectWayland()) return 1;
     cairo_surface_t* dummy = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);

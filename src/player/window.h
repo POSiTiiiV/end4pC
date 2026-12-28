@@ -54,7 +54,13 @@ void render() {
         cairo_set_source_rgba(cr, 0, 0, 0, 0);
         cairo_paint(cr);
         cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+        g_appNameMenu.button = {};
         drawWindow(cr, g.width, g.height);
+        if (g.shapeMenu || g.styleMenu || g.songMenu) {
+            g_appNameMenu.button = {};
+            g_appNameMenu.open = false;
+        }
+        g_appNameMenu.drawPopup(cr, g.width, g.px, g.py, g_appName.hidden);
         cairo_destroy(cr);
         cairo_surface_flush(f.surface);
         g.base.assign(static_cast<unsigned char*>(f.data), static_cast<unsigned char*>(f.data) + f.size);
@@ -334,6 +340,14 @@ bool handleKey(uint32_t key) {
     if (g.shapeMenu) { closeShapeMenu(); return false; }  // any key closes the menu of the shape
     if (!g.xkbState) return false;
     const xkb_keysym_t sym = xkb_state_key_get_one_sym(g.xkbState, key + 8);
+    if (g_appNameMenu.open) {
+        if (sym == XKB_KEY_Escape) g_appNameMenu.open = false;
+        else if (sym == XKB_KEY_Return || sym == XKB_KEY_space) {
+            g_appName.setHidden(!g_appName.hidden);
+        }
+        g.dirty = true;
+        return false;
+    }
     const bool ctrl = xkb_state_mod_name_is_active(g.xkbState, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0;
     if (g.focus != 0) {
         if (ctrl && (sym == XKB_KEY_q || sym == XKB_KEY_w)) { g.running = false; return false; }
@@ -388,10 +402,15 @@ void onTopConfigure(void*, xdg_toplevel*, int32_t w, int32_t h, wl_array* states
 void onTopClose(void*, xdg_toplevel*) { g.running = false; }
 const xdg_toplevel_listener kToplevelListener = {onTopConfigure, onTopClose, nullptr, nullptr};
 
-void onPEnter(void*, wl_pointer*, uint32_t serial, wl_surface*, wl_fixed_t x, wl_fixed_t y) { g.enterSerial = serial; g.cursorShape = -1; g.inside = true; g.px = wl_fixed_to_double(x); g.py = wl_fixed_to_double(y); setHover(); }
-void onPLeave(void*, wl_pointer*, uint32_t, wl_surface*) { g.inside = false; setHover(); }
-void onPMotion(void*, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y) { g.px = wl_fixed_to_double(x); g.py = wl_fixed_to_double(y); onMotion(); }
+void onPEnter(void*, wl_pointer*, uint32_t serial, wl_surface*, wl_fixed_t x, wl_fixed_t y) { g.enterSerial = serial; g.cursorShape = -1; g.inside = true; g.px = wl_fixed_to_double(x); g.py = wl_fixed_to_double(y); setHover(); g.dirty |= g_appNameMenu.hover(g.px, g.py, g.inside); }
+void onPLeave(void*, wl_pointer*, uint32_t, wl_surface*) { g.inside = false; setHover(); g.dirty |= g_appNameMenu.hover(g.px, g.py, g.inside); }
+void onPMotion(void*, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y) { g.px = wl_fixed_to_double(x); g.py = wl_fixed_to_double(y); onMotion(); g.dirty |= g_appNameMenu.hover(g.px, g.py, g.inside); }
 void onPButton(void*, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t state) {
+    if (button == 0x110 && state == WL_POINTER_BUTTON_STATE_PRESSED && g_appNameMenu.press(g.px, g.py, g_appName)) {
+        g.dirty = true;
+        return;
+    }
+
     if (button == 0x111) { if (state == WL_POINTER_BUTTON_STATE_PRESSED) onRightClick(); return; }
     if (button != 0x110) return;
     if (state == WL_POINTER_BUTTON_STATE_PRESSED) onClick(); else onRelease();
@@ -504,6 +523,7 @@ void tick() {
         if (!handleKey(g.repeatKey)) g.repeatKey = 0;
         g.repeatAt = now + std::chrono::milliseconds(std::max(1, 1000 / std::max(1, g.kbRate)));
     }
+    if (g_appName.refresh()) g.dirty = true;
     if (mtimeOf(colorsPath()) != g_colorsStamp) { loadColors(); g.dirty = true; }
     if (g.drag == Drag::Reorder && g.queueMax > 0) {  // near the top or the bottom edge of the list it scrolls by itself
         const double was = g.queuePos;
@@ -567,6 +587,7 @@ int run(int argc, char** argv) {
     if (jsonValue(cfg, "iconStyle", style) && !style.empty()) g_iconStyle = style;
     i18n::load(lang, assetsDir(), dataDir() + "/i18n");
     applyShellFont(fontFamilyFromConfig(dataDir() + "/config.json"), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightText", 450), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightTitle", 550));
+    g_appName.refresh();
     loadColors();
     if (!connectWayland()) return 1;
     cairo_surface_t* dummy = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);

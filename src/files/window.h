@@ -919,6 +919,7 @@ void openSettingsMenu() {
     }
     g.menu.push_back(std::move(size));
     g.menu.push_back(std::move(style));
+    g.menu.push_back(checkedItem("Hide app name and icon", "window-frame", Act::HideAppName, 0, g_appName.hidden));
     g.menu.push_back(checkedItem("Show Hidden Files", "eye", Act::Hidden, 0, pane().showHidden));
     if (!g.pick.on) {
         auto sort = item(i18n::tr("Default Sort"), "sort-from-top-to-bottom", Act::None);
@@ -1124,6 +1125,7 @@ void runAct(const MenuItem& m) {
             saveViewPrefs();
             g.dirty = true;
             break;
+        case Act::HideAppName: g_appName.setHidden(!g_appName.hidden); g.dirty = true; break;
         case Act::TogglePlacesView: togglePlacesView(); break;
         case Act::SetIconStyle: g.iconStyle = static_cast<IconStyle>(std::clamp(m.arg, 0, 5)); saveViewPrefs(); g.dirty = true; break;
         case Act::SetSort: if (pane().sort != static_cast<Sort>(m.arg)) setSort(static_cast<Sort>(m.arg)); break;
@@ -2037,6 +2039,7 @@ void tick() {
     }
     updateAddressHints(now);
     refreshClockFormat(now);
+    if (g_appName.refresh()) g.dirty = true;
     if (mtimeOf(colorsPath()) != g_colorsStamp) { loadColors(); g.dirty = true; }
     if (pane().lasso) {  // near the top or bottom edge the folder scrolls by itself, so the lasso can reach what is out of sight
         const double edge = 36, speed = 14;
@@ -2159,6 +2162,7 @@ int run(int argc, char** argv) {
     if (jsonValue(cfg, "iconStyle", style) && !style.empty()) g_iconStyle = style;
     i18n::load(lang, assetsDir(), dataDir() + "/i18n");
     applyShellFont(fontFamilyFromConfig(dataDir() + "/config.json"), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightText", 450), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightTitle", 550));
+    g_appName.refresh();
     loadColors();
     if (g.pick.on && g.pick.title.empty()) g.pick.title = markdown ? i18n::tr("Open Markdown file") : g.pick.save ? i18n::tr("Save") : g.pick.dir ? i18n::tr("Select") : i18n::tr("Open");
     if (!connectWayland()) return g.pick.on ? 2 : 1;

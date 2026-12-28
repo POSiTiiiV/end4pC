@@ -526,6 +526,15 @@ void editSelectAll() { doc().selectAll(); }
 bool handleKey(uint32_t key) {
     if (!g.xkbState) return false;
     const xkb_keysym_t sym = xkb_state_key_get_one_sym(g.xkbState, key + 8);
+    if (g_appNameMenu.open) {
+        if (sym == XKB_KEY_Escape) g_appNameMenu.open = false;
+        else if (sym == XKB_KEY_Return || sym == XKB_KEY_space) {
+            g_appName.setHidden(!g_appName.hidden);
+            if (g.toplevel) xdg_toplevel_set_title(g.toplevel, g_appName.hidden ? "" : "T3xt");
+        }
+        g.dirty = true;
+        return false;
+    }
     const bool ctrl = modActive(XKB_MOD_NAME_CTRL), shift = modActive(XKB_MOD_NAME_SHIFT), alt = modActive(XKB_MOD_NAME_ALT);
     if (g.dialog != Dlg::None) {
         if (sym == XKB_KEY_Escape) dialogAnswer(DlgCancel);
@@ -850,7 +859,13 @@ void render() {
     cairo_set_source_rgba(cr, 0, 0, 0, 0);
     cairo_paint(cr);
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+    g_appNameMenu.button = {};
     drawWindow(cr, g.width, g.height);
+    if (g.dialog != Dlg::None || g.menuOpen) {
+        g_appNameMenu.button = {};
+        g_appNameMenu.open = false;
+    }
+    g_appNameMenu.drawPopup(cr, g.width, g.px, g.py, g_appName.hidden);
     cairo_destroy(cr);
     cairo_surface_flush(f.surface);
     g.frameCallback = wl_surface_frame(g.surface);
@@ -873,10 +888,17 @@ void onTopConfigure(void*, xdg_toplevel*, int32_t w, int32_t h, wl_array* states
 void onTopClose(void*, xdg_toplevel*) { closeWindowChecked(); }
 const xdg_toplevel_listener kToplevelListener = {onTopConfigure, onTopClose, nullptr, nullptr};
 
-void onPEnter(void*, wl_pointer*, uint32_t serial, wl_surface*, wl_fixed_t x, wl_fixed_t y) { g.enterSerial = serial; g.cursorShape = -1; g.inside = true; g.px = wl_fixed_to_double(x); g.py = wl_fixed_to_double(y); setHover(); }
-void onPLeave(void*, wl_pointer*, uint32_t, wl_surface*) { g.inside = false; setHover(); }
-void onPMotion(void*, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y) { g.px = wl_fixed_to_double(x); g.py = wl_fixed_to_double(y); onMotion(); }
-void onPButton(void*, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t state) { if (state == WL_POINTER_BUTTON_STATE_PRESSED) onClick(button); else if (button == 0x110) onRelease(); }
+void onPEnter(void*, wl_pointer*, uint32_t serial, wl_surface*, wl_fixed_t x, wl_fixed_t y) { g.enterSerial = serial; g.cursorShape = -1; g.inside = true; g.px = wl_fixed_to_double(x); g.py = wl_fixed_to_double(y); setHover(); g.dirty |= g_appNameMenu.hover(g.px, g.py, g.inside); }
+void onPLeave(void*, wl_pointer*, uint32_t, wl_surface*) { g.inside = false; setHover(); g.dirty |= g_appNameMenu.hover(g.px, g.py, g.inside); }
+void onPMotion(void*, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y) { g.px = wl_fixed_to_double(x); g.py = wl_fixed_to_double(y); onMotion(); g.dirty |= g_appNameMenu.hover(g.px, g.py, g.inside); }
+void onPButton(void*, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t state) {
+    if (button == 0x110 && state == WL_POINTER_BUTTON_STATE_PRESSED && g_appNameMenu.press(g.px, g.py, g_appName)) {
+        if (g.toplevel) xdg_toplevel_set_title(g.toplevel, g_appName.hidden ? "" : "T3xt");
+        g.dirty = true;
+        return;
+    }
+    if (state == WL_POINTER_BUTTON_STATE_PRESSED) onClick(button); else if (button == 0x110) onRelease();
+}
 void onPAxis(void*, wl_pointer*, uint32_t, uint32_t axis, wl_fixed_t value) { if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL) onWheel(wl_fixed_to_double(value)); }
 const wl_pointer_listener kPointerListener = {onPEnter, onPLeave, onPMotion, onPButton, onPAxis, [](void*, wl_pointer*) {}, [](void*, wl_pointer*, uint32_t) {},
                                               [](void*, wl_pointer*, uint32_t, uint32_t) {}, [](void*, wl_pointer*, uint32_t, int32_t) {}, nullptr, nullptr, nullptr};
@@ -944,7 +966,7 @@ bool connectWayland() {
     xdg_surface_add_listener(g.xsurface, &kXdgSurfaceListener, nullptr);
     g.toplevel = xdg_surface_get_toplevel(g.xsurface);
     xdg_toplevel_add_listener(g.toplevel, &kToplevelListener, nullptr);
-    xdg_toplevel_set_title(g.toplevel, "T3xt");
+    xdg_toplevel_set_title(g.toplevel, g_appName.hidden ? "" : "T3xt");
     xdg_toplevel_set_app_id(g.toplevel, "end4pC-t3xt");
     xdg_toplevel_set_min_size(g.toplevel, kMinW, kMinH);
     wl_surface_commit(g.surface);
@@ -958,6 +980,8 @@ void tick() {
         if (!handleKey(g.repeatKey)) g.repeatKey = 0;
         g.repeatAt = now + std::chrono::milliseconds(std::max(1, 1000 / std::max(1, g.kbRate)));
     }
+    if (g_appName.refresh() && g.toplevel)
+        xdg_toplevel_set_title(g.toplevel, g_appName.hidden ? "" : "T3xt");
     if (mtimeOf(colorsPath()) != g_colorsStamp) { loadColors(); g.dirty = true; }
     if (g.band.step() | g.sideBand.step()) g.dirty = true;
     if (g.selecting && g.dialog == Dlg::None) {  // dragging near the top or bottom edge scrolls the text by itself
@@ -1021,6 +1045,7 @@ int run(int argc, char** argv) {
     if (jsonValue(cfg, "iconStyle", style) && !style.empty()) g_iconStyle = style;
     i18n::load(lang, assetsDir(), dataDir() + "/i18n");
     applyShellFont(fontFamilyFromConfig(dataDir() + "/config.json"), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightText", 450), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightTitle", 550));
+    g_appName.refresh();
     loadColors();
     loadSettings();
     if (handOffToRunning(argc, argv)) return 0;  // already open: it gets the files

@@ -753,6 +753,7 @@ void tick() {
         if (!handleKey(g.repeatKey)) g.repeatKey = 0;
         g.repeatAt = now + std::chrono::milliseconds(std::max(1, 1000 / std::max(1, g.kbRate)));
     }
+    if (g_appName.refresh()) g.dirty = true;
     if (mtimeOf(colorsPath()) != g_colorsStamp || mtimeOf(terminalThemePath()) != g.themeStamp) {
         loadColors();
         buildPalette();
@@ -833,6 +834,7 @@ int run(int argc, char** argv) {
     if (jsonValue(cfg, "iconStyle", style) && !style.empty()) g_iconStyle = style;
     i18n::load(lang, assetsDir(), dataDir() + "/i18n");
     applyShellFont(fontFamilyFromConfig(dataDir() + "/config.json"), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightText", 450), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightTitle", 550));
+    g_appName.refresh();
     loadColors();
     buildPalette();
     loadSettings();

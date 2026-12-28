@@ -1,6 +1,10 @@
 // What Calculat3 draws. Included once by calculat3.cpp, inside its anonymous namespace.
 #pragma once
 
+#include "../gui/app_name.h"
+
+AppNameDisplay g_appName{"calculat3"};
+
 bool hot(const Rect& r, int id, int arg = 0) {
     g.hits.push_back({r, id, arg});
     return g.hoverId == id && g.hoverArg == arg;
@@ -474,6 +478,10 @@ void switchRow(cairo_t* cr, const Rect& r, const char* label, bool on, int id) {
     const bool hov = hot(r, id);
     if (hov) { src(cr, color("on_surface"), 0.06); rrect(cr, r.x, r.y, r.w, r.h, 16); cairo_fill(cr); }
     text(cr, label, r.x + 12, r.y + (r.h - textHeight(label, 15, false)) / 2, 15, false, color("on_surface"));
+    if (id == SetHideAppName) {
+        if (on) icon(cr, "check-circle", r.x + r.w - 30, r.y + (r.h - 20) / 2, 20, color("primary"));
+        return;
+    }
     const double tw = 52, th = 32, tx = r.x + r.w - tw - 12, ty = r.y + (r.h - th) / 2;
     src(cr, color(on ? "primary" : "surface_container_highest"));
     rrect(cr, tx, ty, tw, th, th / 2);
@@ -491,7 +499,7 @@ void drawSettings(cairo_t* cr, int W, int H) {
     cairo_fill(cr);
     hot({0, 0, double(W), double(H)}, Scrim);
     const double w = std::min(460.0, W - 48.0), pad = 24, rowH = 36;
-    const double h = pad + 28 + 14 + 3 * (18 + rowH + 14) + 2 * 48 + pad;
+    const double h = pad + 28 + 14 + 3 * (18 + rowH + 14) + 3 * 48 + pad;
     const double x = (W - w) / 2, y = std::max(16.0, (H - h) / 2);
     src(cr, color("surface_container_high"));
     rrect(cr, x, y, w, h, 28);
@@ -519,18 +527,22 @@ void drawSettings(cairo_t* cr, int W, int H) {
     switchRow(cr, {x + pad - 12, cy, w - 2 * pad + 24, 48}, i18n::tr("Thousands separators"), g.fmt.thousands, SetThousands);
     cy += 48;
     switchRow(cr, {x + pad - 12, cy, w - 2 * pad + 24, 48}, i18n::tr("Trailing zeros"), g.fmt.trailingZeros, SetTrailing);
+    cy += 48;
+    switchRow(cr, {x + pad - 12, cy, w - 2 * pad + 24, 48}, i18n::tr("Hide app name and icon"), g_appName.hidden, SetHideAppName);
 }
 
 // ---- the window --------------------------------------------------------------------------------------------------------------------------
 void drawHeader(cairo_t* cr, int W) {
     const double y = kPad, h = kHead;
-    double x = kPad;
-    shapePath(cr, "Cookie12Sided", x, y, h);
-    src(cr, color("primary_container"));
-    cairo_fill(cr);
-    icon(cr, "calculator", x + (h - 24) / 2, y + (h - 24) / 2, 24, color("on_primary_container"));
-    x += h + 10;
-    text(cr, "Calculat3", x, y + (h - textHeight("Calculat3", 20, true)) / 2, 20, true, color("on_surface"));
+    if (!g_appName.hidden) {
+        double x = kPad;
+        shapePath(cr, "Cookie12Sided", x, y, h);
+        src(cr, color("primary_container"));
+        cairo_fill(cr);
+        icon(cr, "calculator", x + (h - 24) / 2, y + (h - 24) / 2, 24, color("on_primary_container"));
+        x += h + 10;
+        text(cr, "Calculat3", x, y + (h - textHeight("Calculat3", 20, true)) / 2, 20, true, color("on_surface"));
+    }
     double rx = W - kPad - h;
     discButton(cr, {rx, y, h, h}, BtnClose, "close-circle", false, true);
     rx -= h + 6;

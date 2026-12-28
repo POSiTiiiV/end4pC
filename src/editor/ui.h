@@ -1,6 +1,12 @@
 // What T3xt draws. Included once by editor.cpp, inside its anonymous namespace.
 #pragma once
 
+#include "../gui/app_name.h"
+#include "../gui/app_name_menu.h"
+
+AppNameDisplay g_appName{"t3xt"};
+AppNameMenu g_appNameMenu;
+
 bool hot(const Rect& r, int id, int arg = 0) {
     g.hits.push_back({r, id, arg});
     return g.hoverId == id && g.hoverArg == arg;
@@ -552,7 +558,9 @@ void drawWindow(cairo_t* cr, int W, int H) {
     double rx = closeX - 6 - h;
     winctl::buttons(rx, h, BtnMinimize, BtnMaximize, [&](double bx, int id, const char* ic) { discButton(cr, {bx, y, h, h}, id, ic); });
     const double findX = rx;
-    drawTabs(cr, x, findX - 12);
+    const double settingsX = findX - h - 6;
+    g_appNameMenu.drawButton(cr, {settingsX, y, h, h}, g.px, g.py);
+    drawTabs(cr, x, settingsX - 12);
     discButton(cr, {findX, y, h, h}, BtnFind, "magnifer", g.findOpen);
     discButton(cr, {closeX, y, h, h}, BtnClose, "close-circle", false, true);
     const double top = kPad + h + 12, bottom = H - kPad;

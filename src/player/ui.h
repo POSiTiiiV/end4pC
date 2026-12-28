@@ -1,6 +1,12 @@
 // What Play3r draws. Included once by player.cpp, inside its anonymous namespace.
 #pragma once
 
+#include "../gui/app_name.h"
+#include "../gui/app_name_menu.h"
+
+AppNameDisplay g_appName{"play3r"};
+AppNameMenu g_appNameMenu;
+
 bool hot(const Rect& r, int id, int arg = 0) {
     g.hits.push_back({r, id, arg});
     return g.hoverId == id && g.hoverArg == arg;
@@ -784,12 +790,14 @@ void drawWindow(cairo_t* cr, int W, int H) {
     // The logo: a Material shape with a music icon, and the name. (The header is laid out like the one of Fil3s: buttons of 44 at 16 from the top and the
     // right edge, 6 apart, so the two programs look like one family.)
     constexpr double headY = 16, headBtn = 44, headMargin = 16, headGap = 6, logo = 48;
-    const double headMid = headY + headBtn / 2;
-    shapePath(cr, "Cookie12Sided", kEdge, headMid - logo / 2, logo);
-    src(cr, color("primary_container"));
-    cairo_fill(cr);
-    icon(cr, "music-notes", kEdge + 12, headMid - 12, 24, color("on_primary_container"));
-    text(cr, "Play3r", kEdge + logo + 14, headMid - textHeight("Play3r", 26, true) / 2, 26, true, color("on_surface"));
+    if (!g_appName.hidden) {
+        const double headMid = headY + headBtn / 2;
+        shapePath(cr, "Cookie12Sided", kEdge, headMid - logo / 2, logo);
+        src(cr, color("primary_container"));
+        cairo_fill(cr);
+        icon(cr, "music-notes", kEdge + 12, headMid - 12, 24, color("on_primary_container"));
+        text(cr, "Play3r", kEdge + logo + 14, headMid - textHeight("Play3r", 26, true) / 2, 26, true, color("on_surface"));
+    }
     // The buttons of the corner.
     const Rect close{W - headMargin - headBtn, headY, headBtn, headBtn};
     std::vector<std::tuple<Rect, int, const char*>> corner{{close, BtnClose, "close-circle"}};
@@ -804,7 +812,9 @@ void drawWindow(cairo_t* cr, int W, int H) {
         cairo_fill(cr);
         icon(cr, ic, r.x + 11, r.y + 11, 22, color(id == BtnClose && hov ? "on_error_container" : "on_surface"));
     }
-    drawTabs(cr, W, kEdge + logo + 14 + 110, open.x - 16, headY, headBtn);
+    const Rect settings{open.x - headGap - headBtn, headY, headBtn, headBtn};
+    g_appNameMenu.drawButton(cr, settings, g.px, g.py);
+    drawTabs(cr, W, kEdge + (g_appName.hidden ? 0 : logo + 14 + 110), settings.x - 16, headY, headBtn);
     const double bottom = H - kEdge;
     drawNowPlaying(cr, {kEdge, kTop, kLeftW, bottom - kTop});
     drawRight(cr, {kEdge + kLeftW + kGap, kTop, W - 2 * kEdge - kLeftW - kGap, bottom - kTop});

@@ -62,7 +62,7 @@ enum class KeyKind { Digit, Op, Func, Equals, Clear, Back };
 enum class Act { Insert, Clear, Back, Equals, Negate };
 
 enum Id { None, BtnClose, BtnMinimize, BtnMaximize, BtnSide, BtnSettings, ModeBtn, DisplayBox, KeyBtn, AngleChip, TabBtn, HistLoad, HistInsert, HistClear, VarInsert, VarDelete, FnInsert, BaseLine, BaseChip,
-          WordChip, FnDelete, CatBtn, FromItem, ToItem, SwapBtn, CopyBtn, SetAngle, SetStyle, SetDigits, SetThousands, SetTrailing, Scrim, SidePanel, PanelCard, ResultLine };
+          WordChip, FnDelete, CatBtn, FromItem, ToItem, SwapBtn, CopyBtn, SetAngle, SetStyle, SetDigits, SetHideAppName, SetThousands, SetTrailing, Scrim, SidePanel, PanelCard, ResultLine };
 struct Hit { Rect r; int id, arg; };
 
 struct Buffer {

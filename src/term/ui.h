@@ -1,6 +1,10 @@
 // What T3rminal draws: the rail with the tabs, the header, the panes with their text. Included once by terminal.cpp, inside its anonymous namespace.
 #pragma once
 
+#include "../gui/app_name.h"
+
+AppNameDisplay g_appName{"t3rminal"};
+
 bool hot(const Rect& r, int id, int arg = 0) {
     g.hits.push_back({r, id, arg});
     return g.hoverId == id && g.hoverArg == arg;
@@ -405,16 +409,19 @@ Rect drawChrome(cairo_t* cr, int W, int H) {
     discButton(cr, {rx, y, h, h}, BtnSettings, "settings-minimalistic", false, 0, g.settingsOpen);
     const Pane* fp = focusedPane();
     const std::string title = g.settingsOpen ? std::string(i18n::tr("Settings")) : fp ? paneLabel(*fp) : "";
-    {  // the mark of the program (the shape, as in the sidebar of Fil3s) and its name, then the title
-        const double mark = 40, markX = static_cast<double>(kPad), markY = y + (h - mark) / 2, nameX = markX + mark + 12;
-        shapePath(cr, "Cookie12Sided", markX, markY, mark);
+    double titleX = static_cast<double>(kPad);
+    if (!g_appName.hidden) {
+        const double mark = 40, markY = y + (h - mark) / 2;
+        shapePath(cr, "Cookie12Sided", titleX, markY, mark);
         src(cr, color("primary_container"));
         cairo_fill(cr);
-        icon(cr, "code-square", markX + 10, markY + 10, 20, color("on_primary_container"));
-        text(cr, "T3rminal", nameX, y + (h - textHeight("T3rminal", 20, true)) / 2, 20, true, color("on_surface"));
-        const double titleX = nameX + textWidth("T3rminal", 20, true) + 20;
-        if (!title.empty() && rx - 24 > titleX + 40) text(cr, title, titleX, y + (h - 24) / 2, 18, false, color("on_surface_variant"), 1, rx - titleX - 24);
+        icon(cr, "code-square", titleX + 10, markY + 10, 20, color("on_primary_container"));
+        titleX += mark + 12;
+        text(cr, "T3rminal", titleX, y + (h - textHeight("T3rminal", 20, true)) / 2, 20, true, color("on_surface"));
+        titleX += textWidth("T3rminal", 20, true) + 20;
     }
+    if (!title.empty() && rx - 24 > titleX + 40)
+        text(cr, title, titleX, y + (h - 24) / 2, 18, false, color("on_surface_variant"), 1, rx - titleX - 24);
     const double top = y + h + kPaneGap;
     return {left, top, right - left, H - kPad - top};
 }

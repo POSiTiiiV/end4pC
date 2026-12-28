@@ -1,6 +1,10 @@
 // What Fil3s draws. Included once by fil3s.cpp, inside its anonymous namespace.
 #pragma once
 
+#include "../gui/app_name.h"
+
+AppNameDisplay g_appName{"fil3s"};
+
 bool hot(const Rect& r, int id, int arg = 0) {
     g.hits.push_back({r, id, arg, g.hitPane});
     return g.hoverId == id && g.hoverArg == arg && g.hoverPane == g.hitPane;
@@ -362,7 +366,7 @@ void drawSidebar(cairo_t* cr, const Rect& card) {
     fixedRow({i18n::tr("Computer"), "/", "server-minimalistic"});
 
     // The mark of the program at the bottom, so the sidebar is never an empty column (it gives way when the rows need the room).
-    {
+    if (!g_appName.hidden) {
         const double size = 48, ly = card.y + card.h - 14 - size;
         if (y + 12 < ly) {
             shapePath(cr, "Cookie12Sided", x + 8, ly, size);
@@ -1274,12 +1278,16 @@ const std::vector<MenuItem>& submenuRows() {
     return g.menuNested < 0 ? children : children[static_cast<size_t>(g.menuNested)].children;
 }
 
+int menuTrailingWidth(const MenuItem& item) {
+    return item.checked || !item.children.empty() || item.act == Act::HideAppName ? 36 : 12;
+}
+
 double panelWidth(const std::vector<MenuItem>& items, double minimum, int windowWidth) {
     double width = minimum;
     for (const MenuItem& row : items) {
         if (row.separator) continue;
         const int lead = row.application || row.icon[0] ? 46 : 16;
-        const int trailing = row.children.empty() && !row.checked ? 12 : 36;
+        const int trailing = menuTrailingWidth(row);
         width = std::max(width, std::ceil(textWidth(row.label, 15, false)) + lead + trailing + 16);
     }
     return std::min(width, windowWidth - 16.0);
@@ -1357,7 +1365,7 @@ void drawPanel(cairo_t* cr, const Rect& r, const std::vector<MenuItem>& items, i
             cairo_restore(cr);
         } else if (m.icon[0]) icon(cr, m.icon, row.x + 12, row.y + (row.h - size) / 2, size, m.swatch.value_or(color("on_surface_variant")), a);
         const int lead = appIcon || m.icon[0] ? 46 : 16;
-        text(cr, m.label, row.x + lead, row.y + (row.h - textHeight(m.label, 15, false)) / 2, 15, false, fg, a, row.w - lead - (m.children.empty() && !m.checked ? 12 : 36));
+        text(cr, m.label, row.x + lead, row.y + (row.h - textHeight(m.label, 15, false)) / 2, 15, false, fg, a, row.w - lead - menuTrailingWidth(m));
         if (!m.children.empty() || m.checked)
             icon(cr, m.checked ? "check-circle" : "alt-arrow-right", row.x + row.w - 30, row.y + (row.h - 20) / 2, 20, color(m.checked ? "primary" : "on_surface_variant"), a);
         y += kMenuRowH;
