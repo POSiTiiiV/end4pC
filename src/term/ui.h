@@ -456,8 +456,11 @@ void drawWindow(cairo_t* cr, int W, int H) {
     cairo_fill(cr);
     Rect area{kPad, kPad, W - 2.0 * kPad, H - 2.0 * kPad};  // without the chrome (Ctrl+Shift+B): only the space to work in
     if (g.chrome) area = drawChrome(cr, W, H);
-    if (g.settingsOpen) drawSettings(cr, area);
-    else {
+    if (g.settingsOpen) {
+        rrect(cr, area.x, area.y, area.w, area.h, 28);
+        fillSolid(cr, color("surface_container"));
+        drawSettings(cr, area);
+    } else {
         layoutPanes(area);
         Tab& t = tab();
         const bool multi = t.panes.size() > 1;

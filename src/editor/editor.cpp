@@ -59,10 +59,11 @@ struct Field {
 };
 
 constexpr int kDefaultW = 1180, kDefaultH = 740, kMinW = 700, kMinH = 460;
+constexpr int kMinFont = 9, kMaxFont = 40, kDefaultFont = 14, kMinLine = 110, kMaxLine = 200;
 constexpr double kPad = 16, kRadius = 28, kSideW = 264, kStatusH = 34, kTabH = 40;
 
-enum Id { None, BtnSidebar, BtnNew, BtnOpen, BtnSave, BtnFind, BtnClose, BtnMinimize, BtnMaximize, TabItem, TabClose, SideDoc, SideDocClose, SideFile, SideUp, TextArea, Gutter, Scrollbar, FindField, ReplaceField, FindClear,
-          FindPrev, FindNext, FindCase, ReplaceOne, ReplaceAllBtn, FindClose, DlgSave, DlgDiscard, DlgCancel, Scrim, MenuRow };
+enum Id { None, BtnSidebar, BtnNew, BtnOpen, BtnSave, BtnFind, BtnSettings, BtnClose, BtnMinimize, BtnMaximize, TabItem, TabClose, SideDoc, SideDocClose, SideFile, SideUp, TextArea, Gutter, Scrollbar, FindField, ReplaceField, FindClear,
+          FindPrev, FindNext, FindCase, ReplaceOne, ReplaceAllBtn, FindClose, DlgSave, DlgDiscard, DlgCancel, Scrim, MenuRow, SetTab, SetToggle, SetSegment, SetSlider, SetChip };
 struct Hit { Rect r; int id, arg; };
 enum class Dlg { None, CloseTab, Quit };
 enum class After { Nothing, CloseDoc, Quit };
@@ -133,8 +134,18 @@ struct App {
     // The documents.
     std::vector<std::shared_ptr<t3::Doc>> docs;
     int active = 0;
-    bool sidebar = true, restoreSession = true;  // restoreSession: the files of the last time open again (t3xt.txt: restore=0 turns it off)
-    int fontPx = 14;
+    bool sidebar = true, restoreSession = true;  // restoreSession: the files of the last time open again (t3xt.txt: restore=0, or the settings page, turns it off)
+    int fontPx = kDefaultFont, lineScale = 155;  // lineScale: the height of a line, % of the size of the text
+    std::string fontFamily;                      // "" the usual monospace fonts
+    bool wrap = false, lineNumbers = true, markLine = true;
+
+    // The settings page (it takes the place of the text).
+    bool settingsOpen = false;
+    int settingsPage = 0;
+    double settingsScroll = 0, settingsMax = 0;
+    int dragSlider = -1;
+    std::map<int, Rect> sliderTracks;            // the track of each slider on the page, set while drawing
+    std::vector<std::string> fonts;              // the monospace fonts, looked up when the page opens
     double tabScroll = 0;
 
     // Layout, set while drawing.

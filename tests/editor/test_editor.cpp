@@ -159,8 +159,71 @@ static void testFiles() {
     unlink(file.c_str()); unlink((dir + "/bad.txt").c_str()); unlink((dir + "/bin.dat").c_str()); rmdir(dir.c_str());
 }
 
+static void testWrap() {
+    std::vector<RowStart> r;
+    wrapRows("one two three", 8, r);
+    CHECK(r.size() == 2 && r[1].col == 8);  // "one two " | "three": the space hangs
+    wrapRows("abcdefghij", 4, r);
+    CHECK(r.size() == 3 && r[1].col == 4 && r[2].col == 8);  // a word longer than a row
+    wrapRows("\u4e2d\u4e2d\u4e2d", 4, r);
+    CHECK(r.size() == 2 && r[1].col == 6);  // letters two columns wide, never cut in the middle
+    wrapRows("one two three", 0, r);
+    CHECK(r.size() == 1);
+
+    Doc d;
+    d.insertText("aaaa bbbb cccc\nx");
+    d.wrapTo(5);
+    CHECK(d.rowCount() == 4 && d.rowOf(1) == 3 && d.lineAtRow(2) == 0);
+    d.setCursor({0, 2}, false);
+    d.cur = d.vertical(d.cur, 1);
+    CHECK(d.cur == (Pos{0, 7}));   // down one row of the same line
+    CHECK(d.homePos(d.cur) == (Pos{0, 5}) && d.lineEndPos(d.cur) == (Pos{0, 9}) && d.lineEndPos({0, 9}) == (Pos{0, 14}));
+    d.cur = d.vertical(d.cur, 2);
+    CHECK(d.cur == (Pos{1, 1}));
+    d.cur = d.vertical(d.cur, -1);
+    CHECK(d.cur == (Pos{0, 12}));  // the column it had is kept through the short line
+
+    // random texts and edits: every place has one spot on screen, and the rows counted edit by edit are the ones counted from nothing
+    std::srand(7);
+    const char* bits[] = {"a", "word ", " ", "\t", "\n", "longlonglongword", "\u00e9", "\u4e2d", "x\ny"};
+    auto any = [&](Doc& t) { const int l = std::rand() % t.lineCount(); return t.clampPos({l, std::rand() % (static_cast<int>(t.lines[static_cast<size_t>(l)].size()) + 1)}); };
+    Doc t;
+    for (int i = 0; i < 3000; i++) {
+        if (i % 500 == 0) t.wrapTo(10 + std::rand() % 20);
+        t.setCursor(any(t), false);
+        if (std::rand() % 4 == 0) t.setCursor(any(t), true);
+        if (std::rand() % 9 == 0) t.undo(); else t.insertText(bits[std::rand() % 9]);
+        int rows = 0;
+        for (int l = 0; l < t.lineCount(); l++) {
+            CHECK(t.rowOf(l) == rows);
+            wrapRows(t.lines[static_cast<size_t>(l)], t.wrapCols, r);
+            rows += static_cast<int>(r.size());
+        }
+        CHECK(t.rowCount() == rows);
+        const Pos p = any(t);
+        const Doc::Cell c = t.cellOf(p);
+        CHECK(t.posOf(c.row, c.vis) == p && c.vis <= t.wrapCols);
+    }
+}
+
+static void testIndentSettings() {
+    Doc d;
+    softTabs = false;
+    d.insertText("if (x) {");
+    d.newline();
+    CHECK(d.lines[1] == "\t");
+    d.indentLines(false);
+    CHECK(d.lines[1] == "\t\t");
+    autoIndent = false;
+    d.newline();
+    CHECK(d.lines[2].empty());
+    softTabs = autoIndent = true;
+}
+
 int main() {
     testSyntax();
+    testWrap();
+    testIndentSettings();
     testEditing();
     testLines();
     testFind();

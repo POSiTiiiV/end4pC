@@ -72,17 +72,7 @@ std::vector<std::string> defaultCommand() {
 
 // What the font and shell choices of the settings page offer: the monospace families fontconfig knows, and the usual shells that are installed.
 void loadChoiceLists() {
-    g.fonts.clear();
-    bool ok = false;
-    const std::string out = runCapture({"fc-list", ":spacing=mono", "family"}, 2000, ok);
-    std::set<std::string> seen;
-    std::stringstream ss(out);
-    for (std::string line; std::getline(ss, line);) {
-        std::string family = line.substr(0, line.find(','));
-        while (!family.empty() && family.back() == ' ') family.pop_back();
-        if (!family.empty() && seen.insert(family).second) g.fonts.push_back(family);
-    }
-    std::sort(g.fonts.begin(), g.fonts.end());
+    g.fonts = monospaceFamilies();
     g.shells.clear();
     for (const char* shell : {"fish", "bash", "zsh", "nu", "dash", "sh"}) if (inPath(shell)) g.shells.push_back(shell);
 }
@@ -463,17 +453,6 @@ int vtermMods() {
 // Whether the program in the pane asked for the mouse (and Shift is not held, which always keeps it for selecting).
 bool programHasMouse(const Pane& p) { return p.session->mouseMode() != VTERM_PROP_MOUSE_NONE && !modActive(XKB_MOD_NAME_SHIFT); }
 
-// The value a slider gets from the pointer, snapped to its step.
-void dragSliderTo(int rowIndex) {
-    const auto track = g.sliderTracks.find(rowIndex);
-    if (track == g.sliderTracks.end()) return;
-    const SRow& row = settingRows()[static_cast<size_t>(rowIndex)];
-    const double t = std::clamp((g.px - track->second.x) / track->second.w, 0.0, 1.0);
-    const double v = std::clamp(std::round((row.min + t * (row.max - row.min)) / row.step) * row.step, row.min, row.max);
-    const std::string text = std::to_string(static_cast<int>(v));
-    if (text != row.get()) { row.set(text); g.dirty = true; }
-}
-
 void onMotion() {
     setHover();
     if (g.asking != Closing::None) return;
@@ -497,18 +476,6 @@ void onMotion() {
         cellAt(*p, g.px, g.py, line, col);
         p->session->mouseMove(line - (p->session->totalLines() - p->session->rows() - p->viewOff), col, vtermMods());
     }
-}
-
-// A click on a control of the settings page: arg is the row (thousands) and the option of it.
-void clickSetting(int id, int arg) {
-    const int rowIndex = arg / 1000, opt = arg % 1000;
-    if (rowIndex < 0 || rowIndex >= static_cast<int>(settingRows().size())) return;
-    const SRow& row = settingRows()[static_cast<size_t>(rowIndex)];
-    if (id == SetToggle) row.set(row.get() == "1" ? "0" : "1");
-    else if (id == SetSegment) { if (opt < static_cast<int>(row.choices.size())) row.set(row.choices[static_cast<size_t>(opt)].first); }
-    else if (id == SetChip) { const Choices c = chipChoices(row); if (opt < static_cast<int>(c.size())) row.set(c[static_cast<size_t>(opt)].first); }
-    else if (id == SetSlider) { g.dragSlider = rowIndex; dragSliderTo(rowIndex); }
-    g.dirty = true;
 }
 
 void onClick(uint32_t button) {

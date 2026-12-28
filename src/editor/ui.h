@@ -82,7 +82,7 @@ Color tokenColor(uint8_t t) {
 const char* kMonoFamily = "JetBrainsMono Nerd Font Mono,JetBrains Mono,Hack,Adwaita Mono,DejaVu Sans Mono,Monospace";
 PangoFontDescription* monoFont() {
     PangoFontDescription* d = pango_font_description_new();
-    pango_font_description_set_family(d, kMonoFamily);
+    pango_font_description_set_family(d, g.fontFamily.empty() ? kMonoFamily : (g.fontFamily + "," + kMonoFamily).c_str());
     pango_font_description_set_absolute_size(d, g.fontPx * PANGO_SCALE);
     return d;
 }
@@ -95,7 +95,7 @@ void measureFont() {
     PangoRectangle ink, logical;
     pango_layout_get_extents(g_measure, &ink, &logical);
     g.charW = logical.width / 40.0 / PANGO_SCALE;
-    g.lineH = std::ceil(g.fontPx * 1.55);
+    g.lineH = std::ceil(g.fontPx * g.lineScale / 100.0);
 }
 
 // A line as the text on screen: tabs become spaces up to the next stop; map[i] is where byte i of the line starts in it.
@@ -105,7 +105,7 @@ void expandLine(const std::string& s, std::string& out, std::vector<int>& map) {
     int vis = 0;
     for (size_t i = 0; i < s.size();) {
         map[i] = static_cast<int>(out.size());
-        if (s[i] == '\t') { const int n = t3::kTabWidth - vis % t3::kTabWidth; out.append(static_cast<size_t>(n), ' '); vis += n; i++; }
+        if (s[i] == '\t') { const int n = t3::tabWidth - vis % t3::tabWidth; out.append(static_cast<size_t>(n), ' '); vis += n; i++; }
         else {
             const size_t e = static_cast<size_t>(t3::nextCol(s, static_cast<int>(i)));
             for (size_t k = i + 1; k < e; k++) map[k] = static_cast<int>(out.size());
@@ -117,7 +117,8 @@ void expandLine(const std::string& s, std::string& out, std::vector<int>& map) {
     map[s.size()] = static_cast<int>(out.size());
 }
 
-void drawCodeLine(cairo_t* cr, t3::Doc& d, int line, double x, double y) {
+// Rows [from, to] of a line; y is where the first row of the line is.
+void drawCodeLine(cairo_t* cr, t3::Doc& d, int line, const std::vector<t3::RowStart>& rows, size_t from, size_t to, double x, double y) {
     const std::string& s = d.lines[static_cast<size_t>(line)];
     if (s.empty()) return;
     static std::string disp;
@@ -129,43 +130,46 @@ void drawCodeLine(cairo_t* cr, t3::Doc& d, int line, double x, double y) {
     PangoFontDescription* fd = monoFont();
     pango_layout_set_font_description(l, fd);
     pango_font_description_free(fd);
-    pango_layout_set_text(l, disp.c_str(), static_cast<int>(disp.size()));
-    PangoAttrList* attrs = pango_attr_list_new();
-    size_t i = 0;
-    while (i < s.size()) {
-        size_t j = i + 1;
-        while (j < s.size() && toks[j] == toks[i]) j++;
-        if (toks[i] != t3::TPlain) {
-            const Color c = tokenColor(toks[i]);
-            PangoAttribute* a = pango_attr_foreground_new(static_cast<guint16>(c.r * 65535), static_cast<guint16>(c.g * 65535), static_cast<guint16>(c.b * 65535));
-            a->start_index = static_cast<guint>(map[i]);
-            a->end_index = static_cast<guint>(map[j]);
-            pango_attr_list_insert(attrs, a);
-            if (toks[i] == t3::TComment || toks[i] == t3::TEmphasis) {
-                PangoAttribute* it = pango_attr_style_new(PANGO_STYLE_ITALIC);
-                it->start_index = static_cast<guint>(map[i]);
-                it->end_index = static_cast<guint>(map[j]);
-                pango_attr_list_insert(attrs, it);
-            }
-            if (toks[i] == t3::THeading) {
-                PangoAttribute* b = pango_attr_weight_new(PANGO_WEIGHT_BOLD);
-                b->start_index = static_cast<guint>(map[i]);
-                b->end_index = static_cast<guint>(map[j]);
-                pango_attr_list_insert(attrs, b);
-            }
-        }
-        i = j;
-    }
-    pango_layout_set_attributes(l, attrs);
-    pango_attr_list_unref(attrs);
     src(cr, color("on_surface"));
-    cairo_move_to(cr, x, y + (g.lineH - g.fontPx * 1.3) / 2);
-    pango_cairo_show_layout(cr, l);
+    for (size_t r = from; r <= to; r++) {
+        const size_t rowA = static_cast<size_t>(rows[r].col), rowB = r + 1 < rows.size() ? static_cast<size_t>(rows[r + 1].col) : s.size();
+        const int base = map[rowA];
+        pango_layout_set_text(l, disp.c_str() + base, map[rowB] - base);
+        PangoAttrList* attrs = pango_attr_list_new();
+        size_t i = rowA;
+        while (i < rowB) {
+            size_t j = i + 1;
+            while (j < rowB && toks[j] == toks[i]) j++;
+            if (toks[i] != t3::TPlain) {
+                const Color c = tokenColor(toks[i]);
+                PangoAttribute* a = pango_attr_foreground_new(static_cast<guint16>(c.r * 65535), static_cast<guint16>(c.g * 65535), static_cast<guint16>(c.b * 65535));
+                a->start_index = static_cast<guint>(map[i] - base);
+                a->end_index = static_cast<guint>(map[j] - base);
+                pango_attr_list_insert(attrs, a);
+                if (toks[i] == t3::TComment || toks[i] == t3::TEmphasis) {
+                    PangoAttribute* it = pango_attr_style_new(PANGO_STYLE_ITALIC);
+                    it->start_index = static_cast<guint>(map[i] - base);
+                    it->end_index = static_cast<guint>(map[j] - base);
+                    pango_attr_list_insert(attrs, it);
+                }
+                if (toks[i] == t3::THeading) {
+                    PangoAttribute* b = pango_attr_weight_new(PANGO_WEIGHT_BOLD);
+                    b->start_index = static_cast<guint>(map[i] - base);
+                    b->end_index = static_cast<guint>(map[j] - base);
+                    pango_attr_list_insert(attrs, b);
+                }
+            }
+            i = j;
+        }
+        pango_layout_set_attributes(l, attrs);
+        pango_attr_list_unref(attrs);
+        cairo_move_to(cr, x, y + static_cast<double>(r) * g.lineH + (g.lineH - g.fontPx * 1.3) / 2);
+        pango_cairo_show_layout(cr, l);
+    }
     g_object_unref(l);
 }
 
 // ---- the editor ------------------------------------------------------------------------------------------------------------------------
-double colX(const t3::Doc& d, int line, int col) { return t3::visualColumn(d.lines[static_cast<size_t>(line)], col) * g.charW; }
 
 int matchesOf(t3::Doc& d) {
     if (!g.findOpen || g.find.s.empty()) return 0;
@@ -187,22 +191,34 @@ void drawEditor(cairo_t* cr, const Rect& card) {
     measureFont();
     const Rect inner{card.x + 8, card.y + 8, card.w - 16, card.h - 8 - kStatusH};
     const int digits = std::max(2, static_cast<int>(std::to_string(d.lineCount()).size()));
-    g.gutterW = std::ceil(digits * g.charW) + 28;
+    g.gutterW = g.lineNumbers ? std::ceil(digits * g.charW) + 28 : 12;
     g.textRect = {inner.x + g.gutterW, inner.y, inner.w - g.gutterW, inner.h};
     g.viewLines = std::max(1, static_cast<int>(inner.h / g.lineH));
     // How far it can scroll.
     const size_t id = reinterpret_cast<size_t>(&d);
-    if (g.widthRevision != d.revision || g.widthDoc != id) {
+    const int cols = g.wrap ? std::max(10, static_cast<int>((g.textRect.w - 6 - 14) / g.charW) - 1) : 0;  // (the scroll mark and a space that hangs stay free)
+    if (d.wrapCols >= 0 && cols != d.wrapCols) {  // wrapped another way: the line at the top stays there
+        const double row = d.scrollY / g.lineH;
+        const int top = d.lineAtRow(static_cast<int>(row));
+        const double into = row - d.rowOf(top);
+        d.wrapTo(cols);
+        const int rowsHere = (top + 1 < d.lineCount() ? d.rowOf(top + 1) : d.rowCount()) - d.rowOf(top);
+        d.scrollY = (d.rowOf(top) + std::min(into, static_cast<double>(rowsHere - 1))) * g.lineH;
+        if (g.wrap) d.scrollX = 0;
+    }
+    d.wrapTo(cols);
+    if (!g.wrap && (g.widthRevision != d.revision || g.widthDoc != id)) {
         double longest = 0;
         for (const std::string& s : d.lines) longest = std::max(longest, static_cast<double>(s.size()));
         g.longestBytes = longest; g.widthRevision = d.revision; g.widthDoc = id;
     }
-    g.scrollMaxY = std::max(0.0, d.lineCount() * g.lineH - inner.h + g.lineH * 4);
-    g.scrollMaxX = std::max(0.0, g.longestBytes * g.charW - g.textRect.w + 60);
+    g.scrollMaxY = std::max(0.0, d.rowCount() * g.lineH - inner.h + g.lineH * 4);
+    g.scrollMaxX = g.wrap ? 0.0 : std::max(0.0, g.longestBytes * g.charW - g.textRect.w + 60);
     d.scrollY = std::clamp(d.scrollY, 0.0, g.scrollMaxY);
     d.scrollX = std::clamp(d.scrollX, 0.0, g.scrollMaxX);
     const double offY = d.scrollY + g.band.over;
-    const int first = std::max(0, static_cast<int>(offY / g.lineH)), last = std::min(d.lineCount() - 1, static_cast<int>((offY + inner.h) / g.lineH));
+    const int firstRow = std::max(0, static_cast<int>(offY / g.lineH)), lastRow = static_cast<int>((offY + inner.h) / g.lineH);
+    const int first = d.lineAtRow(firstRow), last = d.lineAtRow(lastRow);
     d.ensureStates(first);
 
     hotIn(g.textRect, g.textRect, TextArea);
@@ -212,41 +228,58 @@ void drawEditor(cairo_t* cr, const Rect& card) {
     cairo_clip(cr);
     const t3::Pos selA = d.selStart(), selB = d.selEnd();
     const std::string needle = g.findOpen ? g.find.s : "";
+    static std::vector<t3::RowStart> rows;
     for (int l = first; l <= last; l++) {
-        const double y = inner.y + l * g.lineH - offY;
         const std::string& s = d.lines[static_cast<size_t>(l)];
+        t3::wrapRows(s, cols, rows);
+        const int top = d.rowOf(l), lineRows = static_cast<int>(rows.size());
+        const double y = inner.y + top * g.lineH - offY;
+        const size_t r0 = static_cast<size_t>(std::clamp(firstRow - top, 0, lineRows - 1)), r1 = static_cast<size_t>(std::clamp(lastRow - top, 0, lineRows - 1));  // the rows of it that are in view
+        const int visA = rows[r0].col, visB = r1 + 1 < rows.size() ? rows[r1 + 1].col : static_cast<int>(s.size());
         const bool caretLine = l == d.cur.line && !d.hasSelection();
-        if (caretLine) { src(cr, color("on_surface"), 0.055); rrect(cr, inner.x + 6, y + 1, inner.w - 12, g.lineH - 2, 10); cairo_fill(cr); }  // (a pill inside the card, not a bar to its corners)
+        if (caretLine && g.markLine) { src(cr, color("on_surface"), 0.055); rrect(cr, inner.x + 6, y + 1, inner.w - 12, lineRows * g.lineH - 2, 10); cairo_fill(cr); }  // (a pill inside the card, not a bar to its corners)
         // the text of this line is clipped to its own area (it scrolls sideways under the gutter)
         cairo_save(cr);
-        cairo_rectangle(cr, g.textRect.x, y, g.textRect.w, g.lineH);
+        cairo_rectangle(cr, g.textRect.x, y, g.textRect.w, lineRows * g.lineH);
         cairo_clip(cr);
         const double tx = g.textRect.x + 6 - d.scrollX;
+        auto rowX = [&](size_t r, int col) { return tx + (t3::visualColumn(s, col, rows[r]) - rows[r].vis) * g.charW; };
+        auto eachRow = [&](int c0, int c1, auto&& paint) {  // the parts of [c0, c1) on the rows in view
+            for (size_t r = r0; r <= r1; r++) {
+                const int end = r + 1 < rows.size() ? rows[r + 1].col : static_cast<int>(s.size());
+                const int from = std::max(c0, rows[r].col), to = std::min(c1, end);
+                if (from < to) paint(y + static_cast<double>(r) * g.lineH, rowX(r, from), rowX(r, to));
+            }
+        };
         if (!needle.empty()) {  // every match of the search on this line
             const std::string hay = g.matchCase ? s : t3::lowerStr(s), n = g.matchCase ? needle : t3::lowerStr(needle);
-            for (size_t p = hay.find(n); p != std::string::npos; p = hay.find(n, p + n.size())) {
-                const double x0 = tx + colX(d, l, static_cast<int>(p)), x1 = tx + colX(d, l, static_cast<int>(p + n.size()));
-                src(cr, color("tertiary"), 0.35);
-                rrect(cr, x0, y + 1, x1 - x0, g.lineH - 2, 4);
-                cairo_fill(cr);
-            }
+            const size_t start = static_cast<size_t>(std::max(0, visA - static_cast<int>(n.size())));
+            for (size_t p = hay.find(n, start); p != std::string::npos && static_cast<int>(p) < visB; p = hay.find(n, p + n.size()))
+                eachRow(static_cast<int>(p), static_cast<int>(p + n.size()), [&](double ry, double x0, double x1) {
+                    src(cr, color("tertiary"), 0.35);
+                    rrect(cr, x0, ry + 1, x1 - x0, g.lineH - 2, 4);
+                    cairo_fill(cr);
+                });
         }
         if (d.hasSelection() && l >= selA.line && l <= selB.line) {
             const int c0 = l == selA.line ? selA.col : 0, c1 = l == selB.line ? selB.col : static_cast<int>(s.size());
-            double x0 = tx + colX(d, l, c0), x1 = tx + colX(d, l, c1);
-            if (l < selB.line) x1 += g.charW * 0.6;  // the line break is selected too
             src(cr, color("primary"), 0.30);
-            cairo_rectangle(cr, x0, y, std::max(2.0, x1 - x0), g.lineH);
-            cairo_fill(cr);
+            eachRow(c0, c1, [&](double ry, double x0, double x1) { cairo_rectangle(cr, x0, ry, x1 - x0, g.lineH); cairo_fill(cr); });
+            if (l < selB.line && static_cast<int>(r1) == lineRows - 1) {  // the line break is selected too
+                cairo_rectangle(cr, rowX(r1, static_cast<int>(s.size())), y + (lineRows - 1) * g.lineH, g.charW * 0.6, g.lineH);
+                cairo_fill(cr);
+            }
         }
-        drawCodeLine(cr, d, l, tx, y);
+        drawCodeLine(cr, d, l, rows, r0, r1, tx, y);
         if (l == d.cur.line && g.focus == 0 && g.caretOn) {
+            const size_t r = t3::Doc::rowIn(rows, d.cur.col);
             src(cr, color("primary"));
-            cairo_rectangle(cr, tx + colX(d, l, d.cur.col) - 1, y + 2, 2, g.lineH - 4);
+            cairo_rectangle(cr, rowX(r, d.cur.col) - 1, y + static_cast<double>(r) * g.lineH + 2, 2, g.lineH - 4);
             cairo_fill(cr);
         }
         cairo_restore(cr);
         // the line number
+        if (!g.lineNumbers) continue;
         const std::string num = std::to_string(l + 1);
         text(cr, num, inner.x, y + (g.lineH - g.fontPx * 1.3) / 2, g.fontPx - 1, l == d.cur.line, color("on_surface_variant"), l == d.cur.line ? 0.95 : 0.5, g.gutterW - 14, 2);
     }
@@ -273,7 +306,7 @@ void drawEditor(cairo_t* cr, const Rect& card) {
     std::string left = std::string(i18n::tr("Line")) + " " + std::to_string(d.cur.line + 1) + ", " + std::string(i18n::tr("Column")) + " " + std::to_string(vcol);
     if (d.hasSelection()) left += "  ·  " + std::string(i18n::tr("Selected")) + ": " + std::to_string(d.selectedText().size());
     text(cr, left, bar.x, bar.y + (bar.h - 16) / 2 - 2, 13, false, color("on_surface_variant"), 0.9, bar.w * 0.5);
-    std::string right = d.lang->name + "  ·  UTF-8  ·  " + (d.crlf ? "CRLF" : "LF") + "  ·  " + std::string(i18n::tr("Spaces")) + ": " + std::to_string(t3::kTabWidth);
+    std::string right = d.lang->name + "  ·  UTF-8  ·  " + (d.crlf ? "CRLF" : "LF") + "  ·  " + std::string(i18n::tr(t3::softTabs ? "Spaces" : "Tabs")) + ": " + std::to_string(t3::tabWidth);
     if (d.readOnly) right = std::string(i18n::tr("Read only")) + "  ·  " + right;
     text(cr, right, bar.x + bar.w * 0.4, bar.y + (bar.h - 16) / 2 - 2, 13, false, color("on_surface_variant"), 0.9, bar.w * 0.6, 2);
     drawFindBar(cr, card);
@@ -532,6 +565,8 @@ void drawTextMenu(cairo_t* cr, int W, int H) {
     }
 }
 
+#include "settings_page.h"
+
 void drawWindow(cairo_t* cr, int W, int H) {
     g.hits.clear();
     winctl::windowPath(cr, W, H);
@@ -552,14 +587,22 @@ void drawWindow(cairo_t* cr, int W, int H) {
     double rx = closeX - 6 - h;
     winctl::buttons(rx, h, BtnMinimize, BtnMaximize, [&](double bx, int id, const char* ic) { discButton(cr, {bx, y, h, h}, id, ic); });
     const double findX = rx;
-    drawTabs(cr, x, findX - 12);
+    const double settingsX = findX - 6 - h;
+    drawTabs(cr, x, settingsX - 12);
+    discButton(cr, {settingsX, y, h, h}, BtnSettings, "settings-minimalistic", g.settingsOpen);
     discButton(cr, {findX, y, h, h}, BtnFind, "magnifer", g.findOpen);
     discButton(cr, {closeX, y, h, h}, BtnClose, "close-circle", false, true);
     const double top = kPad + h + 12, bottom = H - kPad;
     double left = kPad;
     if (g.sidebar) { g.sideRect = {kPad, top, kSideW, bottom - top}; drawSidebar(cr, g.sideRect); left += kSideW + 12; }
     else g.sideRect = {};
-    drawEditor(cr, {left, top, W - kPad - left, bottom - top});
+    const Rect card{left, top, W - kPad - left, bottom - top};
+    if (g.settingsOpen) {
+        src(cr, color("surface_container"));
+        rrect(cr, card.x, card.y, card.w, card.h, kRadius);
+        cairo_fill(cr);
+        drawSettings(cr, card);
+    } else drawEditor(cr, card);
     drawToast(cr, W, H);
     drawDialog(cr, W, H);
     drawTextMenu(cr, W, H);
