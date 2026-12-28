@@ -2,6 +2,7 @@
 #include "video_ops.inc"
 #include "video_media.inc"
 #include "video_ui.inc"
+#include "video_player.inc"
 
 struct VideoPage final : ToolPage {
     enum class Stage { Empty, Probing, Ready };
@@ -30,7 +31,9 @@ struct VideoPage final : ToolPage {
 
     vid::Media media;
     FilePick picker;
-    vid::Proc paster, probe, exporter, player;
+    vid::Player player;
+    bool resume = false;  // it was playing when the timeline was grabbed
+    vid::Proc paster, probe, exporter, window;  // window: mpv on its own, when libmpv is not there
     std::vector<std::unique_ptr<vid::Proc>> helpers;  // fire-and-forget children (open folder), reaped in tick()
 
     std::string outPath, errLine;
@@ -68,6 +71,7 @@ struct VideoPage final : ToolPage {
 
     void openFile(const std::string& file) {
         if (file.empty() || !vid::isRegularFile(file)) { setMessage(i18n::tr("That is not a file"), true); return; }
+        player.close();
         media.clear();
         path = file;
         run = Run::Idle;
@@ -92,9 +96,12 @@ struct VideoPage final : ToolPage {
 
     void play() {
         if (stage != Stage::Ready) return;
+        if (player.playing()) { player.pause(); return; }
+        if (head < start || head > end - 0.05) head = start;
+        if (player.play(path, head, end)) return;
         if (vid::findExe("mpv").empty()) { setMessage(i18n::tr("mpv not found"), true); return; }
         const std::vector<std::string> argv = {"mpv", "--no-terminal", "--start=" + vid::fmtSec(start), "--end=" + vid::fmtSec(end), "--", path};
-        if (!player.start(argv, false)) setMessage(i18n::tr("Could not start mpv"), true);
+        if (!window.start(argv, false)) setMessage(i18n::tr("Could not start mpv"), true);
     }
 
     void openFolder(const std::string& file) {
@@ -182,7 +189,12 @@ struct VideoPage final : ToolPage {
             if (exporter.exited) exportDone();
             changed = true;
         }
-        if (player.pump() && player.exited && player.code != 0 && player.code != 4) { setMessage(i18n::tr("mpv could not play this file"), true); changed = true; }
+        if (const bool was = player.playing(); player.tick()) {
+            if (was) head = player.position();
+            if (player.failed()) setMessage(i18n::tr("This video cannot be played"), true);
+            changed = true;
+        }
+        if (window.pump() && window.exited && window.code != 0 && window.code != 4) { setMessage(i18n::tr("mpv could not play this file"), true); changed = true; }
         for (size_t i = 0; i < helpers.size();) {
             if (helpers[i]->pump() && helpers[i]->exited) helpers.erase(helpers.begin() + static_cast<long>(i));
             else i++;
@@ -198,9 +210,15 @@ struct VideoPage final : ToolPage {
     double timeAt(double x) const { return std::clamp((x - strip.x) / std::max(1.0, strip.w), 0.0, 1.0) * info.dur; }
     double xAt(double t) const { return strip.x + t / std::max(info.dur, 0.001) * strip.w; }
 
-    void setStart(double t) { start = std::clamp(t, 0.0, end - kMinRange); head = start; media.request(head); run = run == Run::Running ? run : Run::Idle; }
-    void setEnd(double t) { end = std::clamp(t, start + kMinRange, info.dur); head = end; media.request(head); run = run == Run::Running ? run : Run::Idle; }
-    void setHead(double t) { head = std::clamp(t, 0.0, info.dur); media.request(head); }
+    // The picture for a new place of the head: from the player while it plays, else from ffmpeg.
+    void showHead() {
+        if (player.playing()) player.seek(head);
+        else { player.hidePicture(); media.request(head); }
+    }
+    void hide() override { player.pause(); }
+    void setStart(double t) { start = std::clamp(t, 0.0, end - kMinRange); head = start; player.pause(); showHead(); run = run == Run::Running ? run : Run::Idle; }
+    void setEnd(double t) { end = std::clamp(t, start + kMinRange, info.dur); head = end; player.pause(); showHead(); run = run == Run::Running ? run : Run::Idle; }
+    void setHead(double t) { head = std::clamp(t, 0.0, info.dur); showHead(); }
 
     Drag grab(double x) const {
         const double ds = std::abs(x - xAt(start)), de = std::abs(x - xAt(end));
@@ -247,7 +265,7 @@ struct VideoPage final : ToolPage {
             case kEnd: startEdit(1); return true;
             case kSetStart: setStart(head); return true;
             case kSetEnd: setEnd(head); return true;
-            case kTimeline: drag = grab(x); dragTo(x); return true;
+            case kTimeline: drag = grab(x); resume = drag == kDragHead && player.playing(); player.pause(); dragTo(x); return true;
             default: return false;
         }
     }
@@ -258,7 +276,12 @@ struct VideoPage final : ToolPage {
     }
 
     bool click(double x, double y, bool pressed) override {
-        if (!pressed) { const bool was = drag != kNoDrag; drag = kNoDrag; return was; }
+        if (!pressed) {
+            const bool was = drag != kNoDrag;
+            drag = kNoDrag;
+            if (std::exchange(resume, false)) play();
+            return was;
+        }
         if (editing >= 0) commitEdit();
         const int id = hitAt(x, y);
         if (id < 0) return true;
@@ -369,6 +392,20 @@ struct VideoPage final : ToolPage {
     }
 
     void drawFrame(cairo_t* cr, Rect r) {
+        if (info.w > 0 && info.h > 0) {
+            const double k = std::min(r.w / info.w, r.h / info.h), scale = g.scale.factor();
+            const int w = static_cast<int>(info.w * k * scale), h = static_cast<int>(info.h * k * scale);
+            if (cairo_surface_t* now = player.frame(w, h)) {
+                cairo_save(cr);
+                const auto whole = [&](double v) { return std::round(v * scale) / scale; };  // (between two pixels it would be smoothed, slowly)
+                cairo_translate(cr, whole(r.x + (r.w - w / scale) / 2), whole(r.y + (r.h - h / scale) / 2));
+                cairo_scale(cr, 1 / scale, 1 / scale);
+                cairo_set_source_surface(cr, now, 0, 0);
+                cairo_paint(cr);
+                cairo_restore(cr);
+                return;
+            }
+        }
         cairo_surface_t* s = media.best(head);
         if (!s) { ::icon(cr, "video-frame", r.x + r.w / 2 - 24, r.y + r.h / 2 - 24, 48, g.color("on_surface_variant")); return; }
         const double iw = cairo_image_surface_get_width(s), ih = cairo_image_surface_get_height(s);
@@ -392,10 +429,11 @@ struct VideoPage final : ToolPage {
         const double tw = vid::textWidth(t, 14, true) + 28;
         const Rect tr = {r.x + 14, r.y + r.h - 14 - 34, tw, 34};
         vid::pill(cr, tr, nullptr, t, {Color{0, 0, 0}, Color{1, 1, 1}, false});
-        const std::string c = vid::tr("Play");
-        const double pw = vid::pillWidth("play", c, 34, 16);
+        const char* sign = player.playing() ? "pause" : "play";
+        const std::string c = vid::tr(player.playing() ? "Pause" : "Play");
+        const double pw = vid::pillWidth(sign, c, 34, 16);
         const Rect pr = {r.x + r.w - 14 - pw, tr.y, pw, 34};
-        vid::pill(cr, pr, "play", c, {g.color("primary"), g.color("on_primary"), hot(kPlay)});
+        vid::pill(cr, pr, sign, c, {g.color("primary"), g.color("on_primary"), hot(kPlay)});
         addHit(pr, kPlay);
     }
 

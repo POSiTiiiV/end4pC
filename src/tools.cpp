@@ -217,6 +217,7 @@ public:
     virtual bool click(double, double, bool) { return false; }
     virtual bool motion(double, double) { return false; }
     virtual bool leave() { return false; }
+    virtual void hide() {}  // another page is shown now
     virtual bool scroll(double, double, double) { return false; }
     virtual bool key(const KeyEvent&) { return false; }
     virtual bool tick() { return false; }
@@ -271,7 +272,7 @@ struct App {
     int cursorShape = -1;
     wl_surface* dotSurface = nullptr;                     // the picture of Cursor::Dot
     wl_buffer* dotBuffer = nullptr;
-    int sampleEvent = -1;
+    int sampleEvent = -1;                                 // other threads wake the loop with it: the samples of the Task Manager, the player
 
     bool solo = false;  // `end4pC-tools tasks`: the window of the Task Manager alone (no tabs)
     bool running = true, configured = false, dirty = true;
@@ -1232,6 +1233,7 @@ void switchTo(int index) {
     if (index == g.page) return;
     disableIme();
     cur().leave();
+    cur().hide();
     g.prevPage = g.page;
     g.page = index;
     cur().ensureInitialized();
@@ -1249,6 +1251,7 @@ void refreshToolsPages() {
     g.page = g.prevPage = std::max(0, current);
     if (current < 0) {
         previous->leave();
+        previous->hide();
         previous->blur();
     }
     cur().ensureInitialized();
@@ -1706,9 +1709,9 @@ void teardown() {
     if (g.xkbState) xkb_state_unref(g.xkbState);
     if (g.xkbMap) xkb_keymap_unref(g.xkbMap);
     if (g.xkbCtx) xkb_context_unref(g.xkbCtx);
-    if (g.sampleEvent >= 0) close(g.sampleEvent);
     g.pages.clear();
     g.ownedPages.clear();
+    if (g.sampleEvent >= 0) close(g.sampleEvent);  // (after the pages: their threads use it)
 }
 }
 
@@ -1747,7 +1750,7 @@ int main(int argc, char** argv) {
     cairo_t* dcr = mkcr(dummy);
     g_measure = pango_cairo_create_layout(dcr);
     loadConfig();
-    if (g.solo) g.sampleEvent = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    g.sampleEvent = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
     const int requested = buildPages();
     const int asked = g.solo || argc < 2 ? -1 : pageOfTab(argv[1]);
     g.page = g.prevPage = asked >= 0 ? asked : requested < 0 ? rememberedPage() : requested;

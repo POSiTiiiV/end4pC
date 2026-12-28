@@ -77,7 +77,7 @@ Cmd convertCommand(const Entry& e, const Target& t) {
         else if (x == "ogg") add({"-c:a", "libvorbis", "-q:a", "5"});
         else if (x == "m4a") add({"-c:a", "aac", "-b:a", "192k"});
         else add({"-c:a", "pcm_s16le"});
-    } else if (x == "mp4") add({"-c:v", "libx264", "-preset", "medium", "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart"});
+    } else if (x == "mp4") add({"-c:v", "libx264", "-preset", "medium", "-profile:v", "main", "-bf", "0", "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart"});
     else if (x == "webm") add({"-c:v", "libvpx-vp9", "-crf", "32", "-b:v", "0", "-row-mt", "1", "-deadline", "good", "-cpu-used", "4", "-c:a", "libopus"});
     else if (x == "mkv") add({"-c", "copy"});
     else add({"-vf", "fps=12,scale=480:-2:flags=lanczos", "-loop", "0"});  // gif
