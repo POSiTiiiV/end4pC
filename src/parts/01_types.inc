@@ -144,6 +144,7 @@ struct OutInfo {
     wl_output* output = nullptr;
     uint32_t name = 0;
     std::string connector;
+    int refreshMilliHz = 0;  // refresh rate of the current mode, in thousandths of a hertz (0 until the screen says)
 };
 
 struct Color {
@@ -158,6 +159,9 @@ constexpr const char* kPrefixDefaults = "/>;:=$?<.";
 char* const kPrefixSlots[kPrefixCount] = {&kPfxAction, &kPfxApp, &kPfxClipboard, &kPfxEmoji, &kPfxMath, &kPfxShell, &kPfxWeb, &kPfxKeybind, &kPfxTranslate};
 int g_animEnabled = 1, g_animSpeed = 100;
 std::string g_animStyle = "boing";
+constexpr int kFallbackRefreshMilliHz = 60000;
+int g_refreshMilliHz = kFallbackRefreshMilliHz;  // the fastest screen: animations are paced by it, not by a fixed 16 ms
+std::chrono::microseconds frameStep() { return std::chrono::microseconds(1000000000LL / g_refreshMilliHz); }
 std::string g_iconStyle = "broken";
 int g_iconScale = 100;  // % of the size every icon is asked for (Settings > Appearance > Font & Icons)
 

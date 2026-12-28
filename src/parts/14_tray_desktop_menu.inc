@@ -953,7 +953,7 @@ std::chrono::steady_clock::time_point desktopMenuWake(const App& app) {
     if (!app.dmenu.open() || !app.dmenu.configured) return std::chrono::steady_clock::time_point::max();
     const auto now = std::chrono::steady_clock::now();
     const auto wake = popWake(app.dmenu.anim.phase, app.dmenu.anim.settleAt, now);
-    if (app.dmenu.subShown && app.dmenu.subAnim.phase == kPopIn) return std::min(wake, now + std::chrono::milliseconds(16));
+    if (app.dmenu.subShown && app.dmenu.subAnim.phase == kPopIn) return std::min(wake, now + frameStep());
     return wake;
 }
 
