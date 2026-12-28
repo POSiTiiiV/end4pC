@@ -22,7 +22,7 @@ DROP = [
     ("custom/keybinds.lua", r"^-- RGB ambient screen sync[^\n]*\nhl\.bind\([^\n]*\n[^\n]*\n\n"),
     ("custom/rules.lua", r"^-- OpenTabletDriver auto-profile switching.*?^hl\.on\(\"window\.destroy\"[^\n]*\n"),
 ]
-SETTINGS = ["displayName", "collageTree", "collagePrimary", "recordDir", "screenshotDir", "weatherCity", "avatarPath", "avatarPicture"]
+SETTINGS = ["displayName", "collage", "collageTree", "collagePrimary", "recordDir", "screenshotDir", "weatherCity", "avatarPath", "avatarPicture"]
 PRIVATE = re.compile(re.escape(str(HOME)) + r"|\.local/bin/|openTablet|eDP-\d|[\w.]+@(gmail|outlook|proton)")
 
 
