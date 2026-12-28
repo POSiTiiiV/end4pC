@@ -614,11 +614,12 @@ bool readVolume(App& app) {
 
 // Children must not inherit our signal setup: SIGINT/SIGTERM are blocked here (for the signalfd) and SIGCHLD is
 // ignored, and both survive exec. Without this, "stop recording" (SIGINT) could never reach wf-recorder.
+// SIGINT and SIGQUIT arrive ignored when a script started us with "&" (restart.sh), and bash cannot trap a signal it inherits ignored.
 void childSignalReset() {
     sigset_t none;
     sigemptyset(&none);
     sigprocmask(SIG_SETMASK, &none, nullptr);
-    signal(SIGCHLD, SIG_DFL);
+    for (int s : {SIGCHLD, SIGINT, SIGQUIT}) signal(s, SIG_DFL);
 }
 
 // Fire and forget; SIGCHLD is ignored so nothing is left as a zombie.
