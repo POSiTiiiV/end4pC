@@ -30,6 +30,34 @@ hl.on("window.active", function()
     refocusing = false
 end)
 
+-- Scrolling layout: leaving full screen put the window at the left edge and the rest of the row out of the screen (Hyprland 0.57.2,
+-- 2026-12-28). Hyprland tells about a full screen change only when everything has moved, so the timer below remembers where the
+-- active window was, and leaving full screen scrolls the row back to that.
+local row_before = nil
+local function remember_row()
+    local w = hl.get_active_window()
+    local ws = w and w.workspace
+    if not ws or w.floating or ws.has_fullscreen or ws.tiled_layout ~= "scrolling" then return end
+    row_before = { window = w.address, x = w.at.x }
+end
+hl.on("window.fullscreen", function(w)
+    local b, active = row_before, hl.get_active_window()
+    if not b or not w or w.fullscreen ~= 0 or w.address ~= b.window or not active or active.address ~= b.window then return end
+    if not w.workspace or w.workspace.tiled_layout ~= "scrolling" then return end
+    local first = w.at.x
+    for _, x in ipairs(hl.get_windows()) do
+        if x.workspace and x.workspace.id == w.workspace.id and not x.floating then first = math.min(first, x.at.x) end
+    end
+    local by = math.floor(math.min(b.x - w.at.x, w.at.x - first) + 0.5) -- (never past the first window: some may have closed meanwhile)
+    if by <= 0 then return end
+    pcall(hl.dispatch, hl.dsp.layout("move +" .. by))
+    -- "move" gave the focus to a neighbour; the pointer stays if it is over the window already
+    local pos = hl.get_cursor_pos()
+    hl.config({ cursor = { no_warps = pos ~= nil and pos.x >= b.x and pos.x < b.x + w.size.x } })
+    pcall(hl.dispatch, hl.dsp.focus({ window = w }))
+    hl.config({ cursor = { no_warps = false } })
+end)
+
 -- Scrolling layout: push the pointer against the left/right screen edge to step to the next column
 -- (2026-12-04). Hover alone can't reach a column that is fully off screen. Hyprland has no pointer
 -- event in Lua, so a timer polls the position: after EDGE_DWELL ms at an edge it focuses that way,
@@ -39,6 +67,7 @@ local edge_side, edge_since, edge_last = nil, 0, 0
 local edge_clock = 0
 hl.timer(function()
     edge_clock = edge_clock + EDGE_POLL
+    remember_row()
     local pos, mon = hl.get_cursor_pos(), hl.get_monitor_at_cursor()
     local ws = mon and mon.active_workspace
     local side = nil
