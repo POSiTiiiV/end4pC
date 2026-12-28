@@ -359,7 +359,8 @@ struct FreeformPage final : ToolPage {
     // A tool that is already picked gives way to the pen, so the same button goes there and back.
     bool penButton(uint32_t button) override {
         if (drag != Drag::None || (button != BTN_STYLUS && button != BTN_STYLUS2)) return false;
-        const int act = penAct[button == BTN_STYLUS2];
+        // shortcut: OpenTabletDriver sends the button closer to the tip as BTN_STYLUS2, the kernel's own Wacom driver as BTN_STYLUS; go by the tablet's name if someone uses the latter.
+        const int act = penAct[button == BTN_STYLUS];
         if (act == PenNothing) return false;
         if (act == PenUndo) { undo(); return true; }
         if (act == PenRedo) { redo(); return true; }

@@ -221,7 +221,7 @@ public:
     virtual bool tick() { return false; }
     virtual bool animating() const { return false; }
     virtual bool mouseButton(uint32_t) { return false; }  // a press of any button (Linux code), before the click is handled; true: taken
-    virtual bool penButton(uint32_t) { return false; }  // a press of a side button of a tablet's pen (BTN_STYLUS is the one closer to the tip); true: taken
+    virtual bool penButton(uint32_t) { return false; }  // a press of a side button of a tablet's pen (BTN_STYLUS or BTN_STYLUS2); true: taken
     virtual bool grabsKeys() const { return false; }  // true: every key, shortcuts of the window included, goes to key()
     virtual void blur() {}
     virtual bool imeContext(ImeContext&) { return false; }
