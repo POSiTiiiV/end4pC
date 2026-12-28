@@ -3,10 +3,7 @@ hl.on("hyprland.start", function ()
 
     -- Bar, wallpaper
     hl.exec_cmd("$HOME/.config/hypr/hyprland/scripts/start_geoclue_agent.sh")
-    -- (the end4pC shell starts from ~/.config/end4pC/hyprland/end4pC.lua)
-    --hl.exec_cmd("eww open fixbar")
-    --hl.exec_cmd("awww-daemon")
-    --hl.exec_cmd("vicinae server")
+    hl.exec_cmd("qs -c $qsConfig")
     hl.exec_cmd("$HOME/.config/hypr/custom/scripts/__restore_video_wallpaper.sh")
 
     -- Core components (authentication, lock screen, notification daemon)
@@ -20,9 +17,9 @@ hl.on("hyprland.start", function ()
 
     -- Clipboard: history
     --hl.exec_cmd("wl-paste --watch cliphist store")
-    hl.exec_cmd("wl-paste --type text --watch bash -c 'cliphist store'")
-    hl.exec_cmd("wl-paste --type image --watch bash -c 'cliphist store'")
+    hl.exec_cmd("wl-paste --type text --watch bash -c 'cliphist store && qs -c $qsConfig ipc call cliphistService update'")
+    hl.exec_cmd("wl-paste --type image --watch bash -c 'cliphist store && qs -c $qsConfig ipc call cliphistService update'")
 
     -- Cursor
-    hl.exec_cmd("$HOME/.config/hypr/custom/scripts/apply-cursor.sh")
+    hl.exec_cmd("hyprctl setcursor Bibata-Modern-Classic 24")
 end)

@@ -65,7 +65,7 @@ The shell has to live in **`~/.config/end4pC`**: the Hyprland, niri, sway and Ma
 The installer picks `pacman`, `dnf` or `xbps-install` by what it finds. On Fedora, Hyprland is not in the repositories: it comes from the `lionheartp/Hyprland` COPR (a repository kept by one person, so the installer asks first), and the Nerd fonts are downloaded from their project. Fedora has plain sway, not SwayFX. Void may ship plain sway too; its MangoWC package is called `mangowc`. Void does not package Hyprland itself (only `hyprpicker`/`hyprutils`), so on Void pick niri, sway or MangoWC, or build Hyprland yourself. On Fedora, MangoWC (`mangowm`) likewise comes from a COPR (`kaleedtc/mangowm`, asked about first).
 
 ```bash
-git clone https://github.com/pctrade/end4pC.git ~/.config/end4pC
+git clone https://github.com/POSiTiiiV/end4pC.git ~/.config/end4pC
 ~/.config/end4pC/installer/install.sh --dry-run    # shows what it would do, changes nothing
 ~/.config/end4pC/installer/install.sh              # asks before it does anything
 ```
@@ -75,7 +75,7 @@ It installs the packages, sets up the compositors you pick (Hyprland, niri, sway
 ### Any other distribution: build it yourself
 
 ```bash
-git clone https://github.com/pctrade/end4pC.git ~/.config/end4pC
+git clone https://github.com/POSiTiiiV/end4pC.git ~/.config/end4pC
 cd ~/.config/end4pC
 meson setup build
 ninja -C build

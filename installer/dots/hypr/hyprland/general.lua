@@ -1,4 +1,10 @@
 -- MONITOR CONFIG
+hl.monitor({
+    output = "",
+    mode = "preferred",
+    position = "auto",
+    scale = 1
+})
 
 hl.gesture({
     fingers = 3,
@@ -15,6 +21,20 @@ hl.gesture({
     direction = "horizontal",
     action = "workspace"
 })
+hl.gesture({
+    fingers = 4,
+    direction = "up",
+    action = function()
+        hl.dispatch(hl.dsp.global("quickshell:overviewWorkspacesToggle"))
+    end
+})
+hl.gesture({
+    fingers = 4,
+    direction = "down",
+    action = function()
+        hl.dispatch(hl.dsp.global("quickshell:overviewWorkspacesToggle"))
+    end
+})
 
 hl.config({
     gestures = {
@@ -27,7 +47,7 @@ hl.config({
     },
     general = {
         -- Gaps and border
-        gaps_in = 2,
+        gaps_in = 4,
         gaps_out = 5,
         gaps_workspaces = 50,
 
@@ -55,22 +75,22 @@ hl.config({
         rounding = 18,
 
         blur = {
-			enabled = true,
-			xray = false,
-			special = false,
-			new_optimizations = true,
-			size = 8,
-			passes = 3,
-			brightness = 1,
-			noise = 0.02,
-			contrast = 0.89,
-			vibrancy = 0.3,
-			vibrancy_darkness = 0.3,
-			popups = false,
-			popups_ignorealpha = 0.6,
-			input_methods = true,
-			input_methods_ignorealpha = 0.8,
-		},
+            enabled = true,
+            xray = true,
+            special = false,
+            new_optimizations = true,
+            size = 10,
+            passes = 3,
+            brightness = 1,
+            noise = 0.05,
+            contrast = 0.89,
+            vibrancy = 0.5,
+            vibrancy_darkness = 0.5,
+            popups = false,
+            popups_ignorealpha = 0.6,
+            input_methods = true,
+            input_methods_ignorealpha = 0.8
+        },
         shadow = {
             enabled = true,
             range = 20,
@@ -282,19 +302,4 @@ hl.config({
     xwayland = {
         force_zero_scaling = true
     }
-})
-
-hl.window_rule({
-    -- Fix some dragging issues with XWayland
-    name  = "fix-xwayland-drags",
-    match = {
-        class      = "^$",
-        title      = "^$",
-        xwayland   = true,
-        float      = true,
-        fullscreen = false,
-        pin        = false,
-    },
-
-    no_focus = true,
 })

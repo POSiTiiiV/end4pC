@@ -4,7 +4,7 @@ A light Wayland shell written in C++ (bar, launcher, notifications, wallpaper, w
 (SwayFX) and MangoWC**, with the dotfiles it was made to work with. **Arch Linux, Fedora and Void Linux.** On Fedora (dnf) the lists are `packages/dnf.txt`, `apps.dnf.txt` and `compositors/<name>.dnf.txt`; Hyprland, `hyprpicker`, Bibata and a few more come from a COPR (it asks before enabling each one; `packages/copr.txt`), and the Nerd fonts are downloaded (`packages/fonts-download.txt`). Fedora has plain sway, not SwayFX. On Void (xbps-install) the lists are `packages/xbps.txt`, `apps.xbps.txt` and `compositors/<name>.xbps.txt`, and the MangoWC package is called `mangowc` (on Arch it is `mangowm`); Hyprland itself is not packaged on Void, so there is no `hyprland.xbps.txt` (the hypr dotfiles are installed when it is picked, with a warning to build Hyprland yourself). On Fedora, `mangowm` comes from the `kaleedtc/mangowm` COPR (`compositors/mango.copr.txt`, asked about first).
 
 ```bash
-git clone https://github.com/pctrade/end4pC.git ~/.config/end4pC
+git clone https://github.com/POSiTiiiV/end4pC.git ~/.config/end4pC
 ~/.config/end4pC/installer/install.sh --dry-run    # shows what it would do
 ~/.config/end4pC/installer/install.sh              # asks before it does anything (including which compositors)
 ~/.config/end4pC/installer/install.sh --compositors niri,sway     # no question about it: hyprland, niri, sway, mango or all

@@ -127,3 +127,6 @@ zxing-cpp
 udisks2
 fd
 libcanberra
+python-opencv
+kdeconnect
+sshfs

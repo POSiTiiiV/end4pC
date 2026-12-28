@@ -56,12 +56,22 @@ Play3r's Downloader tab only runs the separate program `yt-dlp` on links you giv
 
 The full list is in [Features](docs/features.md).
 
+## About this copy
+
+This is [end4pC](https://github.com/pctrade/end4pC) by pctrade (GPL-3.0) with my own changes and my setup, not the official version. On top of upstream it has:
+
+- a dashboard in the notch, K-pop and YouTube wallpapers, wallpaper fit, widgets placed per wallpaper, a keybind cheatsheet, tabs in Fil3s and many fixes (`git log`);
+- **my Hyprland config** in `installer/dots/hypr` (illogical-impulse plus my layer in `custom/`: keybinds, glass windows, scrolling layout, gestures);
+- **my shell settings** in `assets/default-config.json`, used the first time the shell starts.
+
+Install it with the three commands under [Install](#install) and pick Hyprland. If `~/.config/end4pC` or `~/.local/share/end4pC/config.json` already exist, move them away first, or you keep your old version or settings. Your own wallpapers go in `~/Pictures/Wallpapers`; the monitor is set in `~/.config/hypr/monitors.lua`. `Super+/` shows every key.
+
 ## Install
 
 On Arch Linux, Fedora and Void Linux the installer does everything (it asks before it changes anything, and moves your old configs to a backup, never deletes them). It asks which compositors you want set up — Hyprland, niri, sway, MangoWC or KDE Plasma (`--compositors hyprland,niri,sway,mango,kde`):
 
 ```bash
-git clone https://github.com/pctrade/end4pC.git ~/.config/end4pC
+git clone https://github.com/POSiTiiiV/end4pC.git ~/.config/end4pC
 ~/.config/end4pC/installer/install.sh --dry-run    # shows what it would do, changes nothing
 ~/.config/end4pC/installer/install.sh              # asks before it does anything
 ```
