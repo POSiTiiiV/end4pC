@@ -4,8 +4,10 @@ usage: calendar_sync.py FOLDER [--force]      (FOLDER is <state>/calendar; --for
   sources.txt  id TAB colour TAB name TAB link or path   (written by the shell; a link is a secret: it is never printed, nor named in an error)
   own.ics      the events added in the shell
   ID.ics       the last good copy of a link
-  events.tsv   T|A TAB start TAB end TAB first day TAB last day TAB source TAB uid TAB join TAB link TAB place TAB title   (A: whole days; T: from start to end, epoch seconds;
-               a day: yyyymmdd here, the last one included)
+  google.txt   id TAB colour TAB name TAB file TAB when it was last fetched TAB what went wrong   (written by google_sync.py, with the files it names)
+  google-pushed.txt, google-gone.txt   the events of own.ics that are in Google now; the ones that were removed in the shell and not yet there (id TAB uid)
+  events.tsv   T|A TAB start TAB end TAB first day TAB last day TAB source TAB uid TAB join TAB link TAB place TAB title TAB removable
+               (A: whole days; T: from start to end, epoch seconds; a day: yyyymmdd here, the last one included; removable: 1 for an event of Google that the shell may remove)
   status.txt   id TAB when it was last tried TAB what went wrong (empty: all is well)"""
 import contextlib
 import datetime as dt
@@ -40,7 +42,7 @@ WINDOWS_ZONES = {
 MEETING = re.compile(r"https://(?:[\w-]+\.)*(?:meet\.google\.com|zoom\.us|zoomgov\.com|teams\.microsoft\.com|teams\.live\.com|webex\.com|whereby\.com|meet\.jit\.si|gotomeeting\.com|bluejeans\.com|discord\.gg)/[^\s<>\"\\]+", re.I)
 LINK = re.compile(r"https?://[^\s<>\"\\]+", re.I)
 LINE = re.compile(r'([A-Za-z0-9-]+)((?:;[^=:;]+=(?:"[^"]*"|[^":;,]*)(?:,(?:"[^"]*"|[^":;,]*))*)*):(.*)', re.S)
-KEEP = {"UID", "STATUS", "DTSTART", "DTEND", "DURATION", "RRULE", "RDATE", "EXDATE", "RECURRENCE-ID", "SUMMARY", "LOCATION", "DESCRIPTION", "URL", "X-GOOGLE-CONFERENCE"}
+KEEP = {"UID", "STATUS", "DTSTART", "DTEND", "DURATION", "RRULE", "RDATE", "EXDATE", "RECURRENCE-ID", "SUMMARY", "LOCATION", "DESCRIPTION", "URL", "X-GOOGLE-CONFERENCE", "X-END4PC-REMOVE"}
 BROKEN = (ValueError, OverflowError, KeyError, IndexError, TypeError, OSError)  # what a made-up date or rule can raise
 
 
@@ -261,7 +263,7 @@ def rows(text, source, today):
             conference = field(ev, "X-GOOGLE-CONFERENCE")
             meeting = LINK.match(conference) or MEETING.search(place) or MEETING.search(notes) or MEETING.search(field(ev, "URL"))
             link = meeting or LINK.search(place) or LINK.match(field(ev, "URL"))
-            tail = [re.sub(r"[\x00-\x1f\x7f]+", " ", s).strip()[:n] for s, n in ((uid, 300), ("1" if meeting else "", 1), (link[0] if link else "", 2000), (place, 200), (title, 300))]
+            tail = [re.sub(r"[\x00-\x1f\x7f]+", " ", s).strip()[:n] for s, n in ((uid, 300), ("1" if meeting else "", 1), (link[0] if link else "", 2000), (place, 200), (title, 300), (field(ev, "X-END4PC-REMOVE"), 1))]
             if len(out) >= MAX_ROWS:
                 break
             for at in {epoch(t): t for t in times if (isinstance(t, dt.datetime)) != whole}.values():
@@ -332,7 +334,14 @@ def sync(folder, force=False):
     status = {p[0]: p for p in (line.split("\t") for line in (read(f"{folder}/status.txt") or "").split("\n")) if len(p) == 3 and p[1].isdecimal()}
     sources = [p for p in (line.split("\t") for line in (read(f"{folder}/sources.txt") or "").split("\n")) if len(p) == 4 and re.fullmatch(r"\w+", p[0])]
     today, states = dt.date.today(), []
-    out = listed(read(f"{folder}/own.ics") or "", "own", today)[0]
+    google = [p for p in (line.split("\t") for line in (read(f"{folder}/google.txt") or "").split("\n")) if len(p) == 6]
+    pushed = (read(f"{folder}/google-pushed.txt") or "").split("\n") if google else []
+    gone = (read(f"{folder}/google-gone.txt") or "").split("\n")
+    out = [line for line in listed(read(f"{folder}/own.ics") or "", "own", today)[0] if line.split("\t")[6] not in pushed]
+    for ident, _, _, where, tried, wrong in google:
+        lines, bad = listed(read(where) or "", ident, today)
+        out += [line for line in lines if "\t".join(line.split("\t")[5:7]) not in gone]
+        states.append(f"{ident}\t{tried}\t{wrong or bad}")
     for ident, _, _, where in sources:
         copy, tried, wrong = f"{folder}/{ident}.ics", now, ""
         if re.match(r"\w+://", where):
