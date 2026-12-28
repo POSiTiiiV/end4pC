@@ -1,0 +1,44 @@
+name: Bug report
+description: Report a problem with end4pC or one of its apps.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please search [existing issues](https://github.com/pctrade/end4pC/issues?q=is%3Aissue) and check the [troubleshooting guide](https://github.com/pctrade/end4pC/blob/main/docs/troubleshooting.md). If an update failed, include the version you tried to update from and the error you saw.
+  - type: input
+    id: version
+    attributes:
+      label: end4pC version
+      description: Paste the output of `end4pC --version` or give the commit hash. If installation failed before you could run it, give the branch or release you tried.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Distro and desktop session
+      description: Include your distro and compositor or desktop version, if known.
+      placeholder: CachyOS, Hyprland
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Name the affected widget, app or installer step. Include relevant settings, such as bar orientation, or whether the issue only happens after updating.
+      placeholder: |
+        1. Open…
+        2. Change…
+        3. Click…
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What happened and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Logs, screenshots or recordings
+      description: Attach anything that helps reproduce the issue. For build and installer failures, paste the relevant error and the command you ran. Remove any personal information or secrets before posting.
