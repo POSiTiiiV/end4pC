@@ -33,28 +33,38 @@ end)
 -- Scrolling layout: leaving full screen put the window at the left edge and the rest of the row out of the screen (Hyprland 0.57.2,
 -- 2026-12-28). Hyprland tells about a full screen change only when everything has moved, so the timer below remembers where the
 -- active window was, and leaving full screen scrolls the row back to that.
-local row_before = nil
+-- Every window's place is kept, per workspace: another workspace, a floating window or a quick focus change in between must not lose it.
+local rows = {}
 local function remember_row()
-    local w = hl.get_active_window()
-    local ws = w and w.workspace
-    if not ws or w.floating or ws.has_fullscreen or ws.tiled_layout ~= "scrolling" then return end
-    row_before = { window = w.address, x = w.at.x }
+    local ws = hl.get_active_workspace()
+    if not ws or ws.has_fullscreen or ws.tiled_layout ~= "scrolling" then return end
+    local row = {}
+    for _, w in ipairs(hl.get_workspace_windows(ws.id) or {}) do
+        if not w.floating then row[w.address] = w.at.x end
+    end
+    rows[ws.id] = row
 end
 hl.on("window.fullscreen", function(w)
-    local b, active = row_before, hl.get_active_window()
-    if not b or not w or w.fullscreen ~= 0 or w.address ~= b.window or not active or active.address ~= b.window then return end
-    if not w.workspace or w.workspace.tiled_layout ~= "scrolling" then return end
-    local first = w.at.x
-    for _, x in ipairs(hl.get_windows()) do
-        if x.workspace and x.workspace.id == w.workspace.id and not x.floating then first = math.min(first, x.at.x) end
+    local ws, active = hl.get_active_workspace(), hl.get_active_window()
+    if not w or w.fullscreen ~= 0 or w.floating or not ws or not w.workspace or w.workspace.id ~= ws.id then return end
+    if ws.has_fullscreen or ws.tiled_layout ~= "scrolling" then return end
+    if active and active.address ~= w.address and not active.floating then return end -- (another window of the row took over)
+    local mon = ws.monitor or hl.get_monitor_at_cursor()
+    local first, last = w.at.x, w.at.x + w.size.x
+    for _, x in ipairs(hl.get_workspace_windows(ws.id) or {}) do
+        if not x.floating then first, last = math.min(first, x.at.x), math.max(last, x.at.x + x.size.x) end
     end
-    local by = math.floor(math.min(b.x - w.at.x, w.at.x - first) + 0.5) -- (never past the first window: some may have closed meanwhile)
+    local before = rows[ws.id] and rows[ws.id][w.address]
+    -- a window that opened in full screen has no place yet: then only the empty space at the right is filled
+    local by = before and before - w.at.x or mon and mon.x + mon.width / (mon.scale > 0 and mon.scale or 1) - (w.at.x - mon.x) - last or 0
+    by = math.floor(math.min(by, w.at.x - first) + 0.5) -- (never past the first window: some may have closed meanwhile)
     if by <= 0 then return end
     pcall(hl.dispatch, hl.dsp.layout("move +" .. by))
     -- "move" gave the focus to a neighbour; the pointer stays if it is over the window already
+    local back = active or w
     local pos = hl.get_cursor_pos()
-    hl.config({ cursor = { no_warps = pos ~= nil and pos.x >= b.x and pos.x < b.x + w.size.x } })
-    pcall(hl.dispatch, hl.dsp.focus({ window = w }))
+    hl.config({ cursor = { no_warps = pos ~= nil and pos.x >= w.at.x + by and pos.x < w.at.x + by + w.size.x } })
+    pcall(hl.dispatch, hl.dsp.focus({ window = back }))
     hl.config({ cursor = { no_warps = false } })
 end)
 
