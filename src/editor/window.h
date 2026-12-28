@@ -33,6 +33,8 @@ void loadSettings() {
         flag("wrap", g.wrap);
         flag("lineNumbers", g.lineNumbers);
         flag("markLine", g.markLine);
+        flag("autoSave", g.autoSave);
+        flag("trim", t3::trimOnSave);
         flag("autoIndent", t3::autoIndent);
         flag("softTabs", t3::softTabs);
         number("font", g.fontPx, kMinFont, kMaxFont);
@@ -47,7 +49,7 @@ void saveSettings() {
     std::ofstream f(settingsPath(), std::ios::trunc);
     f << "sidebar=" << (g.sidebar ? 1 : 0) << "\nfont=" << g.fontPx << "\nrestore=" << (g.restoreSession ? 1 : 0) << "\n";
     f << "fontFamily=" << g.fontFamily << "\nlineHeight=" << g.lineScale << "\nwrap=" << g.wrap << "\nlineNumbers=" << g.lineNumbers << "\nmarkLine=" << g.markLine << "\n";
-    f << "tabWidth=" << t3::tabWidth << "\nsoftTabs=" << t3::softTabs << "\nautoIndent=" << t3::autoIndent << "\n";
+    f << "tabWidth=" << t3::tabWidth << "\nsoftTabs=" << t3::softTabs << "\nautoIndent=" << t3::autoIndent << "\nautoSave=" << g.autoSave << "\ntrim=" << t3::trimOnSave << "\n";
 }
 // A setting was changed: the page is drawn from the same values the text is, so all that is left is to save them.
 void changed(const std::string&) { g.dirty = true; saveSettings(); }
@@ -332,6 +334,33 @@ bool saveDoc(int i, After after = After::Nothing) {
     g.dirty = true;
     return true;
 }
+// Saves a changed document that has a name without being asked. Never over a file that another program changed since it was read here.
+void autoSaveDoc(int i, bool typing) {
+    t3::Doc& d = *g.docs[static_cast<size_t>(i)];
+    if (!g.autoSave || !d.modified || d.path.empty() || d.readOnly) return;
+    const bool isNew = !d.diskStamp;
+    std::string error;
+    if (t3::Doc::stampOf(d.path) != d.diskStamp) error = i18n::tr("changed by another program, not saved automatically (Ctrl+S keeps your version)");
+    else if (d.save("", error, typing)) {
+        if (isNew && i == g.active) followActiveFile();
+        g.dirty = true;
+        return;
+    }
+    if (error != d.autoError) say(d.title() + ": " + error);
+    d.autoError = error;
+}
+void autoSaveIdle(Clock::time_point now) {
+    if (!g.autoSave || g.dialog != Dlg::None) return;
+    for (size_t i = 0; i < g.docs.size(); i++) {
+        t3::Doc& d = *g.docs[i];
+        if (d.autoRevision != d.revision) { d.autoRevision = d.revision; d.autoSince = now; }
+        else if (d.autoSince != Clock::time_point{} && now - d.autoSince >= std::chrono::seconds(1)) {  // (once per change: a save that failed is not tried again and again)
+            d.autoSince = {};
+            autoSaveDoc(static_cast<int>(i), true);
+            d.autoRevision = d.revision;
+        }
+    }
+}
 void finishFileDialog() {
     if (!g.fileDialog) return;
     const auto dialog = g.fileDialog;
@@ -369,12 +398,14 @@ void finishFileDialog() {
 // Closing: a document with unsaved changes asks first.
 void requestCloseDoc(int i) {
     if (i < 0 || i >= static_cast<int>(g.docs.size())) return;
+    autoSaveDoc(i, false);
     if (!g.docs[static_cast<size_t>(i)]->modified) { closeDoc(i); return; }
     g.dialog = Dlg::CloseTab;
     g.dialogDoc = g.docs[static_cast<size_t>(i)];
     g.dirty = true;
 }
 void closeWindowChecked() {
+    for (size_t i = 0; i < g.docs.size(); i++) autoSaveDoc(static_cast<int>(i), false);
     for (size_t i = 0; i < g.docs.size(); i++)
         if (g.docs[i]->modified) { g.dialog = Dlg::Quit; g.dialogDoc = g.docs[i]; g.dirty = true; return; }
     g.running = false;
@@ -998,6 +1029,7 @@ bool connectWayland() {
 void tick() {
     const auto now = Clock::now();
     finishFileDialog();
+    autoSaveIdle(now);
     if (g.repeatKey && now >= g.repeatAt) {
         if (!handleKey(g.repeatKey)) g.repeatKey = 0;
         g.repeatAt = now + std::chrono::milliseconds(std::max(1, 1000 / std::max(1, g.kbRate)));

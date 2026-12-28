@@ -27,6 +27,7 @@ struct Pos {
 // The settings that change what a key writes or how a tab looks (T3xt's settings page). A file is never rewritten because of them.
 inline int tabWidth = 4;
 inline bool softTabs = true, autoIndent = true;
+inline bool trimOnSave = true;  // spaces and tabs at the end of lines go away when a file is saved
 inline std::string indentUnit() { return softTabs ? std::string(static_cast<size_t>(tabWidth), ' ') : "\t"; }
 constexpr size_t kMaxFile = 64u * 1024 * 1024;
 
@@ -133,7 +134,10 @@ struct Doc {
     Pos cur, anchor;
     int wantVis = -1;                   // the column the cursor tries to keep going up and down
     double scrollY = 0, scrollX = 0;
-    time_t diskMtime = 0;
+    int64_t diskStamp = 0;               // the file on disk as it was read or written last (stampOf)
+    uint64_t autoRevision = 0;           // autosave: the change it waits after, since when, and what it said last (so it says it once)
+    std::chrono::steady_clock::time_point autoSince{};
+    std::string autoError;
     std::vector<Edit> undoStack, redoStack;
     int groupId = 0;
     std::chrono::steady_clock::time_point lastEditAt{};
@@ -636,7 +640,7 @@ struct Doc {
         lines.push_back(data.substr(from));
         path = file;
         modified = false;
-        diskMtime = st.st_mtime;
+        diskStamp = stampOf(st);  // (as it was before it was read)
         undoStack.clear();
         redoStack.clear();
         cur = anchor = {0, 0};
@@ -646,11 +650,45 @@ struct Doc {
         detect();
         return true;
     }
+    static int64_t stampOf(const struct stat& st) { return static_cast<int64_t>(st.st_mtim.tv_sec) * 1000000000 + st.st_mtim.tv_nsec; }
+    static int64_t stampOf(const std::string& file) {  // when it was changed, in nanoseconds; 0: there is no such file
+        struct stat st{};
+        return stat(file.c_str(), &st) == 0 ? stampOf(st) : 0;
+    }
+    // Whether the spaces at the end of a line can go: they are a line break in Markdown, part of the text in a patch, and empty cells in a .tsv.
+    static bool canTrim(const std::string& file, const std::string& firstLine) {
+        const Lang* l = &detectLanguage(file, firstLine);
+        return l != &languages().at("markdown") && l != &languages().at("diff") && !(file.size() > 4 && lowerStr(file.substr(file.size() - 4)) == ".tsv");
+    }
+    // One edit for the whole file (it stays quick with many lines), undone together with the last change. While typing: not on the line of the
+    // cursor, and not right after an undo (what could be redone would be lost).
+    void trimLineEnds(bool typing) {
+        if (typing && !redoStack.empty()) return;
+        auto keep = [](const std::string& s) { const size_t p = s.find_last_not_of(" \t"); return p == std::string::npos ? size_t{0} : p + 1; };
+        auto trims = [&](int l) { const std::string& s = lines[static_cast<size_t>(l)]; return !(typing && (l == cur.line || l == anchor.line)) && keep(s) < s.size(); };
+        int first = 0, last = lineCount() - 1;
+        while (first <= last && !trims(first)) first++;
+        while (last > first && !trims(last)) last--;
+        if (first > last) return;
+        std::string text;
+        for (int l = first; l <= last; l++) {
+            const std::string& s = lines[static_cast<size_t>(l)];
+            if (l > first) text += '\n';
+            text.append(s, 0, trims(l) ? keep(s) : s.size());
+        }
+        const int group = undoStack.empty() ? groupId + 1 : undoStack.back().group;
+        replaceRange({first, 0}, {last, static_cast<int>(lines[static_cast<size_t>(last)].size())}, text);
+        undoStack.back().group = group;
+        cur = clampPos(cur);
+        anchor = clampPos(anchor);
+        fixCursorAfter();
+    }
     // Saves to `target` (this document's path when empty): written beside it and renamed, so a failure never leaves half a file.
-    bool save(const std::string& target, std::string& error) {
+    bool save(const std::string& target, std::string& error, bool typing = false) {
         const std::string file = target.empty() ? path : target;
         if (file.empty()) { error = "no file name"; return false; }
         if (readOnly) { error = "this file is not valid UTF-8: it is open read-only"; return false; }
+        if (trimOnSave && canTrim(file, lines[0])) trimLineEnds(typing);
         std::string real = file;
         char resolved[4096];
         if (realpath(file.c_str(), resolved)) real = resolved;  // (through a symbolic link: the file it points to is the one that changes)
@@ -676,8 +714,8 @@ struct Doc {
         if (!ok) { unlink(tmpl.data()); return false; }
         path = file;
         modified = false;
-        struct stat now{};
-        if (stat(real.c_str(), &now) == 0) diskMtime = now.st_mtime;
+        diskStamp = stampOf(real);
+        autoError.clear();
         detect();
         return true;
     }

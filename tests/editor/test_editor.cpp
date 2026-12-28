@@ -159,6 +159,30 @@ static void testFiles() {
     unlink(file.c_str()); unlink((dir + "/bad.txt").c_str()); unlink((dir + "/bin.dat").c_str()); rmdir(dir.c_str());
 }
 
+static void testTrim() {
+    Doc d;
+    d.insertText("a  \nb\t\n\nc \nd  ");
+    d.setCursor({3, 2}, false);
+    d.trimLineEnds(true);
+    CHECK(d.allText() == "a\nb\n\nc \nd");  // the line that is being typed is left alone
+    d.trimLineEnds(false);
+    CHECK(d.allText() == "a\nb\n\nc\nd" && d.cur == (Pos{3, 1}));
+    CHECK(d.undo() && d.allText().empty());  // undone together with the change before it
+    d.trimLineEnds(true);
+    CHECK(d.redo() && d.allText() == "a\nb\n\nc\nd");  // and what was undone can still be redone
+    CHECK(Doc::canTrim("/x/a.cpp", "") && !Doc::canTrim("/x/a.md", "") && !Doc::canTrim("/x/a.patch", "") && !Doc::canTrim("/x/a.TSV", ""));
+
+    const std::string file = std::string(std::getenv("TMPDIR") ? std::getenv("TMPDIR") : "/tmp") + "/t3xt-trim-" + std::to_string(getpid()) + ".txt";
+    std::string err;
+    Doc s;
+    CHECK(s.diskStamp == 0 && Doc::stampOf(file) == 0);
+    s.insertText("x  \ny");
+    CHECK(s.save(file, err) && s.allText() == "x\ny" && !s.modified && s.diskStamp == Doc::stampOf(file));
+    { std::ofstream f(file); f << "other"; }
+    CHECK(s.diskStamp != Doc::stampOf(file));  // changed by another program
+    unlink(file.c_str());
+}
+
 static void testWrap() {
     std::vector<RowStart> r;
     wrapRows("one two three", 8, r);
@@ -222,6 +246,7 @@ static void testIndentSettings() {
 
 int main() {
     testSyntax();
+    testTrim();
     testWrap();
     testIndentSettings();
     testEditing();

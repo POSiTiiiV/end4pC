@@ -137,7 +137,7 @@ struct App {
     bool sidebar = true, restoreSession = true;  // restoreSession: the files of the last time open again (t3xt.txt: restore=0, or the settings page, turns it off)
     int fontPx = kDefaultFont, lineScale = 155;  // lineScale: the height of a line, % of the size of the text
     std::string fontFamily;                      // "" the usual monospace fonts
-    bool wrap = false, lineNumbers = true, markLine = true;
+    bool wrap = false, lineNumbers = true, markLine = true, autoSave = true;
 
     // The settings page (it takes the place of the text).
     bool settingsOpen = false;

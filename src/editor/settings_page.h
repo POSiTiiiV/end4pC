@@ -7,7 +7,7 @@ void changed(const std::string& key);  // window.h: applies a setting that was j
 #include "../gui/settings_page.h"
 
 const std::vector<const char*>& settingsPages() {
-    static const std::vector<const char*> pages = {"Text", "View", "Editing"};
+    static const std::vector<const char*> pages = {"Text", "View", "Editing", "Files"};
     return pages;
 }
 
@@ -38,7 +38,9 @@ const std::vector<SRow>& settingRows() {
         r.push_back({SKind::Segment, 2, "indentWith", "Indent with", "What the Tab key writes. The text that is already there is left alone.", {{"spaces", "Spaces"}, {"tabs", "Tabs"}}, 0, 0, 1, "",
                      [] { return std::string(t3::softTabs ? "spaces" : "tabs"); }, [](const std::string& v) { t3::softTabs = v == "spaces"; changed("indentWith"); }});
         toggle(2, t3::autoIndent, "autoIndent", "Automatic indent", "Enter starts the new line at the same indentation, one level deeper after an opening bracket.");
-        toggle(2, g.restoreSession, "restore", "Reopen the last files", "T3xt starts with the files that were open when you closed it.");
+        toggle(3, g.autoSave, "autoSave", "Save automatically", "A file is saved a second after you stop typing, and when you close it. A new document needs a name first (Ctrl+S).");
+        toggle(3, t3::trimOnSave, "trim", "Remove spaces at the end of lines", "When a file is saved. Not in Markdown, patches and .tsv files, where those spaces mean something.");
+        toggle(3, g.restoreSession, "restore", "Reopen the last files", "T3xt starts with the files that were open when you closed it.");
         return r;
     }();
     return rows;
