@@ -826,7 +826,7 @@ struct WebappItem { std::string id, name, url, icon; };
 
 struct App {
     std::vector<WebappItem> webapps;
-    std::vector<int> secSel;
+    std::vector<std::string> secSel;  // the chip each page is on, by name: some chips only come once the computer has been asked
     double pillA = 1, pillTarget = 1;
     TabAnim secAnim, sideAnim;
     int secForce = -1;
@@ -3407,7 +3407,8 @@ bool rowAvailable(const Row& r) {
     if (r.key == "animStyle" || r.key == "animSpeed") return g.val["animEnabled"] == "1";
     if (r.key == "lockAnimationPace") return g.val["animEnabled"] == "1" && g.val["lockAnimation"] != "none";
     if (r.key == "wallpaperAutoMin" || r.key == "wallpaperAutoFavs") return g.val["wallpaperAuto"] == "1";
-    if (r.key == "dockPosition" || r.key == "dockHug" || r.key == "dockBackground" || r.key == "dockRounding" || r.key == "dockSpacing" || r.key == "dockBorder") return g.val["dock"] == "1";
+    if (r.key == "updatesInterval" || r.key == "updatesMinShow") return g.val["updatesEnable"] == "1";
+    if (r.key == "dockPosition" || r.key == "dockFollowsFrame" || r.key == "dockHug" || r.key == "dockBackground" || r.key == "dockRounding" || r.key == "dockSpacing" || r.key == "dockBorder") return g.val["dock"] == "1";
     if (r.key == "dockBorderColor") return g.val["dock"] == "1" && g.val["dockBorder"] != "0" && g.val["dockBackground"] != "0";
     if (r.key == "dockMagnification") return g.val["dock"] == "1" && g.val["dockMagnify"] == "1";
     if (r.key == "dockScreen") return g.val["dock"] == "1" && g_screens.size() > 1;
@@ -3483,11 +3484,15 @@ std::vector<std::string> sectionNames(const Page& pg) {
     return out;
 }
 bool hasChips(const Page& pg) { return sectionNames(pg).size() > 1; }
+int chipIndex(int pi) {
+    const auto names = sectionNames(g.pages[pi]);
+    const auto at = std::find(names.begin(), names.end(), g.secSel[pi]);
+    return at == names.end() ? 0 : static_cast<int>(at - names.begin());
+}
 std::string activeSection(int pi) {
     const auto names = sectionNames(g.pages[pi]);
     if (names.size() < 2) return "";
-    const int chosen = g.secForce >= 0 && pi == g.page ? g.secForce : g.secSel[pi];
-    return names[std::clamp(chosen, 0, static_cast<int>(names.size()) - 1)];
+    return names[std::clamp(g.secForce >= 0 && pi == g.page ? g.secForce : chipIndex(pi), 0, static_cast<int>(names.size()) - 1)];
 }
 bool rowShown(int pi, const Row& r) {
     const std::string a = activeSection(pi);
@@ -5201,10 +5206,6 @@ int sideOrdinal(int page) {
     for (int i = 0; i < page && i < static_cast<int>(g.pages.size()); i++) n += g.pages[i].hidden ? 0 : 1;
     return n;
 }
-int chipIndex(int pi) {
-    const auto names = sectionNames(g.pages[pi]);
-    return names.size() < 2 ? 0 : std::clamp(g.secSel[pi], 0, static_cast<int>(names.size()) - 1);
-}
 void syncTabAnims() {
     const bool noRow = g.pages[g.page].hidden;
     if (!noRow && !g.sideAnim.moving() && g.sideAnim.tab != sideOrdinal(g.page)) g.sideAnim.snap(sideOrdinal(g.page));
@@ -5328,7 +5329,7 @@ int searchItemAt(double lx, double ly) {
 
 // Goes to the page and chip of a result, scrolls its row to the top and makes it pulse.
 void searchShow(const SearchHit& h) {
-    if (h.secIdx >= 0) { g.secSel[h.page] = h.secIdx; savePage(); }
+    if (h.secIdx >= 0) { g.secSel[h.page] = g.pages[h.page].rows[h.row].section; savePage(); }
     if (h.page != g.page) switchPage(h.page);
     else { g.secAnim.snap(chipIndex(h.page)); g_splitOpen.clear(); }
     const Layout L = layoutPage(h.page);
@@ -6006,12 +6007,12 @@ void click() {
     if (h.kind != Split && !g_splitOpen.empty()) { g_splitOpen.clear(); g.dirty = true; }
     if (h.kind == Chip) {
         commitText();
-        if (h.opt != g.secSel[g.page] && g.animT >= 1) {
+        if (h.opt != chipIndex(g.page) && g.animT >= 1) {
             g.secAnim.snap(chipIndex(g.page));
             g.secAnim.select(h.opt);
             g.secPrevScroll = g.scroll;
         }
-        g.secSel[g.page] = h.opt;
+        if (const auto names = sectionNames(g.pages[g.page]); h.opt >= 0 && h.opt < static_cast<int>(names.size())) g.secSel[g.page] = names[h.opt];
         savePage();
         g.scroll = 0;
     g_scrollEl.over = 0;
@@ -6521,11 +6522,10 @@ void onGlobalRemove(void*, wl_registry*, uint32_t name) {
 }
 const wl_registry_listener kRegistryListener = {onGlobal, onGlobalRemove};
 
-void savePage() {  // the page, then the chip each page was on
+void savePage() {  // the page, then the chip each page was on, a line each
     if (FILE* f = std::fopen(pageFile().c_str(), "w")) {
         std::fprintf(f, "%d\n", g.page);
-        for (int c : g.secSel) std::fprintf(f, "%d ", c);
-        std::fprintf(f, "\n");
+        for (const auto& c : g.secSel) std::fprintf(f, "%s\n", c.c_str());
         std::fclose(f);
     }
 }
@@ -6548,12 +6548,11 @@ int main(int argc, char** argv) {
         }
         if (lock >= 0 && ftruncate(lock, 0) == 0) dprintf(lock, "%d", static_cast<int>(getpid()));
     }
-    std::vector<int> savedChips;
-    if (FILE* f = std::fopen(pageFile().c_str(), "r")) {
-        int p = 0;
-        if (std::fscanf(f, "%d", &p) == 1 && p >= 0 && p < static_cast<int>(g.pages.size())) g.page = g.prevPage = p;
-        for (int c = 0; std::fscanf(f, "%d", &c) == 1;) savedChips.push_back(std::max(0, c));
-        std::fclose(f);
+    std::vector<std::string> savedChips = linesOf(readFile(pageFile()));
+    if (!savedChips.empty()) {
+        const int p = std::atoi(savedChips.front().c_str());
+        if (p >= 0 && p < static_cast<int>(g.pages.size())) g.page = g.prevPage = p;
+        savedChips.erase(savedChips.begin());
     }
     matsym::assetsDir() = assetsDir();
     applyShellFont(fontFamilyFromConfig(configDir() + "/config.json"), fontWeightFromConfig(configDir() + "/config.json", "fontWeightText", 450), fontWeightFromConfig(configDir() + "/config.json", "fontWeightTitle", 550));
@@ -6574,8 +6573,8 @@ int main(int argc, char** argv) {
     if (g_profile.name.empty()) loadProfile();
     refreshUptime();
     refreshHostname();
-    g.secSel.assign(g.pages.size(), 0);
-    for (size_t i = 0; i < savedChips.size() && i < g.secSel.size(); i++) g.secSel[i] = savedChips[i];  // (chipIndex keeps it inside the page's chips)
+    g.secSel = savedChips;
+    g.secSel.resize(g.pages.size());
     loadUpdates();
     loadPeripherals();
     loadWebapps();
