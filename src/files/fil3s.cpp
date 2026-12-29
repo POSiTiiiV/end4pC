@@ -55,6 +55,7 @@
 #include "../i18n.h"
 #include "../shellfont.h"
 #include "cursor-shape-v1-client-protocol.h"
+#include "drives.h"
 #include "gitmodel.h"
 #include "xdg-shell-client-protocol.h"
 #include "../gui/winctl.h"
@@ -104,7 +105,7 @@ struct AddressHints {
 enum class IconStyle { Classic, Manila, Tonal, Stack, Squircle, Expressive };  // how folders and files are drawn
 
 // One entry of the right-click menu; an entry with `children` opens a second panel beside it.
-enum class Act { AddPlace, RemovePlace, ResetPlaces, TogglePlacesView, HideAppName, OpenPlace, Open, OpenWith, OtherApplications, RunExecutable, SetView, SetIconSize, SetSort, SortOrder, SetDefaultSort, DefaultSortOrder, FoldersFirst, HiddenLast, CopyToPane, MoveToPane, Cut, Copy, CopyPath, CopyFolderPath, EditLocation, CopyPlacePath, CopyNames, Duplicate, NewWindow, Terminal, Paste, Rename, Trash, Delete, Restore, EmptyTrash, NewFolder, NewFile, Convert, Compress, Extract, ExtractHere, SelectAll, Refresh, Hidden, ToggleFavorite, FavoritesFirst, SetIconStyle, SetFolderColor, MenuBack, SaveFolderView, None };
+enum class Act { AddPlace, RemovePlace, ResetPlaces, EjectDrive, TogglePlacesView, HideAppName, OpenPlace, Open, OpenWith, OtherApplications, RunExecutable, SetView, SetIconSize, SetSort, SortOrder, SetDefaultSort, DefaultSortOrder, FoldersFirst, HiddenLast, CopyToPane, MoveToPane, Cut, Copy, CopyPath, CopyFolderPath, EditLocation, CopyPlacePath, CopyNames, Duplicate, NewWindow, Terminal, Paste, Rename, Trash, Delete, Restore, EmptyTrash, NewFolder, NewFile, Convert, Compress, Extract, ExtractHere, SelectAll, Refresh, Hidden, ToggleFavorite, FavoritesFirst, SetIconStyle, SetFolderColor, MenuBack, SaveFolderView, None };
 struct MenuItem {
     std::string label;
     const char* icon = "";
@@ -119,7 +120,7 @@ struct MenuItem {
     bool checked = false;
     std::optional<Color> swatch;
 };
-enum class Dlg { None, NewFolder, NewFile, Rename, ConfirmDelete, ConfirmEmptyTrash, SaveAs, NewBranch };
+enum class Dlg { None, NewFolder, NewFile, Rename, ConfirmDelete, ConfirmEmptyTrash, SaveAs, NewBranch, Unlock };
 bool isDeleteConfirmation(Dlg dialog) {
     return dialog == Dlg::ConfirmDelete || dialog == Dlg::ConfirmEmptyTrash;
 }
@@ -302,6 +303,9 @@ struct App {
     std::string toast;
     Clock::time_point toastAt{};
 
+    udisks::Watch volumes;               // the removable drives, mounted or not (src/files/drives.h)
+    std::string openingDrive;            // the drive being mounted: its folder opens when it is ready
+    bool unlocking = false;              // the passphrase was sent and the answer has not come yet
     std::vector<Place> places, drives;   // places: the ones the user can edit (add, remove, reorder with a long press)
     // A long press on a place picks it up: it follows the pointer and the others make room; letting go drops it there.
     int pressedPlace = -1;               // the row of the sidebar under the button (-1 none, -2 the press was cancelled)
