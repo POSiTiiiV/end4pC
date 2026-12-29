@@ -6,8 +6,10 @@
 #include <bit>
 #include <iterator>
 #include <cairo/cairo.h>
+#include <cstdint>
 #include <cstdio>
 #include <string_view>
+#include <vector>
 #include <wayland-egl-core.h>
 
 namespace wallpaper {
@@ -337,24 +339,42 @@ bool EglTransition::paintEffect(float progress) {
         glDrawArrays(GL_POINTS, newOnly ? kGrains : 0, oldOnly || newOnly ? kGrains : 2 * kGrains);
         glDisable(GL_BLEND);
     }
-    return glGetError() == GL_NO_ERROR && eglSwapBuffers(renderer_.display_, surface_);
+    return glGetError() == GL_NO_ERROR;
 }
 
-bool EglTransition::paint(float progress) {
+bool EglTransition::finish(cairo_surface_t* into) {
+    if (glGetError() != GL_NO_ERROR) return false;
+    if (!into) return eglSwapBuffers(renderer_.display_, surface_);
+    if (!compatibleImage(into, width_, height_)) return false;
+    std::vector<uint32_t> rows(static_cast<size_t>(width_) * height_);  // RGBA, from the bottom up
+    glReadPixels(0, 0, width_, height_, GL_RGBA, GL_UNSIGNED_BYTE, rows.data());
+    cairo_surface_flush(into);
+    auto* out = reinterpret_cast<uint32_t*>(cairo_image_surface_get_data(into));
+    const int stride = cairo_image_surface_get_stride(into) / 4;
+    for (int y = 0; y < height_; ++y)
+        for (int x = 0; x < width_; ++x) {
+            const uint32_t p = rows[static_cast<size_t>(height_ - 1 - y) * width_ + x];
+            out[y * stride + x] = (p & 0xff00ff00) | (p & 0xff) << 16 | (p >> 16 & 0xff);
+        }
+    cairo_surface_mark_dirty(into);
+    return glGetError() == GL_NO_ERROR;
+}
+
+bool EglTransition::paint(float progress, cairo_surface_t* into) {
     if (!eglMakeCurrent(renderer_.display_, surface_, surface_, renderer_.context_)) return false;
     glViewport(0, 0, width_, height_);
     for (int i = 0; i < 2; ++i) {
         glActiveTexture(GL_TEXTURE0 + i);
         glBindTexture(GL_TEXTURE_2D, textures_[i]);
     }
-    if (effect_) return paintEffect(progress);
+    if (effect_) return paintEffect(progress) && finish(into);
     glUseProgram(renderer_.program_);
     glUniform1f(renderer_.progress_, progress);
     glUniform1i(renderer_.mode_, mode_);
     glUniform2f(renderer_.logicalSize_, logicalWidth_, logicalHeight_);
     glUniform3f(renderer_.accent_, accent_[0], accent_[1], accent_[2]);
     glDrawArrays(GL_TRIANGLES, 0, 3);
-    return glGetError() == GL_NO_ERROR && eglSwapBuffers(renderer_.display_, surface_);
+    return finish(into);
 }
 
 }  // namespace wallpaper

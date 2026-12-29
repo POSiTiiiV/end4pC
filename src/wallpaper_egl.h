@@ -46,7 +46,7 @@ public:
     EglTransition(const EglTransition&) = delete;
     EglTransition& operator=(const EglTransition&) = delete;
 
-    bool paint(float progress);
+    bool paint(float progress, _cairo_surface* into = nullptr);  // into: the frame goes there, not on the screen (an ARGB32 picture of the same size)
     bool uploadPanel(_cairo_surface* content);
     bool paintPanel(float scaleX, float scaleY, float offsetX, float offsetY, float opacity);
 
@@ -62,6 +62,7 @@ private:
     int mode_ = 0, logicalWidth_ = 0, logicalHeight_ = 0;
     float accent_[3]{1, 1, 1};
     bool paintEffect(float progress);
+    bool finish(_cairo_surface* into);
     GLuint effect_ = 0, grains_ = 0;  // the shaders of wallpaper_effects.h: made for this transition, gone with it
     int style_ = 0;
 };

@@ -67,9 +67,9 @@ executable('end4pC', 'src/main.cpp', 'src/notify_dbus.c', 'src/tray_dbus.c', 'sr
   dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, capture_png, rsvg, xkb, sdbus, threads, udev, gio] + wallpaper_egl_deps,
   install: false)
 
-executable('end4pC-settings', 'src/settings.cpp', generated,
+executable('end4pC-settings', 'src/settings.cpp', generated, wallpaper_egl_sources,
   cpp_args: wallpaper_egl_args,
-  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb],
+  dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb] + wallpaper_egl_deps,
   install: false)
 
 text_input_xml = '/usr/share/wayland-protocols/unstable/text-input/text-input-unstable-v3.xml'

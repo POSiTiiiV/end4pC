@@ -1,5 +1,8 @@
 #include <cairo.h>
 #include "wallpaper_effects.h"
+#ifdef END4PC_HAVE_WALLPAPER_EGL
+#include "wallpaper_egl.h"
+#endif
 #include "i18n.h"
 #include "identity.h"
 #include "hotcorners.h"
@@ -43,7 +46,9 @@
 #include <map>
 #include <mutex>
 #include <thread>
+#include <array>
 #include <future>
+#include <unordered_map>
 #include <optional>
 #include <regex>
 #include <set>
@@ -193,7 +198,7 @@ std::string jsonString(const std::string& text, const std::string& key, const st
 }
 constexpr const char* kCollageDefaultTree = R"({"t":"leaf","id":1,"img":""})";
 
-enum Kind { Toggle, Choice, Slider, Text, Info, Action, Webapp, Chip, Widgets, Gallery, Accent, Swatch, Split, Scheme, WCards, ThemeCards, CollageLayout, IconStyle, PresetCards, DisplayMap, StyleCards, Rule, Net, CommunityList };
+enum Kind { Toggle, Choice, Slider, Text, Info, Action, Webapp, Chip, Widgets, Gallery, Accent, Swatch, Split, Scheme, WCards, ThemeCards, CollageLayout, IconStyle, PresetCards, DisplayMap, StyleCards, Rule, Net, CommunityList, WallPreview };
 std::vector<std::pair<std::string, std::string>> cwpShapeOpts();
 using Opts = std::vector<std::pair<std::string, std::string>>;
 
@@ -445,7 +450,7 @@ std::vector<Page> makePages() {
         {Text, "accent", "Custom accent color", "Or type your own color, like #4cc2ff, and press Enter. Empty: from the wallpaper."},
         {Choice, "uiBackground", "UI background", "Themed follows the wallpaper colors. OLED turns the surfaces black.", {{"themed", "Themed"}, {"oled", "OLED"}}},
         {Choice, "uiBackground", "UI background", "Themed follows the wallpaper colors. White turns the main surfaces white.", {{"themed", "Themed"}, {"white", "White"}}},
-        {Choice, "settingsLook", "Settings window", "How this window looks. Index: every section is a line that says how it is set, with an index and a ruler at the side.", {{"classic", "Classic"}, {"index", "Index"}}},
+        {Choice, "settingsLook", "Settings window", "How this window looks. Cards: every section is a card that says how it is set; change it right there, or fold it open.", {{"classic", "Classic"}, {"index", "Cards"}}},
         {Slider, "barOpacity", "Transparency", "How see-through the bar and the panels are. The blur behind them shows through.", {}, 0, 100, 1, "%"},
         {Split, "fontFamily", "Font", "The font of the whole shell, like Google Sans Flex. Pick one of the installed fonts, or the system default.", {}},
         {Slider, "fontWeightText", "Text weight", "How heavy the normal text is, with a variable font like Google Sans Flex. 450 is the default.", {}, 300, 700, 10, ""},
@@ -707,6 +712,7 @@ std::vector<Page> makePages() {
     p.push_back({"Desktop", "monitor", {
         {Split, "wallpaperTransition", "Wallpaper transition", "How a new wallpaper replaces the old one. Those after Glitch need a graphics card, and fade without one.", wallpaperTransitions()},
         {Slider, "wallpaperTransitionMs", "Transition length", "How long the transition lasts. The sand ones take at least 4 seconds, the cutouts 2.5.", {}, 100, 5000, 50, "ms"},
+        {WallPreview, "wallpaperPreview", "Preview", "The transition with your last two wallpapers. Click it to play it again."},
         {Choice, "pickerStyle", "Style", "How the wallpaper selector looks. The grid has everything (online wallpapers, sets, layouts); the others cover the screen, and their last button opens the grid.",
          {{"grid", "Grid"}, {"slices", "Slices"}, {"hexagons", "Hexagons"}, {"wall", "Wall"}, {"sandy", "Sandy"}}},
         {Slider, "pickerSize", "Size", "How large the pictures are.", {}, 50, 150, 5, "%"},
@@ -857,7 +863,7 @@ struct Hit {
 };
 struct RowLayout { double y = 0, h = 0, ctrlX = 0, ctrlW = 0, textH = 0; std::vector<Rect> chips; Rect ctrl; double titleH = 0; };
 struct IxLine;
-struct Layout { std::vector<RowLayout> rows; double contentH = 0; std::vector<IxLine> lines; int open = -1; double rowsY = 0, rowsH = 0; };  // (lines, open, rows*: only in the Index look, settings_index.inc)
+struct Layout { std::vector<RowLayout> rows; double contentH = 0; std::vector<IxLine> lines; int open = -1; double rowsY = 0; };  // (lines, open, rowsY: only in the Cards look, settings_index.inc)
 
 constexpr double kMargin = 16, kSideW = 248, kGap = 16, kRadius = 28, kHeader = 88, kPadX = 36;
 constexpr int kDefaultW = 1000, kDefaultH = 720;
@@ -958,6 +964,7 @@ App g;
 PangoLayout* g_measure = nullptr;
 bool indexLook() { return g.val["settingsLook"] == "index"; }
 extern bool g_folded;  // settings_index.inc
+void foldSnap();
 
 void loadColors() {
     g.colors.clear();
@@ -1967,9 +1974,7 @@ void refreshUpdSummary() {
     g.val["updSummary"] = s;
 }
 
-// The Index look has narrow letters and heavier titles.
-void applySettingsFont(const std::string& family, int text, int title) { applyShellFont(family, text, indexLook() ? std::max(title, 680) : title, indexLook() ? 84 : 100); }
-void settingsFont() { applySettingsFont(fontFamilyFromConfig(configDir() + "/config.json"), fontWeightFromConfig(configDir() + "/config.json", "fontWeightText", 450), fontWeightFromConfig(configDir() + "/config.json", "fontWeightTitle", 550)); }
+extern std::unordered_map<std::string, std::pair<int, int>> g_measured;
 void sendSet(const std::string& key, const std::string& value) {
     if (key.compare(0, 6, "quick:") == 0) {
         g.val[key] = value;
@@ -2017,17 +2022,17 @@ void sendSet(const std::string& key, const std::string& value) {
     ipc("set " + key + " " + (value.empty() ? "-" : value));
     if (key == "updatesAur" || key == "updatesFlatpak") refreshUpdSummary();
     if ((key == "dynamicIsland" || key == "barStyle") && edCenterLocked()) g.lay[1].clear();
-    if (key == "fontFamily" || key == "fontWeightText" || key == "fontWeightTitle" || key == "settingsLook") {  // live: this window changes at once, the shell gets the same setting
+    if (key == "fontFamily" || key == "fontWeightText" || key == "fontWeightTitle") {  // live: this window changes at once, the shell gets the same setting
         const std::string fam = key == "fontFamily" ? (value == "-" ? "" : value) : (g.val["fontFamily"] == "-" ? "" : g.val["fontFamily"]);
-        applySettingsFont(fam, std::atoi(g.val["fontWeightText"].c_str()), std::atoi(g.val["fontWeightTitle"].c_str()));
+        applyShellFont(fam, std::atoi(g.val["fontWeightText"].c_str()), std::atoi(g.val["fontWeightTitle"].c_str()));
+        g_measured.clear();
     }
-    if (key == "settingsLook") g_folded = false;  // (the row just clicked stays there)
+    if (key == "settingsLook") { g_folded = false; foldSnap(); }  // (the row just clicked stays there)
     if (key == "materialIcons") matsym::enabled() = value == "1";
     g.configStamp = 0;
 }
 
 void rrect(cairo_t* cr, double x, double y, double w, double h, double r) {
-    if (indexLook()) r = 0;
     r = std::min(r, std::min(w, h) / 2);
     cairo_new_sub_path(cr);
     cairo_arc(cr, x + w - r, y + r, r, -M_PI / 2, 0);
@@ -2070,13 +2075,18 @@ void setFont(PangoLayout* l, double px, bool bold) {
     pango_layout_set_font_description(l, d);
     pango_font_description_free(d);
 }
+std::unordered_map<std::string, std::pair<int, int>> g_measured;  // the same texts are measured in every frame
 void measure(const std::string& s, double px, bool bold, double wrap, double& w, double& h) {
+    const std::string key = g_face + '\n' + std::to_string(px) + (bold ? 'b' : ' ') + std::to_string(wrap) + '\n' + s;
+    if (const auto it = g_measured.find(key); it != g_measured.end()) { w = it->second.first; h = it->second.second; return; }
+    if (g_measured.size() > 6000) g_measured.clear();
     setFont(g_measure, px, bold);
     pango_layout_set_width(g_measure, wrap > 0 ? static_cast<int>(wrap * PANGO_SCALE) : -1);
     pango_layout_set_wrap(g_measure, PANGO_WRAP_WORD_CHAR);
     pango_layout_set_text(g_measure, s.c_str(), -1);
     int iw = 0, ih = 0;
     pango_layout_get_pixel_size(g_measure, &iw, &ih);
+    g_measured[key] = {iw, ih};
     w = iw;
     h = ih;
 }
@@ -3298,8 +3308,8 @@ double aboutLayout(std::vector<AboutTile>& t, double& heroY) {
         {"clock-circle", "Uptime", g_profile.uptime.size() > 5 ? g_profile.uptime.substr(g_profile.uptime.find("• ") + 4) : "", -1, false, {}},
     };
     const double inner = cardW() - 2 * kPadX, colW = (inner - kTileGap) / 2;
-    heroY = indexLook() ? 112 : kHeader;
-    double y = heroY + kHeroH + 14;
+    heroY = kHeader;
+    double y = kHeader + kHeroH + 14;
     for (size_t i = 0; i < t.size();) {
         const bool pair = !t[i].full && i + 1 < t.size();
         const size_t n = pair ? 2 : 1;
@@ -3587,10 +3597,9 @@ std::string activeSection(int pi) {
     if (names.size() < 2) return "";
     return names[std::clamp(g.secForce >= 0 && pi == g.page ? g.secForce : chipIndex(pi), 0, static_cast<int>(names.size()) - 1)];
 }
-bool rowShown(int pi, const Row& r) {
-    const std::string a = activeSection(pi);
+bool rowShown(int pi, const Row& r, const std::string& a) {  // a: activeSection(pi), which looks through the whole page: once for all rows
     if (indexLook() && !a.empty() && (g_folded || pi != g.page)) return false;
-    return rowAvailable(r) && (a.empty() || r.section == a);
+    return (a.empty() || r.section == a) && rowAvailable(r);
 }
 constexpr double kChipsY = 76, kChipH = 32, kChipGap = 8;
 constexpr bool kChipFillSlides = false;
@@ -3611,8 +3620,7 @@ std::vector<Rect> chipRects(int pi) {
     return out;
 }
 double pageTop(int pi) {
-    if (indexLook()) return 112;  // kIxTop
-    if (!hasChips(g.pages[pi])) return kHeader;
+    if (indexLook() || !hasChips(g.pages[pi])) return kHeader;
     const auto rc = chipRects(pi);
     return (rc.empty() ? kChipsY : rc.back().y) + kChipH + 20;
 }
@@ -3948,13 +3956,10 @@ cairo_surface_t* galThumb(const std::string& path) {
 std::string valStr(const Row& r);
 int valInt(const Row& r);
 Rect sliderTrack(const RowLayout& rl);
-double maxScroll(const Layout& L);
-Layout layoutPage(int pi);
-void commitText();
-void savePage();
-void motion();
-void textFit(cairo_t* cr, const std::string& s, double x, double y, double w, double px, bool bold, const Color& c, double alpha);
+void drawSlider(cairo_t* cr, const Row& r, const RowLayout& rl, double oy, bool hot, bool active, bool disabled);
+void roundedRectCornersS(cairo_t* cr, double x, double y, double w, double h, double tl, double tr, double br, double bl);
 #include "settings_index.inc"
+#include "settings_preview.inc"
 
 Layout layoutPage(int pi) {
     Layout L;
@@ -3970,12 +3975,14 @@ Layout layoutPage(int pi) {
     double y = pageTop(pi);
     if (indexLook() && hasChips(pg)) {
         L.lines = ixLines(pi, L.open);
-        y = L.open >= 0 ? L.lines[L.open].y + L.lines[L.open].h : L.lines.back().y + L.lines.back().h;
+        const IxLine& n = L.open >= 0 ? L.lines[L.open] : L.lines.back();
+        y = n.y + n.h + (L.open >= 0 ? 0 : n.below);
     }
     L.rowsY = y;
+    const std::string active = activeSection(pi);
     for (const Row& r : pg.rows) {
         RowLayout rl;
-        if (!rowShown(pi, r)) { rl.y = y; L.rows.push_back(rl); continue; }
+        if (!rowShown(pi, r, active)) { rl.y = y; L.rows.push_back(rl); continue; }
         if (r.kind == Accent) {
             double w = 0, th = 0, dh = 0;
             scanAccents();
@@ -4156,6 +4163,10 @@ Layout layoutPage(int pi) {
             }
             chips.push_back({ctrlW - bw, 0, bw, 40});
             ch = 40;
+        } else if (r.kind == WallPreview) {
+            const double w = std::min<double>(ctrlW, 420);
+            chips.push_back({ctrlW - w, 0, w, std::round(w * kTransH / kTransW)});
+            ch = chips[0].h;
         } else if (r.kind == Text || r.kind == Action) ch = 38;
         else if (r.kind == Webapp || r.kind == Rule || r.kind == Net) ch = 34;
         rl.h = std::max(rl.textH, ch) + 30;
@@ -4167,11 +4178,9 @@ Layout layoutPage(int pi) {
         y += rl.h;
         L.rows.push_back(rl);
     }
-    if (L.open >= 0) {  // the lines below the open one move down
-        y += 10;
-        L.rowsH = (y - L.rowsY) * foldEase();
-        for (size_t k = L.open + 1; k < L.lines.size(); k++) L.lines[k].y += L.rowsH;
-        y = L.lines.back().y + L.lines.back().h + (L.open + 1 == static_cast<int>(L.lines.size()) ? L.rowsH : 0);
+    if (L.open >= 0) {
+        ixUnfold(L, y - L.rowsY + 8);
+        y = L.lines.back().y + L.lines.back().h + L.lines.back().below;
     }
     L.contentH = y + 12;
     return L;
@@ -4249,6 +4258,29 @@ void splitOpenReset() {
     g_splitKb = false;
 }
 
+void drawSlider(cairo_t* cr, const Row& r, const RowLayout& rl, double oy, bool hot, bool active, bool disabled) {
+    const Color onSurface = g.color("on_surface"), variant = g.color("on_surface_variant"), primary = g.color("primary");
+    const double opacity = disabled ? 0.38 : 1.0;
+    const Rect tr = sliderTrack(rl);
+    const int v = valInt(r);
+    const double f = std::clamp(double(v - r.min) / std::max(1, r.max - r.min), 0.0, 1.0);
+    const double mid = rl.ctrl.y + oy + 14, inner = tr.w - 8, hx = tr.x + 4 + f * inner;
+    const double hw = active ? 3 : 4;
+    rrect(cr, tr.x, mid - 3, std::max(0.0, hx - hw - 4 - tr.x), 6, 3);
+    src(cr, disabled ? onSurface : primary, opacity);
+    cairo_fill(cr);
+    rrect(cr, hx + hw + 4, mid - 3, std::max(0.0, tr.x + tr.w - hx - hw - 4), 6, 3);
+    src(cr, g.color("secondary_container"), opacity);
+    cairo_fill(cr);
+    rrect(cr, hx - hw / 2, mid - (hot || active ? 14 : 12), hw, hot || active ? 28 : 24, hw / 2);
+    src(cr, disabled ? onSurface : primary, opacity);
+    cairo_fill(cr);
+    const std::string label = std::to_string(v) + (r.unit.empty() ? "" : (r.unit == "%" ? "%" : " " + r.unit));
+    double lw = 0, lh = 0;
+    measure(label, 14, false, 0, lw, lh);
+    text(cr, label, rl.ctrlX + rl.ctrlW - lw, mid - lh / 2, 14, false, variant, 0, opacity);
+}
+
 void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
     const Page& pg = g.pages[pi];
     const Layout L = layoutPage(pi);
@@ -4260,12 +4292,13 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
     if (pg.about) { drawAbout(cr, scroll, live, live && hv.row == -1 && hv.opt != kAboutDotsOpt, live && hv.row == -1 && hv.opt == kAboutDotsOpt); return; }
     if (pg.placeholder) { drawCompositorPlaceholder(cr); return; }
     bool firstShown = true;
-    if (!L.lines.empty()) drawIndexLines(cr, pi, L, -scroll, live);
+    const std::string active = activeSection(pi);
+    if (!L.lines.empty()) drawIndexCards(cr, pi, L, -scroll, live);
     cairo_save(cr);
-    if (L.open >= 0 && g_foldT < 1) { cairo_rectangle(cr, 0, L.rowsY - scroll, cardW(), L.rowsH); cairo_clip(cr); }
+    if (L.open >= 0 && L.lines[L.open].fold != 1) { cairo_rectangle(cr, 0, L.rowsY - scroll, cardW(), L.lines[L.open].below); cairo_clip(cr); }
     for (size_t i = 0; i < pg.rows.size(); i++) {
         const Row& r = pg.rows[i];
-        if (!rowShown(pi, r)) continue;
+        if (!rowShown(pi, r, active)) continue;
         const RowLayout& rl = L.rows[i];
         const double oy = -scroll;
         if (const double lit = live ? searchFlash(pi, static_cast<int>(i)) : 0; lit > 0.01) {  // the row the search led to
@@ -4705,9 +4738,8 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
         const double th = text(cr, r.title, tx0, ty, 16, false, onSurface, std::floor((cardW() - 2 * kPadX) * 0.40), opacity);
         text(cr, descOf(r), tx0, ty + th + 3, 12.5, false, variant, std::floor((cardW() - 2 * kPadX) * 0.40), opacity);
 
-        const bool indexed = indexLook() && drawIndexControl(cr, r, static_cast<int>(i), rl, oy, live, live && !disabled && hv.row == static_cast<int>(i), live && !disabled && dv.row == static_cast<int>(i), opacity);
-        if (indexed) {
-        } else if (r.kind == Toggle) {
+        if (r.kind == WallPreview) drawPreview(cr, rl.chips[0], static_cast<int>(i), oy, live);
+        else if (r.kind == Toggle) {
             const bool on = valInt(r) != 0;
             const Rect t = {rl.ctrlX + rl.ctrlW - 52, rl.ctrl.y + oy - 2, 52, 32};
             const bool hot = live && hv.row == static_cast<int>(i);
@@ -4956,7 +4988,7 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                 text(cr, r.opts[o].second, c.x + (c.w - tw) / 2, c.y + c.h - 15 - h2 / 2, 13, active, onSurface);
             }
         } else if (r.kind == Split) {
-            const bool open = g_splitOpen == r.key;
+            const bool open = g_splitOpen == r.key && !g_link;
             const std::string cur = valStr(r);
             std::string shown = cur;
             if (r.key == "sys:chargeLimit") shown = cur == "inactive" ? std::string(i18n::tr("Choose a preset")) : cur + "%";
@@ -4991,32 +5023,13 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             icon(cr, open ? "alt-arrow-up" : "alt-arrow-down", b.x + mw + gap + (tw2 - 20) / 2, b.y + (b.h - 20) / 2, 20, open ? onPrimary : onTonal);
         } else if (r.kind == Slider) {
             const Rect tr = sliderTrack(rl);
-            const int v = valInt(r);
-            const double f = std::clamp(double(v - r.min) / std::max(1, r.max - r.min), 0.0, 1.0);
-            const double mid = rl.ctrl.y + oy + 14, inner = tr.w - 8, hx = tr.x + 4 + f * inner;
-            const bool active = live && !disabled && dv.row == static_cast<int>(i);
-            const bool hot = live && !disabled && hv.row == static_cast<int>(i);
-            const double hw = active ? 3 : 4;
-            if (!indexLook()) {
-            rrect(cr, tr.x, mid - 3, std::max(0.0, hx - hw - 4 - tr.x), 6, 3);
-            src(cr, disabled ? onSurface : primary, opacity);
-            cairo_fill(cr);
-            rrect(cr, hx + hw + 4, mid - 3, std::max(0.0, tr.x + tr.w - hx - hw - 4), 6, 3);
-            src(cr, g.color("secondary_container"), opacity);
-            cairo_fill(cr);
-            rrect(cr, hx - hw / 2, mid - (hot || active ? 14 : 12), hw, hot || active ? 28 : 24, hw / 2);
-            src(cr, disabled ? onSurface : primary, opacity);
-            cairo_fill(cr);
-            const std::string label = std::to_string(v) + (r.unit.empty() ? "" : (r.unit == "%" ? "%" : " " + r.unit));
-            double lw = 0, lh = 0;
-            measure(label, 14, false, 0, lw, lh);
-            text(cr, label, rl.ctrlX + rl.ctrlW - lw, mid - lh / 2, 14, false, variant, 0, opacity);
-            }
+            const bool usable = live && !disabled;
+            drawSlider(cr, r, rl, oy, usable && hv.row == static_cast<int>(i), usable && dv.row == static_cast<int>(i), disabled);
             if (live && disabled) {
                 if (hv.row == static_cast<int>(i)) g.hoverHit = -1;
                 if (dv.row == static_cast<int>(i)) g.dragHit = -1;
             }
-            if (live && !disabled) g.hits.push_back({{tr.x - 6, rl.ctrl.y, tr.w + 12, rl.ctrl.h}, static_cast<int>(i), -1, Slider});
+            if (usable) g.hits.push_back({{tr.x - 6, rl.ctrl.y, tr.w + 12, rl.ctrl.h}, static_cast<int>(i), -1, Slider});
         } else {
             const bool focus = live && g.focusRow == static_cast<int>(i);
             const Rect f = {rl.ctrlX, rl.ctrl.y + oy, rl.ctrlW, 38};
@@ -5062,7 +5075,8 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
     if (!g_splitOpen.empty()) {
         for (size_t i = 0; i < pg.rows.size(); i++) {
             const Row& r = pg.rows[i];
-            if (r.key != g_splitOpen || (g_link ? !ixListed(r) || !rowAvailable(r) : r.kind != Split || !rowShown(pi, r))) continue;
+            if (r.key != g_splitOpen || (g_link ? !(ixListed(r) || r.kind == Slider) || !rowAvailable(r) : r.kind != Split || !rowShown(pi, r, active))) continue;
+            if (r.kind == Slider) { drawLinkSlider(cr, r, static_cast<int>(i), -scroll, live); continue; }
             const RowLayout& rl = L.rows[i];
             const double oy = -scroll;
             Rect bt = g_link ? Rect{g_linkAt.x, g_linkAt.y + oy, 190, g_linkAt.h} : Rect{rl.chips[0].x, rl.chips[0].y + oy, rl.chips[0].w, 40};
@@ -5117,7 +5131,6 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             rrect(cr, bt.x, ly, bt.w, h, kMenuRadius);
             src(cr, g.color("surface_container"));
             cairo_fill(cr);
-            if (indexLook()) { cairo_rectangle(cr, bt.x - 0.5, ly - 0.5, bt.w + 1, h + 1); src(cr, g.color("outline")); cairo_set_line_width(cr, 1); cairo_stroke(cr); }
             cairo_save(cr);
             rrect(cr, bt.x, ly, bt.w, h, kMenuRadius);
             cairo_clip(cr);
@@ -5206,7 +5219,6 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
 }
 
 void drawPageHeader(cairo_t* cr, int pi, double scroll, bool live) {
-    if (indexLook()) { drawIndexHeader(cr, pi, scroll); return; }
     const Page& pg = g.pages[pi];
     const auto hitCopy = [](int i) { Hit h; h.row = -2; if (i >= 0 && i < static_cast<int>(g.hits.size())) h = g.hits[i]; return h; };
     const Hit hv = hitCopy(g.hoverHit);
@@ -5233,7 +5245,7 @@ void drawPageHeader(cairo_t* cr, int pi, double scroll, bool live) {
         measure(pg.name, 30, true, 0, tw, th);
         text(cr, pg.name, kPadX, 40 - th / 2, 30, true, onSurface);
     }
-    if (hasChips(pg)) {
+    if (hasChips(pg) && !indexLook()) {
         const auto names = sectionNames(pg);
         const std::string active = activeSection(pi);
         const auto crs = chipRects(pi);
@@ -5461,10 +5473,12 @@ void searchShow(const SearchHit& h) {
     if (h.page != g.page) switchPage(h.page);
     else { g.secAnim.snap(chipIndex(h.page)); g_splitOpen.clear(); }
     g_folded = false;  // (switchPage folds)
+    foldSnap();
+    g_fold.end();
     const Layout L = layoutPage(h.page);
     if (h.row < static_cast<int>(L.rows.size())) {
         double to = L.rows[h.row].y - pageTop(h.page) - 8;
-        if (L.open >= 0 && L.rows[h.row].y + L.rows[h.row].h - L.lines[L.open].y < cardH() - pageTop(h.page)) to = L.lines[L.open].y - pageTop(h.page);  // (the line of its section stays in view)
+        if (L.open >= 0 && L.rows[h.row].y + L.rows[h.row].h - L.lines[L.open].y < cardH() - pageTop(h.page)) to = L.lines[L.open].y - pageTop(h.page) - 8;  // (the line of its section stays in view)
         g.scroll = std::clamp(to, 0.0, maxScroll(L));
     }
     g.flashPage = h.page;
@@ -5604,10 +5618,12 @@ void drawSearchPill(cairo_t* cr) {
 }
 
 void motion();
+void indexTick();
 hidpi::FrameSlot g_settingsMenuFrames[2];
 void render() {
     if (!g.configured || !g.surface) return;
     g_galMade = 0;
+    g_preview.seen = false;
     syncTabAnims();
     const int W = g.width, H = g.height;
     hidpi::FrameSlot* slot = nullptr;
@@ -5624,16 +5640,11 @@ void render() {
     cairo_set_source_rgba(cr, 0, 0, 0, 0);
     cairo_paint(cr);
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
-    const bool index = indexLook();
-    if (index) drawIndexSheet(cr, W, H);
-    else {
     rrect(cr, 0, 0, W, H, winctl::cornerRadius(36));
     src(cr, g.color("background"));
     cairo_fill(cr);
-    }
 
     const double profileH = 104, profileY = H - kMargin - profileH, navH = profileY - 12 - kMargin;
-    if (!index) {
     rrect(cr, kMargin, kMargin, kSideW, navH, kRadius);
     src(cr, g.color("surface_container"));
     cairo_fill(cr);
@@ -5645,14 +5656,12 @@ void render() {
         measure("Settings", 30, true, 0, tw, th);
         text(cr, "Settings", kMargin + 28, kMargin + 40 - th / 2, 30, true, g.color("on_surface"));
     }
-    }
     const auto sr = sideRects();
-    if (index) drawIndexSide(cr, sr);
     std::vector<int> ordinal(g.pages.size(), -1);
     std::vector<Rect> shown;
     for (size_t i = 0; i < g.pages.size(); i++)
         if (!g.pages[i].hidden) { ordinal[i] = static_cast<int>(shown.size()); shown.push_back(sr[i]); }
-    const bool sliding = !index && (g.sideAnim.moving() || g.pillA < 0.999) && g.pillA > 0.001 && !shown.empty();
+    const bool sliding = (g.sideAnim.moving() || g.pillA < 0.999) && g.pillA > 0.001 && !shown.empty();
     if (sliding) {
         const double pos = g.sideAnim.drawPos(static_cast<int>(shown.size()), 54, 4);
         const size_t i0 = static_cast<size_t>(std::clamp(static_cast<int>(std::floor(pos)), 0, static_cast<int>(shown.size()) - 1));
@@ -5664,7 +5673,7 @@ void render() {
         cairo_fill(cr);
     }
     for (size_t i = 0; i < g.pages.size(); i++) {
-        if (index || g.pages[i].hidden) continue;
+        if (g.pages[i].hidden) continue;
         const bool chosen = static_cast<int>(i) == g.page, hot = static_cast<int>(i) == g.hoverSide;
         const bool active = sliding ? std::fabs(g.sideAnim.pos - ordinal[i]) < 0.5 : chosen;
         rrect(cr, sr[i].x, sr[i].y, sr[i].w, sr[i].h, 23);
@@ -5719,7 +5728,7 @@ void render() {
     const double cx = kMargin + kSideW + kGap, cy = kMargin, cw = cardW(), ch = cardH();
     rrect(cr, cx, cy, cw, ch, kRadius);
     src(cr, g.color("surface_container_low"));
-    if (!index) cairo_fill_preserve(cr);
+    cairo_fill_preserve(cr);
     cairo_clip(cr);
     cairo_translate(cr, cx, cy);
     auto eased = [](double t) { return 1 - std::pow(1 - t, 3); };
@@ -5768,14 +5777,15 @@ void render() {
     cairo_identity_matrix(cr);
     {
         const Rect c = closeRect();
-        const auto round = [&](double bx) { if (index) { cairo_rectangle(cr, bx + 0.5, c.y + 0.5, c.w - 1, c.h - 1); return; } cairo_new_sub_path(cr); cairo_arc(cr, bx + c.w / 2, c.y + c.h / 2, c.w / 2, 0, 2 * M_PI); };
-        round(c.x);
+        cairo_new_sub_path(cr);
+        cairo_arc(cr, c.x + c.w / 2, c.y + c.h / 2, c.w / 2, 0, 2 * M_PI);
         src(cr, g.hoverClose ? mix(g.color("error"), g.color("surface_container_highest"), 0.3) : g.color("surface_container_highest"));
         cairo_fill(cr);
         icon(cr, "close-circle", c.x + 9, c.y + 9, 22, g.hoverClose ? g.color("error") : g.color("on_surface_variant"));
         double rx = winRect(0).x;
         winctl::buttons(rx, c.w, 2, 1, [&](double bx, int id, const char* ic) {
-            round(bx);
+            cairo_new_sub_path(cr);
+            cairo_arc(cr, bx + c.w / 2, c.y + c.h / 2, c.w / 2, 0, 2 * M_PI);
             src(cr, g.hoverWin == (id == 1 ? 1 : 2) ? mix(g.color("primary"), g.color("surface_container_highest"), 0.25) : g.color("surface_container_highest"));
             cairo_fill(cr);
             icon(cr, ic, bx + 9, c.y + 9, 22, g.hoverWin == (id == 1 ? 1 : 2) ? g.color("primary") : g.color("on_surface_variant"));
@@ -5839,7 +5849,8 @@ void switchPage(int to) {
     commitText();
     g_splitOpen.clear();
     g_folded = true;
-    g_foldT = 1;
+    foldSnap();
+    g_fold.end();
     g.prevPage = g.page;
     g.animDir = to > g.page ? 1 : -1;
     g.page = to;
@@ -6110,41 +6121,59 @@ void runSystemUpdate() {
     g.running = false;
 }
 
-// A click on a line or on a number in it.
-void indexClick(int opt) {
+// A click on a card: it folds open or shut, and the one that was open closes.
+void indexClick(int card) {
     commitText();
-    if (opt >= kIxGoto) {
-        SearchHit h;
-        h.page = g.page;
-        h.row = opt - kIxGoto;
-        h.secIdx = 0;
-        searchShow(h);
-        return;
-    }
     const auto names = sectionNames(g.pages[g.page]);
-    if (opt < 0 || opt >= static_cast<int>(names.size())) return;
+    if (card < 0 || card >= static_cast<int>(names.size())) return;
     const Layout was = layoutPage(g.page);
-    const bool close = !g_folded && chipIndex(g.page) == opt;
-    const double at = was.lines[opt].y - g.scroll;  // the line stays under the pointer
+    const bool close = was.open == card;
+    g_fold.end();
+    if (was.open >= 0) {  // what is in view of its rows stays as a picture until it has closed
+        const IxLine& n = was.lines[was.open];
+        const double top = std::max(was.rowsY, g.scroll), h = std::min(was.rowsY + n.below, g.scroll + cardH()) - top;
+        if (h >= 1) {
+            const double k = g.scale.factor();
+            g_fold.picture = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, static_cast<int>(std::ceil(cardW() * k)), static_cast<int>(std::ceil(h * k)));
+            cairo_surface_set_device_scale(g_fold.picture, k, k);
+            cairo_t* cr = mkcr(g_fold.picture);
+            drawPageBody(cr, g.page, top, false);
+            cairo_destroy(cr);
+            g_fold.pictureY = top - was.rowsY;
+        }
+        g_fold.closing = n.name;
+        g_fold.closingH = n.fold > 0 ? n.below / n.fold : 0;
+    }
     g_folded = close;
-    g.secSel[g.page] = names[opt];
+    g.secSel[g.page] = names[card];
     savePage();
-    g_foldT = 1;
+    const auto springs = g_springs;  // where everything will be: with the springs at rest
+    foldSnap();
     const Layout now = layoutPage(g.page);
-    const double y = now.lines[opt].y, end = close ? y + now.lines[opt].h : opt + 1 < static_cast<int>(now.lines.size()) ? now.lines[opt + 1].y : now.contentH;
-    g_foldFrom = std::clamp(y - at, 0.0, maxScroll(now));
-    g_foldTo = std::clamp(std::min(std::max(g_foldFrom, end + 16 - cardH()), y - kIxTop), 0.0, maxScroll(now));
-    g_foldT = 0;
-    g_foldStart = Clock::now();
-    g.scroll = g_foldFrom;
+    g_springs = springs;
+    const IxLine& n = now.lines[card];
+    g_fold.at = was.lines[card].y - g.scroll;
+    const double from = std::clamp(n.y - g_fold.at, 0.0, maxScroll(now)), end = n.y + n.h + (close ? 0 : n.below);
+    const double scroll = std::clamp(std::min(std::max(from, end + 16 - cardH()), n.y - pageTop(g.page) - 8), 0.0, maxScroll(now));
+    g_fold.to = n.y - (scroll < 24 ? 0 : scroll);  // (a few pixels would only cut the first card)
+    g_fold.from = was.lines[card].fold;
+    g_fold.card = card;
     g_scrollEl.over = 0;
+    layoutPage(g.page);  // (starts the springs)
+    if (!g_springsMoving) indexTick();
 }
-void indexTick(Clock::time_point now) {
-    if (g_foldT >= 1) return;
-    g_foldT = std::min(1.0, std::chrono::duration<double>(now - g_foldStart).count() / 0.24);
-    g.scroll = g_foldFrom + (g_foldTo - g_foldFrom) * foldEase();
-    if (g_foldT >= 1) motion();
+void indexTick() {  // the page scrolls along while a card folds
+    if (g_fold.card < 0) return;
+    const Layout L = layoutPage(g.page);
+    if (g_fold.card < static_cast<int>(L.lines.size())) {
+        const IxLine& n = L.lines[g_fold.card];
+        const double goal = g_folded ? 0 : 1, e = goal == g_fold.from ? 1 : std::clamp((n.fold - g_fold.from) / (goal - g_fold.from), 0.0, 1.0);
+        g.scroll = std::clamp(n.y - g_fold.at - (g_fold.to - g_fold.at) * e, 0.0, maxScroll(L));
+    }
     g.dirty = true;
+    if (g_springsMoving) return;
+    g_fold.end();
+    motion();
 }
 
 bool searchClick() {
@@ -6182,7 +6211,8 @@ void click() {
         if (sr[i].contains(g.px, g.py)) { switchPage(i < g.pages.size() ? static_cast<int>(i) : profilePage()); return; }
     if (g.hoverHit < 0 || g.hoverHit >= static_cast<int>(g.hits.size())) { commitText(); if (!g_splitOpen.empty()) { g_splitOpen.clear(); g.dirty = true; } return; }
     const Hit h = g.hits[g.hoverHit];
-    if (h.kind != Split && !g_splitOpen.empty()) { g_splitOpen.clear(); g.dirty = true; }
+    if (h.kind != Split && !g_splitOpen.empty() && !(h.kind == Slider && g_link && g.pages[g.page].rows[h.row].key == g_splitOpen)) { g_splitOpen.clear(); g.dirty = true; }
+    if (h.kind == WallPreview) { commitText(); g_preview.played.clear(); g.dirty = true; return; }
     if (h.kind == Chip && indexLook()) { indexClick(h.opt); g.hoverHit = -1; g.dirty = true; motion(); return; }
     if (h.kind == Chip) {
         commitText();
@@ -6618,6 +6648,7 @@ void onPAxis(void*, wl_pointer*, uint32_t, uint32_t axis, wl_fixed_t value) {
     if (g.hoverHit >= 0 && g.hoverHit < static_cast<int>(g.hits.size()) && g.xkbState && xkb_state_mod_name_is_active(g.xkbState, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0)
         if (const Hit& over = g.hits[g.hoverHit]; over.kind == CollageLayout && over.opt >= kCgOptBase) { tileZoom((over.opt - kCgOptBase) / kCgOptSub, -d / 45); return; }
     const Layout L = layoutPage(g.page);
+    g_fold.card = -1;  // (the page no longer follows the card that folds)
     g_scrollEl.pos = g.scroll;
     g_scrollEl.max = maxScroll(L);
     g_scrollEl.by(d);
@@ -6736,6 +6767,7 @@ int main(int argc, char** argv) {
         savedChips.erase(savedChips.begin());
     }
     matsym::assetsDir() = assetsDir();
+    applyShellFont(fontFamilyFromConfig(configDir() + "/config.json"), fontWeightFromConfig(configDir() + "/config.json", "fontWeightText", 450), fontWeightFromConfig(configDir() + "/config.json", "fontWeightTitle", 550));
     g.display = wl_display_connect(nullptr);
     if (!g.display) { std::fprintf(stderr, "end4pC-settings: no Wayland display\n"); return 1; }
     g.registry = wl_display_get_registry(g.display);
@@ -6750,7 +6782,6 @@ int main(int argc, char** argv) {
 
     loadColors();
     loadConfig();
-    settingsFont();
     if (g_profile.name.empty()) loadProfile();
     refreshUptime();
     refreshHostname();
@@ -6792,13 +6823,14 @@ int main(int argc, char** argv) {
 
         const auto before = Clock::now();
         int timeout = 1000;
-        if (g.animT < 1 || g_foldT < 1 || g.dragHit >= 0 || g_bubbleMoving || g_springsMoving || searchFlashing() || g.secAnim.moving() || g.sideAnim.moving() || g.pillA != g.pillTarget || g.selDrag || g_scrollEl.over != 0 || g_searchEl.over != 0 || (!g_splitOpen.empty() && g_splitT < 1)) {
+        if (g.animT < 1 || g.dragHit >= 0 || g_bubbleMoving || g_springsMoving || searchFlashing() || g.secAnim.moving() || g.sideAnim.moving() || g.pillA != g.pillTarget || g.selDrag || g_scrollEl.over != 0 || g_searchEl.over != 0 || (!g_splitOpen.empty() && g_splitT < 1)) {
             // Budget the next frame from the start of the previous draw, not from its end.
             const auto nextFrame = frameStart + std::chrono::milliseconds(16);
             timeout = std::clamp<long>(std::chrono::ceil<std::chrono::milliseconds>(nextFrame - before).count(), 0, 16);
         }
         else if (g.focusRow >= 0 || g.searchOpen || g.createPid > 0 || g.updChecking || collagePickBusy() || tileEditing()) timeout = 200;
         if (g_sysBundle.valid() || g_communityJob.valid() || g_chargePending.valid() || communityPicsLoading() || g_aboutPending.valid() || g_avatarPending.valid()) timeout = std::min(timeout, 32);
+        if (previewBusy()) timeout = std::min(timeout, previewWait(before));
         if (g.repeatKey) timeout = std::min<long>(timeout, std::max<long>(1, std::chrono::duration_cast<std::chrono::milliseconds>(g.repeatAt - before).count()));
 
         pollfd pfd = {wl_display_get_fd(g.display), POLLIN, 0};
@@ -6857,7 +6889,8 @@ int main(int argc, char** argv) {
             lastSpring = before;
             g.dirty = true;
         }
-        indexTick(now);
+        indexTick();
+        previewTick(now);
         if (!g_splitOpen.empty() && g_splitT < 1) {
             g_splitT = std::min(1.0, std::chrono::duration<double>(now - g_splitStart).count() / 0.14);
             g.dirty = true;
@@ -6884,7 +6917,7 @@ int main(int argc, char** argv) {
             if (mtimeOf(themesDir()) != g_themesStamp || g.val["colorMode"] != g_themesMode) loadThemes();
             else if (g.val["theme"] != g_accFor) loadThemeAccents();
         }
-        if (g.focusRow < 0 && g.dragHit < 0 && !g.drag.on && !tileEditing() && mtimeOf(configPath()) != g.configStamp) { loadConfig(); settingsFont(); loadBarPresets(); g.dirty = true; }
+        if (g.focusRow < 0 && g.dragHit < 0 && !g.drag.on && !tileEditing() && mtimeOf(configPath()) != g.configStamp) { loadConfig(); loadBarPresets(); g.dirty = true; }
         if (loadWidgetStates()) g.dirty = true;
         if (collagePickPoll()) g.dirty = true;
         tileZoomSend(false);
@@ -6917,6 +6950,7 @@ int main(int argc, char** argv) {
         if (g.dirty) { frameStart = Clock::now(); render(); }
     }
     tileZoomSend(true);
+    previewStop();
 
     if (g.focusRow >= 0) commitText();
     for (auto& frame : g_settingsMenuFrames) frame.clear();
