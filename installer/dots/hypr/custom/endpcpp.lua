@@ -42,6 +42,8 @@ bind("SUPER + SHIFT + S", shell("screenshot region"), global("regionScreenshot")
 bind("SUPER + Comma", shell("selector"), global("wallpaperSelectorToggle"), { description = "Shell: Wallpaper picker" })
 bind("SUPER + SHIFT + Comma", shell("selector kpopping"), global("wallpaperSelectorKpopping"), { description = "Shell: Wallpaper picker (Kpopping)" })
 bind("SUPER + ALT + Comma", shell("selector youtube"), global("wallpaperSelectorYoutube"), { description = "Shell: Wallpaper picker (YouTube)" })
+-- skwd-wall only picks (pickOnlyMode in ~/.config/skwd-wall-v2/config.json): it hands the file to the shell. VK_DRIVER_FILES: leave the NVIDIA card asleep.
+bind("CTRL + SUPER + Comma", "systemctl --user start skwd-walld; VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json skwd-wall-v2", "true", { description = "Shell: Wallpaper picker (skwd-wall)" })
 
 -- The shell decides which player (the one its bar shows: started or used last, muted browser previews don't count).
 local function media(keys, verb, what, opts)
