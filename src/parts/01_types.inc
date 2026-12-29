@@ -620,6 +620,13 @@ struct Switcher {
     PopAnim anim;
     bool open() const { return surface != nullptr; }
 };
+// The last jump of the switcher. On the way to a window of another workspace Hyprland focuses the last one used there, which then counts as the
+// previous window; the switcher goes back to `from` instead, until another window is focused.
+struct SwitcherJump {
+    std::string from, to;
+    std::chrono::steady_clock::time_point at;
+};
+SwitcherJump g_swJump;
 
 struct Rect {
     double x = 0, y = 0, w = 0, h = 0;

@@ -273,6 +273,7 @@ void swCommit(App& app) {
     Switcher& S = app.sw;
     if (!S.open() || popIsOut(S.anim)) return;
     const std::string addr = S.sel >= 0 && S.sel < static_cast<int>(S.wins.size()) ? S.wins[S.sel].address : "";
+    if (S.sel > 0 && !addr.empty()) g_swJump = {S.wins[0].address, addr, std::chrono::steady_clock::now()};
     if (!addr.empty() && S.configured && S.layer && wmKind() == Wm::Hyprland) {
         // Hyprland refuses window focus while an exclusive layer holds the keyboard.
         // Wait for the layer commit before sending focus over the separate IPC socket.
@@ -337,6 +338,9 @@ void swStep(App& app, int dir, bool sticky) {
         w.title = f.size() > 5 ? f[5] : "";
         wins.push_back(std::move(w));
     }
+    if (wins.size() > 2 && !g_swJump.from.empty() && wins[0].address == g_swJump.to)
+        if (const auto from = std::find_if(wins.begin() + 1, wins.end(), [](const SwitcherWin& w) { return w.address == g_swJump.from; }); from != wins.end())
+            std::rotate(wins.begin() + 1, from, from + 1);
     if (wins.size() < 2 && !sticky) {
         if (wins.size() == 1) wmFocusWindow(wins[0].address);
         return;

@@ -534,6 +534,7 @@ void wmClassifyEvent(const std::string& line, WmEvents& e, std::string& hyprActi
         const std::string_view address = std::string_view(line).substr(activeWindowEvent.size());
         if (address != hyprActiveWindow) {
             hyprActiveWindow = address;
+            if (!address.empty() && "0x" + hyprActiveWindow != g_swJump.to && std::chrono::steady_clock::now() - g_swJump.at > std::chrono::milliseconds(400)) g_swJump.from.clear();
             e.window = e.focus = e.covered = true;
         }
     }
