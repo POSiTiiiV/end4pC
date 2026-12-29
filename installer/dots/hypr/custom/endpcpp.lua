@@ -15,6 +15,8 @@ bind("SUPER + SUPER_R", shell("launcher"), ipc("search toggle"), { release = tru
 bind("SUPER + V", shell("dashboard clipboard"), global("overviewClipboardToggle"), { description = "Dashboard: Clipboard" })
 bind("SUPER + Period", shell("launcher emoji"), global("overviewEmojiToggle"), { description = "Shell: Emoji" })
 bind("SUPER + Tab", shell("overview"), global("overviewWorkspacesToggle"), { description = "Shell: Toggle overview" })
+bind("ALT + Tab", shell("switcher next"), "true", { repeating = true, description = "Window: Switch (let go of Alt to pick)" })
+bind("ALT + SHIFT + Tab", shell("switcher prev"), "true", { repeating = true, description = "Window: Switch backwards" })
 bind("SUPER + I", shell("settings"), global("settingsToggle"), { description = "Shell: Toggle settings" })
 bind("SUPER + escape", shell("power"), global("sessionToggle"), { description = "Shell: Toggle session menu" })
 -- The left-sidebar keys of ii (endpc++ has no sidebar): A = control center, O = Tools, B = its Freeform board, N = its Notes
