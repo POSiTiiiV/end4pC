@@ -12,7 +12,7 @@ ConfirmGeom confirmGeom(int bodyLines) {
     return g;
 }
 
-std::vector<std::string> cacheDirsToClear() { return {"thumbs", "online-thumbs", "preset-thumbs", "lyrics", "clip", "tools", "art"}; }
+std::vector<std::string> cacheDirsToClear() { return {"thumbs", "online-thumbs", "preset-thumbs", "lyrics", "clip", "tools", "art", "cutouts"}; }
 std::vector<std::string> cacheFilesToClear() { return {"capture-copy.png", "weather.json"}; }
 
 uintmax_t cacheClearableBytes() {

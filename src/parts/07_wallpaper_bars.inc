@@ -3,7 +3,6 @@
 int g_wpWakeFd = -1;
 int g_wpWakeWrite = -1;
 cairo_surface_t* collageRenderSurface(const std::string& wallpaper, int w, int h, double scale, double r, double g, double b, const CollageSpec& spec);
-void paintWallpaperCover(cairo_t* cr, const std::string& path, int w, int h);
 void pruneCollageCache(const App& app, const std::string& oldPath, const CollageSpec& oldCollage);
 void collageSync(App& app);
 
@@ -153,8 +152,8 @@ void collectWallpaperJobs(App& app) {
         bar.animFrom = job->from;
         bar.animTo = job->to;
         job->from = job->to = nullptr;
-        bar.animKind = job->kind;
-        bar.animMs = job->ms;
+        bar.animKind = wallpaper::playable(job->kind, job->art.mask, job->art.title);
+        bar.animMs = std::max(job->ms, wallpaper::transitionMinMs(bar.animKind));
 #ifdef END4PC_HAVE_WALLPAPER_EGL
         // (ripple, dissolve and glitch only exist on the GPU, so they use it even with the rendering optimizations off)
         if ((app.cfg.renderOptimizations || wallpaper::EglRenderer::gpuOnly(bar.animKind)) && !app.cwpA.active && std::cmp_equal(bar.wpW, job->w) &&
@@ -162,7 +161,7 @@ void collectWallpaperJobs(App& app) {
             if (!app.wallpaperEgl) app.wallpaperEgl = std::make_unique<wallpaper::EglRenderer>(app.display);
             const Color accent = app.color("primary");
             const float accentRgb[3] = {static_cast<float>(accent.r), static_cast<float>(accent.g), static_cast<float>(accent.b)};
-            bar.wpTransition = app.wallpaperEgl->begin(bar.wpSurface, bar.animFrom, bar.animTo, bar.animKind, job->w, job->h, accentRgb);
+            bar.wpTransition = app.wallpaperEgl->begin(bar.wpSurface, bar.animFrom, bar.animTo, bar.animKind, job->w, job->h, accentRgb, job->art);
             if (bar.wpTransition && bar.wpScale.viewport) wp_viewport_set_destination(bar.wpScale.viewport, job->w, job->h);
         }
 #endif
@@ -186,7 +185,7 @@ bool stepWallpaperAnim(App& app, Bar& bar, std::chrono::steady_clock::time_point
     if (now < bar.animNext) return true;
     bar.animNext = now + std::chrono::microseconds(16667);
     // (the ones with a minimum length are little films with their own pace)
-    const double progress = wallpaper::effectMinMs(bar.animKind) > 0 ? std::max(0.0, t) : easeInOutCubic(std::max(0.0, t));
+    const double progress = wallpaper::transitionMinMs(bar.animKind) > 0 ? std::max(0.0, t) : easeInOutCubic(std::max(0.0, t));
 #ifdef END4PC_HAVE_WALLPAPER_EGL
     if (bar.wpTransition) {
         if (bar.wpTransition->paint(static_cast<float>(progress))) return true;
@@ -197,13 +196,86 @@ bool stepWallpaperAnim(App& app, Bar& bar, std::chrono::steady_clock::time_point
     return true;
 }
 
-std::string wallpaperTransitionKind(const App& app) {
+// ---- the subject of a wallpaper, for the transitions of wallpaper_subject.h (scripts/cutout.py finds it, when the user has downloaded the model)
+std::string scriptPath(const char* name);
+bool fileHasContent(const std::string& path) {
+    struct stat st{};
+    return stat(path.c_str(), &st) == 0 && st.st_size > 0;
+}
+// The file of a picture's cut-out ("" without the model); a missing one is made in the background. Empty file: the picture has no clear subject.
+std::string requestCutout(const std::string& path) {
+    const std::string data = configDir() + "/cutout", python = data + "/venv/bin/python", script = scriptPath("cutout.py");
+    struct stat st{};
+    if (path.empty() || stat(path.c_str(), &st) != 0) return "";
+    const char* c = std::getenv("XDG_CACHE_HOME");
+    const std::string out = (c && *c ? std::string(c) : homeDir() + "/.cache") + "/end4pC/cutouts/" + wallpaper::cutoutName(path, st.st_mtime, st.st_size);
+    if (access(out.c_str(), F_OK) == 0) return out;
+    if (access((data + "/model.onnx").c_str(), F_OK) != 0) return "";
+    runDetached({"nice", "-n", "10", python.c_str(), "-I", script.c_str(), "cut", path.c_str(), out.c_str()});
+    return out;
+}
+
+// The name of the picture in heavy letters, white on nothing, as large as the screen lets it be; `box`: where it is (middle, size; 0..1).
+cairo_surface_t* renderPictureTitle(std::string title, int w, int h, double scale, float box[4]) {
+    if (title.size() > 14) {  // two lines, cut at the space nearest to the middle
+        size_t best = std::string::npos;
+        for (size_t i = title.find(' '); i != std::string::npos; i = title.find(' ', i + 1))
+            if (best == std::string::npos || std::abs(2.0 * i - title.size()) < std::abs(2.0 * best - title.size())) best = i;
+        if (best != std::string::npos) title[best] = '\n';
+    }
+    cairo_surface_t* surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, hidpi::bufferExtent(w, scale), hidpi::bufferExtent(h, scale));
+    cairo_surface_set_device_scale(surf, scale, scale);
+    cairo_t* cr = cairo_create(surf);
+    PangoLayout* layout = pango_cairo_create_layout(cr);
+    PangoFontDescription* fd = pango_font_description_from_string("Sans");
+    pango_font_description_set_weight(fd, PANGO_WEIGHT_HEAVY);
+    pango_layout_set_text(layout, title.c_str(), -1);
+    pango_layout_set_alignment(layout, PANGO_ALIGN_CENTER);
+    pango_layout_set_line_spacing(layout, 0.85f);
+    PangoRectangle ink{};
+    double size = 100;
+    for (int pass = 0; pass < 2; pass++) {
+        pango_font_description_set_absolute_size(fd, size * PANGO_SCALE);
+        pango_layout_set_font_description(layout, fd);
+        pango_layout_get_pixel_extents(layout, &ink, nullptr);
+        if (ink.width <= 0 || ink.height <= 0) break;
+        if (pass == 0) size *= std::min(w * 0.86 / ink.width, h * 0.46 / ink.height);
+    }
+    if (ink.width > 0 && ink.height > 0) {
+        cairo_set_source_rgb(cr, 1, 1, 1);
+        cairo_move_to(cr, (w - ink.width) / 2.0 - ink.x, (h - ink.height) / 2.0 - ink.y);
+        pango_cairo_show_layout(cr, layout);
+        const float at[4] = {0.5f, 0.5f, (ink.width + 4.f) / w, (ink.height + 4.f) / h};
+        std::copy(at, at + 4, box);
+    }
+    pango_font_description_free(fd);
+    g_object_unref(layout);
+    cairo_destroy(cr);
+    return surf;
+}
+
+// On its own thread. A cut-out that is still being made gets a few seconds; then something else plays, and it is there the next time.
+void loadSubjectArt(WpJob& job, bool title) {
+    if (const std::string name = title ? wallpaper::pictureTitle(job.toPath) : ""; !name.empty())
+        job.art.title = renderPictureTitle(name, job.w, job.h, job.scale, job.art.titleBox);
+    if (job.cutout.empty()) return;
+    for (int i = 0; i < 100 && access(job.cutout.c_str(), F_OK) != 0; i++) std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    if (!fileHasContent(job.cutout)) return;
+    job.art.mask = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, hidpi::bufferExtent(job.w, job.scale), hidpi::bufferExtent(job.h, job.scale));
+    cairo_surface_set_device_scale(job.art.mask, job.scale, job.scale);
+    cairo_t* cr = mkcr(job.art.mask);
+    paintWallpaperCover(cr, job.toPath, job.w, job.h, job.cutout);
+    cairo_destroy(cr);
+}
+
+std::string wallpaperTransitionKind(const App& app, const std::string& path) {
     if (app.cfg.wallpaperTransition != "random") return app.cfg.wallpaperTransition;
-    const size_t own = std::size(kWallpaperTransitions) - 1, effects = std::size(wallpaper::kEffects), sands = std::size(wallpaper::kSands);
-    size_t i = std::rand() % (own + effects + sands);
-    if (i < own) return kWallpaperTransitions[1 + i];
-    i -= own;
-    return i < effects ? wallpaper::kEffects[i].name : wallpaper::kSands[i - effects].name;
+    std::vector<const char*> all(std::begin(kWallpaperTransitions) + 1, std::end(kWallpaperTransitions));
+    for (const auto& e : wallpaper::kEffects) all.push_back(e.name);
+    for (const auto& s : wallpaper::kSands) all.push_back(s.name);
+    const bool mask = fileHasContent(requestCutout(path)), title = !wallpaper::pictureTitle(path).empty();
+    for (const auto& s : wallpaper::kSubjects) if (wallpaper::playable(s.name, mask, title) == s.name) all.push_back(s.name);
+    return all[std::rand() % all.size()];
 }
 
 void transitionWallpaperOnBar(App& app, Bar& bar, const std::string& fromPath, const std::string& toPath,
@@ -228,7 +300,17 @@ void transitionWallpaperOnBar(App& app, Bar& bar, const std::string& fromPath, c
     job->bgR = bg.r; job->bgG = bg.g; job->bgB = bg.b;
     job->serial = app.wpSerial;
     job->kind = kind;
-    job->ms = std::max(app.cfg.wallpaperTransitionMs, wallpaper::effectMinMs(kind));
+    job->ms = app.cfg.wallpaperTransitionMs;
+    if (const wallpaper::Subject* s = wallpaper::subjectEffect(kind)) {
+        if (!job->toCollage.on && !job->cwp.on) job->cutout = requestCutout(toPath);
+        if (!s->mask && access(job->cutout.c_str(), F_OK) != 0) job->cutout.clear();  // (it is nicer with one, but does not wait for it)
+        job->pending = 3;
+        std::thread([job, title = s->title || s->name == std::string_view("cover")] {
+            loadSubjectArt(*job, title);
+            job->pending--;
+            (void)!write(g_wpWakeWrite, "x", 1);
+        }).detach();
+    }
     bar.wpJob = job;
     for (int which = 0; which < 2; which++)
         std::thread([job, which] {
@@ -274,7 +356,7 @@ bool setMonitorWallpaper(App& app, const std::string& connector, const std::stri
         const CollageSpec collage = collageForOutput(app, connector);
         for (auto& bar : app.bars)
             if (bar->connector == connector)
-                transitionWallpaperOnBar(app, *bar, previous, current, collage, collage, wallpaperTransitionKind(app));
+                transitionWallpaperOnBar(app, *bar, previous, current, collage, collage, wallpaperTransitionKind(app, current));
     }
     syncWallpaperPalette(app);
     return true;
@@ -287,7 +369,7 @@ void changeWallpaper(App& app, const std::string& path) {
     const CollageSpec oldCollage = app.collageShown;
     app.wallpaper = path;
     if (wmKind() == Wm::Kde) kdeSyncDesktop("wallpaper", path);
-    transitionWallpaper(app, old, oldCollage, wallpaperTransitionKind(app));
+    transitionWallpaper(app, old, oldCollage, wallpaperTransitionKind(app, path));
     if (app.cfg.widgetPlaces && path != old) widgetPlacesRun(app, "sync", old);
 }
 
@@ -885,7 +967,7 @@ void applyConfig(App& app) {
             const auto& after = collageForOutput(app, bar->connector, collage, perMonitorWallpapers);
             if (from != wallpaperForOutput(app, bar->connector) || before != after)
                 transitionWallpaperOnBar(app, *bar, from, wallpaperForOutput(app, bar->connector),
-                                         before, after, wallpaperTransitionKind(app));
+                                         before, after, wallpaperTransitionKind(app, wallpaperForOutput(app, bar->connector)));
         }
         if (app.sel.open()) drawSelector(app);
     }

@@ -1743,7 +1743,8 @@ std::string wallpaperFitOf(const std::string& path) {
 
 // fill crops to the screen; fit / center / stretch show the whole picture over a blurred copy.
 // auto: fill unless that cuts off more than 20% of the picture, else fit.
-void paintWallpaperCover(cairo_t* cr, const std::string& path, int w, int h) {
+// With a cut-out: that picture instead, exactly where `path` is.
+void paintWallpaperCover(cairo_t* cr, const std::string& path, int w, int h, const std::string& cutout = "") {
     int iw = 0, ih = 0;
     if (path.empty() || !gdk_pixbuf_get_file_info(path.c_str(), &iw, &ih) || iw <= 0 || ih <= 0) return;
     const double ds = hidpi::scaleOf(cr);
@@ -1752,7 +1753,7 @@ void paintWallpaperCover(cairo_t* cr, const std::string& path, int w, int h) {
     std::string mode = wallpaperFitOf(path);
     if (mode == "auto") mode = 1.0 - contain / cover > 0.2 ? "fit" : "fill";
     auto draw = [&](int dw, int dh) {  // the picture at dw x dh pixels, centred
-        GdkPixbuf* pb = gdk_pixbuf_new_from_file_at_scale(path.c_str(), std::max(1, dw), std::max(1, dh), FALSE, nullptr);
+        GdkPixbuf* pb = gdk_pixbuf_new_from_file_at_scale((cutout.empty() ? path : cutout).c_str(), std::max(1, dw), std::max(1, dh), FALSE, nullptr);
         if (!pb) return;
         cairo_surface_t* img = surfaceFromPixbuf(pb);
         cairo_surface_set_device_scale(img, ds, ds);
@@ -1764,7 +1765,7 @@ void paintWallpaperCover(cairo_t* cr, const std::string& path, int w, int h) {
     if (mode == "fill") { draw(std::max(pw, int(iw * cover + 0.5)), std::max(ph, int(ih * cover + 0.5))); return; }
     if (mode == "stretch") { draw(pw, ph); return; }
     // the blurred backdrop: a tiny cover-sized copy scaled back up
-    if (GdkPixbuf* tiny = gdk_pixbuf_new_from_file_at_scale(path.c_str(), std::max(1, int(iw * cover / 24)), std::max(1, int(ih * cover / 24)), FALSE, nullptr)) {
+    if (GdkPixbuf* tiny = !cutout.empty() ? nullptr : gdk_pixbuf_new_from_file_at_scale(path.c_str(), std::max(1, int(iw * cover / 24)), std::max(1, int(ih * cover / 24)), FALSE, nullptr)) {
         cairo_surface_t* img = surfaceFromPixbuf(tiny);
         cairo_save(cr);
         cairo_translate(cr, w / 2.0, h / 2.0);

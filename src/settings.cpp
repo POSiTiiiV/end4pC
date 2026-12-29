@@ -1,5 +1,5 @@
 #include <cairo.h>
-#include "wallpaper_effects.h"
+#include "wallpaper_subject.h"
 #include "i18n.h"
 #include "identity.h"
 #include "hotcorners.h"
@@ -226,6 +226,7 @@ Opts wallpaperTransitions() {
         std::replace(label.begin(), label.end(), '-', ' ');
         out.push_back({std::move(name), std::move(label)});
     };
+    for (const auto& s : wallpaper::kSubjects) add(s.name);
     for (const auto& s : wallpaper::kSands) add(s.name);
     for (const auto& e : wallpaper::kEffects) add(e.name);
     return out;
@@ -705,8 +706,10 @@ std::vector<Page> makePages() {
         {Split, "sys:power", "Power profile", "Performance uses more energy, power saver stretches the battery.", {}},
     }});
     p.push_back({"Desktop", "monitor", {
-        {Split, "wallpaperTransition", "Wallpaper transition", "How a new wallpaper replaces the old one. Those after Glitch need a graphics card, and fade without one.", wallpaperTransitions()},
-        {Slider, "wallpaperTransitionMs", "Transition length", "How long the transition lasts. The sand ones take at least 4 seconds, the cutouts 2.5.", {}, 100, 5000, 50, "ms"},
+        {Split, "wallpaperTransition", "Wallpaper transition", "How a new wallpaper replaces the old one. Those after Glitch need a graphics card, and fade without one. Sand sculpt to Outline type show the person or the object first: they need the Subject finder below.", wallpaperTransitions()},
+        {Slider, "wallpaperTransitionMs", "Transition length", "How long the transition lasts. The sand ones take at least 4 seconds, the cutouts 2.5, those with the subject first 3 to 5.", {}, 100, 5000, 50, "ms"},
+        {Action, "cutoutSetup", "Subject finder", "Finds the person or the object in a wallpaper for Sand sculpt, Spelled out, Papercut, Cover, Topo lines, Orbit and Outline type. Downloads 230 MB (330 MB on the disk); your pictures stay on this computer. A new wallpaper then takes about 2 seconds longer, once.", {}, 0, 100, 1, "Download"},
+        {Action, "cutoutRemove", "Subject finder", "Ready. It looks at each new wallpaper once, for about 2 seconds. Remove deletes it and what it found (330 MB); the transitions that need it then play another one.", {}, 0, 100, 1, "Remove"},
         {Choice, "pickerStyle", "Style", "How the wallpaper selector looks. The grid has everything (online wallpapers, sets, layouts); the others cover the screen, and their last button opens the grid.",
          {{"grid", "Grid"}, {"slices", "Slices"}, {"hexagons", "Hexagons"}, {"wall", "Wall"}, {"sandy", "Sandy"}}},
         {Slider, "pickerSize", "Size", "How large the pictures are.", {}, 50, 150, 5, "%"},
@@ -2839,7 +2842,25 @@ std::string ago(time_t then) {
     return std::to_string(m / 1440) + " d ago";
 }
 
+// The subject finder of the wallpaper transitions (scripts/cutout.py): what it is doing, from its status file.
+std::string g_cutoutNote;
+bool g_cutoutReady = false;
+std::filesystem::file_time_type g_cutoutStamp{};
+void cutoutPoll() {
+    const std::string dir = configDir() + "/cutout";
+    std::error_code ec;
+    const bool ready = access((dir + "/model.onnx").c_str(), F_OK) == 0;
+    const auto stamp = std::filesystem::last_write_time(dir + "/status", ec);
+    if (ready == g_cutoutReady && (ec ? g_cutoutNote.empty() : stamp == g_cutoutStamp)) return;
+    g_cutoutReady = ready;
+    g_cutoutStamp = ec ? std::filesystem::file_time_type{} : stamp;
+    g_cutoutNote = ec ? "" : readFile(dir + "/status");
+    while (!g_cutoutNote.empty() && g_cutoutNote.back() == '\n') g_cutoutNote.pop_back();
+    g.dirty = true;
+}
+
 std::string descOf(const Row& r) {
+    if (r.key == "cutoutSetup" && !g_cutoutNote.empty()) return g_cutoutNote;
     if (r.key == "communityLoad" && !g_communityNote.empty()) return g_communityNote;
     if (r.key == "webappAdd" && g.createPid > 0) return "Creating the webapp, getting its icon…";
     if (r.key == "updSummary") {
@@ -3526,6 +3547,8 @@ bool rowAvailable(const Row& r) {
     if (r.key == "presetUndo") return access((stateDir() + "/preset-undo.json").c_str(), F_OK) == 0;
     if (r.key == "presetWindows") return compositorName() == "Hyprland";
     if (r.key == "communityLoad") return !g_communityReady;
+    if (r.key == "cutoutSetup") return !g_cutoutReady;
+    if (r.key == "cutoutRemove") return g_cutoutReady;
     if (r.key == "communitySearch" || r.key == "community") return g_communityReady;
     if (r.key == "sys:chargeLimit") return !g.val["sys:chargeLimit"].empty();
     if (r.key == "sys:chargeStatus") return !g.val["sys:chargeLimit"].empty() && !g.val["sys:chargeStatus"].empty();
@@ -6337,6 +6360,9 @@ void click() {
         if (r.key == "groupLooksReset") sendSet("groupLooks", "-");
         if (r.key == "fontWeightReset") { sendSet("fontWeightText", "450"); sendSet("fontWeightTitle", "550"); }
         else if (r.key == "langTemplate") openTranslation();
+        else if (r.key == "cutoutSetup") spawn({"python3", scriptPath("cutout.py"), "setup"});
+        else if (r.key == "cutoutRemove" && g_armed != r.key) { g_armed = r.key; g.dirty = true; }
+        else if (r.key == "cutoutRemove") { g_armed.clear(); spawn({"python3", scriptPath("cutout.py"), "remove"}); }
         else if (r.key == "collageReset") resetCollage();
         else if (r.key == "collageInherit") {
             if (ipc("collage monitor " + g.val["collageTarget"] + " inherit") == "ok") loadConfig();
@@ -6797,7 +6823,7 @@ int main(int argc, char** argv) {
             const auto nextFrame = frameStart + std::chrono::milliseconds(16);
             timeout = std::clamp<long>(std::chrono::ceil<std::chrono::milliseconds>(nextFrame - before).count(), 0, 16);
         }
-        else if (g.focusRow >= 0 || g.searchOpen || g.createPid > 0 || g.updChecking || collagePickBusy() || tileEditing()) timeout = 200;
+        else if (g.focusRow >= 0 || g.searchOpen || g.createPid > 0 || g.updChecking || collagePickBusy() || tileEditing() || !g_cutoutNote.empty()) timeout = 200;
         if (g_sysBundle.valid() || g_communityJob.valid() || g_chargePending.valid() || communityPicsLoading() || g_aboutPending.valid() || g_avatarPending.valid()) timeout = std::min(timeout, 32);
         if (g.repeatKey) timeout = std::min<long>(timeout, std::max<long>(1, std::chrono::duration_cast<std::chrono::milliseconds>(g.repeatAt - before).count()));
 
@@ -6831,6 +6857,7 @@ int main(int argc, char** argv) {
         if (g_rulesRebuild) { g_rulesRebuild = false; rebuildRuleRows(); }
         if (g_sysBundle.valid()) loadSystem();
         communityPoll();
+        cutoutPoll();
         pollCharge();
         if (g_aboutPending.valid()) loadSysInfo();
         applyProfileAvatar();

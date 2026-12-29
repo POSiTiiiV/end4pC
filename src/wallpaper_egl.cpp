@@ -1,5 +1,5 @@
 #include "wallpaper_egl.h"
-#include "wallpaper_effects.h"
+#include "wallpaper_subject.h"
 
 #include <EGL/eglext.h>
 #include <algorithm>
@@ -220,15 +220,15 @@ bool EglRenderer::initializeProgram() {
     return true;
 }
 
-bool EglRenderer::gpuOnly(std::string_view kind) { return kind == "ripple" || kind == "dissolve" || kind == "glitch" || effectMinMs(kind) >= 0; }
+bool EglRenderer::gpuOnly(std::string_view kind) { return kind == "ripple" || kind == "dissolve" || kind == "glitch" || transitionMinMs(kind) >= 0; }
 
-std::unique_ptr<EglTransition> EglRenderer::begin(wl_surface* surface, cairo_surface_t* from, cairo_surface_t* to, std::string_view kind, int logicalWidth, int logicalHeight, const float accent[3]) {
+std::unique_ptr<EglTransition> EglRenderer::begin(wl_surface* surface, cairo_surface_t* from, cairo_surface_t* to, std::string_view kind, int logicalWidth, int logicalHeight, const float accent[3], const SubjectArt& art) {
     if (context_ == EGL_NO_CONTEXT || (programTried_ && !program_) || std::endian::native != std::endian::little)
         return nullptr;
     constexpr std::string_view modes[]{"fade", "wipe", "circle", "slide", "blinds", "diamond", "split", "panel", "ripple", "dissolve", "glitch"};
     const auto mode = std::find(std::begin(modes), std::end(modes), kind);
     const bool effect = mode == std::end(modes);
-    if (effect && effectMinMs(kind) < 0) return nullptr;
+    if (effect && transitionMinMs(kind) < 0) return nullptr;
     const bool panel = kind == "panel";
     const int w = cairo_image_surface_get_width(from), h = cairo_image_surface_get_height(from);
     if (w <= 0 || h <= 0 || !compatibleImage(from, w, h) || (!panel && (!to || !compatibleImage(to, w, h)))) return nullptr;
@@ -245,6 +245,13 @@ std::unique_ptr<EglTransition> EglRenderer::begin(wl_surface* surface, cairo_sur
     if (fade->surface_ == EGL_NO_SURFACE || !eglMakeCurrent(display_, fade->surface_, fade->surface_, context_) ||
         !initializeProgram()) return nullptr;
     if (effect) {
+        if (const Subject* s = subjectEffect(kind)) {
+            fade->subject_ = s;
+            fade->style_ = s->style;
+            std::copy(art.titleBox, art.titleBox + 4, fade->titleBox_);
+            fade->effect_ = linkProgram(kEffectVertex, subjectFragment(*s).c_str());
+            if (!s->source && !(fade->grains_ = linkProgram(subjectGrainVertex().c_str(), subjectGrainFragment().c_str()))) return nullptr;
+        }
         for (const Effect& e : kEffects)
             if (kind == e.name) fade->effect_ = linkProgram(kEffectVertex, effectFragment(e.prelude, e.source).c_str());
         for (const Sand& s : kSands)
@@ -258,11 +265,12 @@ std::unique_ptr<EglTransition> EglRenderer::begin(wl_surface* surface, cairo_sur
     }
     // The shell's animation timer sets the cadence.
     eglSwapInterval(display_, 0);
-    cairo_surface_t* sources[]{from, to};
-    const int count = panel ? 1 : 2;
+    cairo_surface_t* sources[]{from, to, art.mask, art.title};
+    const int count = panel ? 1 : fade->subject_ ? 4 : 2;
     glGenTextures(count, fade->textures_);
     for (int i = 0; i < count; ++i) {
-        cairo_surface_flush(sources[i]);
+        const bool have = sources[i] && compatibleImage(sources[i], w, h);
+        if (have) cairo_surface_flush(sources[i]);
         glActiveTexture(GL_TEXTURE0 + i);
         glBindTexture(GL_TEXTURE_2D, fade->textures_[i]);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -273,9 +281,19 @@ std::unique_ptr<EglTransition> EglRenderer::begin(wl_surface* surface, cairo_sur
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_BLUE);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_RED);
         }
+        if (!have) {  // no cut-out or no title: a black pixel
+            constexpr unsigned char black[4]{};
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, black);
+            continue;
+        }
         glPixelStorei(GL_UNPACK_ROW_LENGTH, cairo_image_surface_get_stride(sources[i]) / 4);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE,
                      cairo_image_surface_get_data(sources[i]));
+        if (i >= 2) {
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+            glGenerateMipmap(GL_TEXTURE_2D);
+        }
     }
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     if (glGetError() != GL_NO_ERROR) return nullptr;
@@ -285,7 +303,7 @@ std::unique_ptr<EglTransition> EglRenderer::begin(wl_surface* surface, cairo_sur
 EglTransition::~EglTransition() {
     if (surface_ != EGL_NO_SURFACE) {
         if ((textures_[0] || textures_[1] || effect_ || grains_) && eglMakeCurrent(renderer_.display_, surface_, surface_, renderer_.context_)) {
-            glDeleteTextures(2, textures_);
+            glDeleteTextures(4, textures_);
             glDeleteProgram(effect_);
             glDeleteProgram(grains_);
         }
@@ -323,6 +341,11 @@ bool EglTransition::paintEffect(float progress) {
         glUniform1f(glGetUniformLocation(program, "u_progress"), progress);
         glUniform2f(glGetUniformLocation(program, "u_res"), width_, height_);
         glUniform1i(glGetUniformLocation(program, "u_style"), style_);
+        if (!subject_) return;
+        glUniform1i(glGetUniformLocation(program, "u_mask"), 2);
+        glUniform1i(glGetUniformLocation(program, "u_title"), 3);
+        glUniform4fv(glGetUniformLocation(program, "u_titleBox"), 1, titleBox_);
+        glUniform3fv(glGetUniformLocation(program, "u_accent"), 1, accent_);
     };
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT);
@@ -334,7 +357,8 @@ bool EglTransition::paintEffect(float progress) {
         glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
         // The grains of the old picture leave first; from style 8 on the same ones turn into the new picture.
         const bool oldOnly = style_ >= 8 || progress < 0.37f, newOnly = !oldOnly && progress >= 0.54f;
-        glDrawArrays(GL_POINTS, newOnly ? kGrains : 0, oldOnly || newOnly ? kGrains : 2 * kGrains);
+        const GrainRange range = subject_ ? subjectGrains(*subject_, progress) : GrainRange{newOnly ? kGrains : 0, oldOnly || newOnly ? kGrains : 2 * kGrains};
+        glDrawArrays(GL_POINTS, range.first, range.count);
         glDisable(GL_BLEND);
     }
     return glGetError() == GL_NO_ERROR && eglSwapBuffers(renderer_.display_, surface_);
@@ -343,7 +367,7 @@ bool EglTransition::paintEffect(float progress) {
 bool EglTransition::paint(float progress) {
     if (!eglMakeCurrent(renderer_.display_, surface_, surface_, renderer_.context_)) return false;
     glViewport(0, 0, width_, height_);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < (subject_ ? 4 : 2); ++i) {
         glActiveTexture(GL_TEXTURE0 + i);
         glBindTexture(GL_TEXTURE_2D, textures_[i]);
     }

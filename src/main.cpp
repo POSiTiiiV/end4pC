@@ -123,7 +123,7 @@
 #ifdef END4PC_HAVE_WALLPAPER_EGL
 #include "wallpaper_egl.h"
 #endif
-#include "wallpaper_effects.h"
+#include "wallpaper_subject.h"
 #include "picker_layout.h"
 
 #include "collage_presets.h"
