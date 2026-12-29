@@ -43,7 +43,7 @@
   "overviewBackground": 1,
   "overviewLive": 1,
   "overviewLauncher": 0,
-  "switcherStyle": "row",
+  "switcherStyle": "grid",
   "overviewIcon": "center",
   "overviewPlacement": "overlay",
   "overviewPosition": "bottom",
