@@ -49,6 +49,8 @@ struct WpJob {
     double bgR = 0, bgG = 0, bgB = 0;
     cairo_surface_t* from = nullptr;
     cairo_surface_t* to = nullptr;
+    wallpaper::SubjectArt art;  // for the "subject first" transitions
+    std::string cutout;            // the file of its cut-out, when one can be had
     std::atomic<int> pending{2};
     uint64_t serial = 0;
     std::string kind;
@@ -56,6 +58,8 @@ struct WpJob {
     ~WpJob() {
         if (from) cairo_surface_destroy(from);
         if (to) cairo_surface_destroy(to);
+        if (art.mask) cairo_surface_destroy(art.mask);
+        if (art.title) cairo_surface_destroy(art.title);
     }
 };
 
@@ -218,7 +222,7 @@ inline bool validLyricsProvider(const std::string& v) {
 inline bool validWallpaperTransition(const std::string& v) {
     if (v == "random") return true;
     for (const char* k : kWallpaperTransitions) if (v == k) return true;
-    return wallpaper::effectMinMs(v) >= 0;
+    return wallpaper::transitionMinMs(v) >= 0;
 }
 
 struct Config {

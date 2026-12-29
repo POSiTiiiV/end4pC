@@ -240,7 +240,7 @@ void collageSync(App& app) {
     if (follow) {
         changeWallpaper(app, main);
         runPalette(app, main, true);
-    } else transitionWallpaper(app, app.wallpaper, before, collageOnlyMoved(before, now) ? "none" : wallpaperTransitionKind(app));
+    } else transitionWallpaper(app, app.wallpaper, before, collageOnlyMoved(before, now) ? "none" : wallpaperTransitionKind(app, app.wallpaper));
     if (!trying) rememberSet(app, now);
     tileEditChanged(app);
 }
@@ -320,7 +320,7 @@ std::string monitorCollageCommand(App& app, const std::string& args) {
         pruneCollageCache(app, path, before);
         for (auto& bar : app.bars)
             if (bar->connector == connector)
-                transitionWallpaperOnBar(app, *bar, path, path, before, after, collageOnlyMoved(before, after) ? "none" : wallpaperTransitionKind(app));
+                transitionWallpaperOnBar(app, *bar, path, path, before, after, collageOnlyMoved(before, after) ? "none" : wallpaperTransitionKind(app, app.wallpaper));
         tileEditChanged(app);
     }
     return "ok";
