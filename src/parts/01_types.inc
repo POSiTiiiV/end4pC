@@ -330,6 +330,7 @@ struct Config {
     std::string videoDir = "~/Pictures/Videos";  // where the selector looks for video wallpapers (mpvpaper)
     std::string wallpaperTransition = "slide";
     // The style of the wallpaper selector and its options (08d_picker_styles.inc); the keys and ranges are in kPickerNumbers and kPickerChoices.
+    std::string settingsLook = "classic";  // of the Settings window (it reads this itself, src/settings_index.inc)
     std::string pickerStyle = "grid", pickerHexShape = "hexagon", pickerHexCurve = "flat", pickerWallLayout = "grid", pickerSand = "donut";
     int pickerSize = 100, pickerGap = 10, pickerSpeed = 100, pickerDim = 60, pickerClose = 1;
     int pickerSliceWidth = 135, pickerTilt = 35, pickerWobble = 1, pickerParallax = 1, pickerHexRows = 3, pickerHexBend = 100, pickerWallColumns = 6, pickerSandMs = 1250, pickerGrain = 4;
@@ -477,7 +478,7 @@ inline constexpr PickerNumber kPickerNumbers[] = {
     {"pickerGrain", &Config::pickerGrain, 2, 8}};
 struct PickerChoice { const char* key; std::string Config::*value; std::vector<std::string> options; };  // (the first one is the default)
 inline const PickerChoice kPickerChoices[] = {
-    {"pickerStyle", &Config::pickerStyle, {"grid", "slices", "hexagons", "wall", "sandy"}}, {"pickerHexShape", &Config::pickerHexShape, {"hexagon", "diamond"}},
+    {"settingsLook", &Config::settingsLook, {"classic", "index"}}, {"pickerStyle", &Config::pickerStyle, {"grid", "slices", "hexagons", "wall", "sandy"}}, {"pickerHexShape", &Config::pickerHexShape, {"hexagon", "diamond"}},
     {"pickerHexCurve", &Config::pickerHexCurve, {"flat", "arc", "wave"}}, {"pickerWallLayout", &Config::pickerWallLayout, {"grid", "bricks"}},
     {"pickerSand", &Config::pickerSand, {"donut", "globe", "galaxy", "tornado"}}};
 

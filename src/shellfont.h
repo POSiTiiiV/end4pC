@@ -18,9 +18,9 @@ inline bool validFontFamily(const std::string& f) {
 // rules (which are for the generic text) leave it alone, and so does the shell's font setting.
 inline constexpr const char* kDisplayFamily = "E4Display";
 
-inline void applyShellFont(const std::string& family, int textWeight = 450, int titleWeight = 550) {
+inline void applyShellFont(const std::string& family, int textWeight = 450, int titleWeight = 550, int width = 100) {  // width: below 100 narrow letters, if the font can
     static std::string current = "\x01";
-    const std::string key = family + "|" + std::to_string(textWeight) + "|" + std::to_string(titleWeight);
+    const std::string key = family + "|" + std::to_string(textWeight) + "|" + std::to_string(titleWeight) + "|" + std::to_string(width);
     if (key == current) return;
     current = key;
     FcInitReinitialize();
@@ -36,10 +36,11 @@ inline void applyShellFont(const std::string& family, int textWeight = 450, int 
         // the weight that was asked for; a font with no wght axis ignores the variation.
         const std::string others = std::string("<test name=\"family\" qual=\"all\" compare=\"not_eq\"><string>") + kDisplayFamily + "</string></test>"
                                    "<test name=\"family\" qual=\"all\" compare=\"not_eq\"><string>cursive</string></test>";
+        const std::string wide = width == 100 ? "" : ",wdth=" + std::to_string(width);
         for (const char* alias : {"Sans", "sans-serif", "sans"}) {
             const std::string fam = std::string("<test name=\"family\" qual=\"any\"><string>") + alias + "</string></test>" + others;
-            xml += "<match target=\"pattern\">" + fam + "<test name=\"weight\" compare=\"less_eq\"><const>regular</const></test><edit name=\"fontvariations\" mode=\"assign\"><string>wght=" + std::to_string(textWeight) + "</string></edit></match>";
-            xml += "<match target=\"pattern\">" + fam + "<test name=\"weight\" compare=\"more_eq\"><const>bold</const></test><edit name=\"fontvariations\" mode=\"assign\"><string>wght=" + std::to_string(titleWeight) + "</string></edit></match>";
+            xml += "<match target=\"pattern\">" + fam + "<test name=\"weight\" compare=\"less_eq\"><const>regular</const></test><edit name=\"fontvariations\" mode=\"assign\"><string>wght=" + std::to_string(textWeight) + wide + "</string></edit></match>";
+            xml += "<match target=\"pattern\">" + fam + "<test name=\"weight\" compare=\"more_eq\"><const>bold</const></test><edit name=\"fontvariations\" mode=\"assign\"><string>wght=" + std::to_string(titleWeight) + wide + "</string></edit></match>";
         }
     }
     xml += "</fontconfig>";
