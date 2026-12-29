@@ -1,4 +1,5 @@
 #include <cairo.h>
+#include "wallpaper_effects.h"
 #include "i18n.h"
 #include "identity.h"
 #include "hotcorners.h"
@@ -214,6 +215,20 @@ void sections(Page& pg, const SectionStarts& starts) {
         for (const auto& [key, name] : starts) if (r.key == key) cur = name;
         r.section = cur;
     }
+}
+
+Opts wallpaperTransitions() {
+    Opts out = {{"none", "None"}, {"random", "Random"}, {"fade", "Fade"}, {"wipe", "Wipe"}, {"circle", "Circle"}, {"slide", "Slide"}, {"blinds", "Blinds"}, {"diamond", "Diamond"}, {"split", "Split"},
+                {"ripple", "Ripple"}, {"dissolve", "Dissolve"}, {"glitch", "Glitch"}};
+    const auto add = [&](std::string name) {
+        std::string label = name;
+        label[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(label[0])));
+        std::replace(label.begin(), label.end(), '-', ' ');
+        out.push_back({std::move(name), std::move(label)});
+    };
+    for (const auto& s : wallpaper::kSands) add(s.name);
+    for (const auto& e : wallpaper::kEffects) add(e.name);
+    return out;
 }
 
 std::string compositorName() {
@@ -689,17 +704,36 @@ std::vector<Page> makePages() {
         {Split, "sys:power", "Power profile", "Performance uses more energy, power saver stretches the battery.", {}},
     }});
     p.push_back({"Desktop", "monitor", {
-        {Choice, "wallpaperTransition", "Wallpaper transition", "How a new wallpaper replaces the old one.",
-         {{"none", "None"}, {"fade", "Fade"}, {"wipe", "Wipe"}, {"circle", "Circle"}, {"slide", "Slide"}, {"blinds", "Blinds"}, {"diamond", "Diamond"}, {"split", "Split"}, {"ripple", "Ripple"}, {"dissolve", "Dissolve"}, {"glitch", "Glitch"}, {"random", "Random"}}},
-        {Slider, "wallpaperTransitionMs", "Transition length", "How long the transition lasts.", {}, 100, 1500, 50, "ms"},
+        {Split, "wallpaperTransition", "Wallpaper transition", "How a new wallpaper replaces the old one. Those after Glitch need a graphics card, and fade without one.", wallpaperTransitions()},
+        {Slider, "wallpaperTransitionMs", "Transition length", "How long the transition lasts. The sand ones take at least 4 seconds, the cutouts 2.5.", {}, 100, 5000, 50, "ms"},
+        {Choice, "pickerStyle", "Style", "How the wallpaper selector looks. The grid has everything (online wallpapers, sets, layouts); the others cover the screen, and their last button opens the grid.",
+         {{"grid", "Grid"}, {"slices", "Slices"}, {"hexagons", "Hexagons"}, {"wall", "Wall"}, {"sandy", "Sandy"}}},
+        {Slider, "pickerSize", "Size", "How large the pictures are.", {}, 50, 150, 5, "%"},
+        {Slider, "pickerGap", "Spacing", "The space between the pictures.", {}, 0, 40, 1, "px"},
+        {Slider, "pickerSpeed", "Animation speed", "How fast it moves to another picture.", {}, 50, 200, 10, "%"},
+        {Slider, "pickerDim", "Darken the desktop", "How dark the desktop behind it gets.", {}, 0, 90, 5, "%"},
+        {Toggle, "pickerClose", "Close after choosing", "Off: it stays open, to try several wallpapers."},
+        {Slider, "pickerSliceWidth", "Slice width", "How wide the slices beside the open one are.", {}, 60, 260, 5, "px"},
+        {Slider, "pickerTilt", "Tilt", "How much the slices lean; below zero to the other side.", {}, -120, 120, 5, "px"},
+        {Toggle, "pickerWobble", "Wobble", "The slices lean into the movement and swing a little when they stop."},
+        {Toggle, "pickerParallax", "Parallax", "The pictures move inside their slices."},
+        {Choice, "pickerHexShape", "Shape", "The shape of the pictures.", {{"hexagon", "Hexagon"}, {"diamond", "Diamond"}}},
+        {Slider, "pickerHexRows", "Rows", "How many rows there are.", {}, 1, 5, 1, ""},
+        {Choice, "pickerHexCurve", "Curve", "The line the rows follow.", {{"flat", "Flat"}, {"arc", "Arc"}, {"wave", "Wave"}}},
+        {Slider, "pickerHexBend", "Curve strength", "How much the rows bend.", {}, 0, 200, 10, "%"},
+        {Slider, "pickerWallColumns", "Columns", "How many pictures are beside each other.", {}, 3, 10, 1, ""},
+        {Choice, "pickerWallLayout", "Layout", "How the pictures lie.", {{"grid", "Grid"}, {"bricks", "Bricks"}}},
+        {Choice, "pickerSand", "Sand shape", "What the grains gather into when the large picture changes.", {{"donut", "Donut"}, {"globe", "Globe"}, {"galaxy", "Galaxy"}, {"tornado", "Tornado"}}},
+        {Slider, "pickerSandMs", "Sand length", "How long the picture takes to change.", {}, 400, 4000, 50, "ms"},
+        {Slider, "pickerGrain", "Grain size", "Small grains look finer and need more processor.", {}, 2, 8, 1, "px"},
         {Swatch, "selectorShape", "Selector shape", "The shape in the header of the wallpaper selector.", cwpShapeOpts()},
+        {Choice, "selectorFolders", "Show folders", "Where the wallpaper selector shows the folders inside the wallpaper folder: in its sidebar, or as tiles of the grid that open when clicked.",
+         {{"sidebar", "In the sidebar"}, {"first", "Tiles, first"}, {"last", "Tiles, last"}}},
         {Text, "wallpaperDir", "Wallpaper folder", "Where the wallpaper selector looks for images."},
         {Text, "videoDir", "Video wallpaper folder", "Where the wallpaper selector looks for video wallpapers. They play with mpvpaper."},
         {Toggle, "videoPauseFullscreen", "Pause the video under fullscreen windows", "The video wallpaper stops while a window covers the screen, so it does not use the GPU for nothing."},
         {Toggle, "videoPauseBattery", "Pause the video on battery", "The video wallpaper stops while the computer runs on battery."},
         {Toggle, "lockVideo", "Play the video on the lock screen", "The lock screen shows the video wallpaper playing, not only its first picture. It uses some processor while the screen is locked."},
-        {Choice, "selectorFolders", "Show folders", "Where the wallpaper selector shows the folders inside the wallpaper folder: in its sidebar, or as tiles of the grid that open when clicked.",
-         {{"sidebar", "In the sidebar"}, {"first", "Tiles, first"}, {"last", "Tiles, last"}}},
         {Toggle, "perMonitorWallpapers", "Per-monitor wallpapers", "Choose a different desktop image for each monitor. Turning this off keeps your assignments for later."},
         {Toggle, "wallpaperAuto", "Change automatically", "The wallpaper changes by itself to a random one of the folder, with the transition above."},
         {Toggle, "wallpaperAutoFavs", "Only favorites", "Pick only from your favorite wallpapers. With none (or none left in the folder) it picks from all of them."},
@@ -779,7 +813,7 @@ std::vector<Page> makePages() {
         else if (pg.name == "Hyprland") sections(pg, {{"mon:map", "Displays"}, {"hypr:general:layout", "Layout"}, {"hypr:input:kb_layout", "Keyboard"}, {"hypr:input:sensitivity", "Mouse"}, {"hypr:input:touchpad:natural_scroll", "Touchpad"}, {"idle:lock", "Idle"}, {"hypr:decoration:rounding", "Look"}, {"hypr:general:col:active_border", "Borders"}, {"hypr:animations:enabled", "Animations"}, {"hypr:general:resize_on_border", "Windows"}, {"hypr:misc:focus_on_activate", "Misc"}, {"rule:add", "Rules"}});
         else if (pg.name == "Niri") sections(pg, {{"niri:gaps", "Layout"}, {"niri:radius", "Windows"}, {"niri:follow", "Behavior"}, {"niri:repeatDelay", "Input"}, {"niriReset", "Reset"}});
         else if (pg.name == "Mango") sections(pg, {{"mango:gapsIn", "Layout"}, {"mango:radius", "Windows"}, {"mango:follow", "Behavior"}, {"mango:anim", "Animations"}, {"mango:repeatDelay", "Input"}, {"mango:cursorSize", "Cursor"}, {"mangoReset", "Reset"}});
-        else if (pg.name == "Desktop") sections(pg, {{"wallpaperTransition", "Wallpaper"}, {"centeredWallpaper", "Centered wallpaper"}, {"collageMonitor", "Multiple wallpapers"}, {"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}});
+        else if (pg.name == "Desktop") sections(pg, {{"wallpaperTransition", "Wallpaper"}, {"pickerStyle", "Wallpaper selector"}, {"wallpaperDir", "Wallpaper"}, {"centeredWallpaper", "Centered wallpaper"}, {"collageMonitor", "Multiple wallpapers"}, {"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}});
         else if (pg.name == "System") sections(pg, {{"sys:cursor", "Cursor"}, {"sys:icons", "Icons"}, {"sys:font", "Fonts"}, {"sys:app:browser", "Default Apps"}, {"screenshotDir", "Capture"}, {"doNotDisturb", "Notifications"}, {"net:wifiAbsent", "Network"}, {"periphSummary", "Devices"}});
         else if (pg.name == "Interface") sections(pg, {{"animEnabled", "Animations"}, {"wallpaperGpuTransitions", "Rendering"}, {"hotCorners", "Hot Corners"}, {"controlCenterShortcutPosition", "Control center"}, {"lockOnStart", "Lock screen"}, {"sys:greeter", "Login screen"}, {"dock", "Dock"}, {"osdPosition", "OSD"}, {"overviewLive", "Overview"}, {"switcherStyle", "Window switcher"}, {"magnifier", "Accessibility"}});
         else if (pg.name == "Services") sections(pg, {{"weatherUnit", "Weather"}, {"updatesEnable", "Updates"}, {"lyricsProvider", "Lyrics"}, {"webappAdd", "Webapps"}, {"searchEngine", "Search"}, {"scoreOdds", "Score"}});
@@ -1040,6 +1074,10 @@ void loadConfig() {
     g.val.insert({"cornerBL", "media"});
     g.val.insert({"cornerBR", "wallpapers"});
     g.val.insert({"selectorFolders", "sidebar"});
+    for (const auto& [k, v] : {std::pair{"pickerStyle", "grid"}, std::pair{"pickerSize", "100"}, std::pair{"pickerGap", "10"}, std::pair{"pickerSpeed", "100"}, std::pair{"pickerDim", "60"}, std::pair{"pickerClose", "1"},
+                               std::pair{"pickerSliceWidth", "135"}, std::pair{"pickerTilt", "35"}, std::pair{"pickerWobble", "1"}, std::pair{"pickerParallax", "1"}, std::pair{"pickerHexShape", "hexagon"}, std::pair{"pickerHexRows", "3"},
+                               std::pair{"pickerHexCurve", "flat"}, std::pair{"pickerHexBend", "100"}, std::pair{"pickerWallColumns", "6"}, std::pair{"pickerWallLayout", "grid"}, std::pair{"pickerSand", "donut"}, std::pair{"pickerSandMs", "1250"}, std::pair{"pickerGrain", "4"}})
+        g.val.insert({k, v});
     g.val.insert({"videoDir", "~/Pictures/Videos"});
     g.val.insert({"videoPauseFullscreen", "1"});
     g.val.insert({"videoPauseBattery", "1"});
@@ -3422,6 +3460,16 @@ bool moduleUsed(const std::string& id) {
 }
 bool rowAvailable(const Row& r) {
     if (r.key == "niri:status") return g.val["niri:status"].compare(0, 5, "error") == 0;
+    if (r.key.starts_with("picker") && r.key != "pickerStyle") {  // (each style shows its own options)
+        const std::string& s = g.val["pickerStyle"];
+        if (r.key == "pickerSliceWidth" || r.key == "pickerTilt" || r.key == "pickerWobble" || r.key == "pickerParallax") return s == "slices";
+        if (r.key == "pickerHexBend") return s == "hexagons" && g.val["pickerHexCurve"] != "flat";
+        if (r.key.starts_with("pickerHex")) return s == "hexagons";
+        if (r.key.starts_with("pickerWall")) return s == "wall";
+        if (r.key == "pickerSand" || r.key == "pickerSandMs" || r.key == "pickerGrain") return s == "sandy";
+        return s != "grid";
+    }
+    if (r.key == "selectorShape" || r.key == "selectorFolders") return g.val["pickerStyle"] == "grid";
     if (r.key == "niri:borderWidth") return g.val["niri:border"] == "1";
     if (r.key == "niri:ringWidth") return g.val["niri:ring"] == "1";
     if (r.key == "niri:shadowSoftness") return g.val["niri:shadow"] == "1";

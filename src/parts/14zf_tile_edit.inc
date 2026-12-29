@@ -286,6 +286,7 @@ void tileEditButton(App& app, uint32_t button, bool pressed) {
     const int id = hit / 10;
     switch (hit % 10) {
         case TePicture:
+            g_pickerGrid = true;
             openSelector(app, app.cfg.perMonitorWallpapers ? connector : "");
             app.sel.tile = id;
             drawSelector(app);

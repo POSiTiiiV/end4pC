@@ -185,7 +185,8 @@ bool stepWallpaperAnim(App& app, Bar& bar, std::chrono::steady_clock::time_point
     // Wayland can wake the loop between animation frames.
     if (now < bar.animNext) return true;
     bar.animNext = now + std::chrono::microseconds(16667);
-    const double progress = easeInOutCubic(std::max(0.0, t));
+    // (the ones with a minimum length are little films with their own pace)
+    const double progress = wallpaper::effectMinMs(bar.animKind) > 0 ? std::max(0.0, t) : easeInOutCubic(std::max(0.0, t));
 #ifdef END4PC_HAVE_WALLPAPER_EGL
     if (bar.wpTransition) {
         if (bar.wpTransition->paint(static_cast<float>(progress))) return true;
@@ -198,8 +199,11 @@ bool stepWallpaperAnim(App& app, Bar& bar, std::chrono::steady_clock::time_point
 
 std::string wallpaperTransitionKind(const App& app) {
     if (app.cfg.wallpaperTransition != "random") return app.cfg.wallpaperTransition;
-    const size_t n = sizeof(kWallpaperTransitions) / sizeof(kWallpaperTransitions[0]);
-    return kWallpaperTransitions[1 + std::rand() % (n - 1)];
+    const size_t own = std::size(kWallpaperTransitions) - 1, effects = std::size(wallpaper::kEffects), sands = std::size(wallpaper::kSands);
+    size_t i = std::rand() % (own + effects + sands);
+    if (i < own) return kWallpaperTransitions[1 + i];
+    i -= own;
+    return i < effects ? wallpaper::kEffects[i].name : wallpaper::kSands[i - effects].name;
 }
 
 void transitionWallpaperOnBar(App& app, Bar& bar, const std::string& fromPath, const std::string& toPath,
@@ -224,7 +228,7 @@ void transitionWallpaperOnBar(App& app, Bar& bar, const std::string& fromPath, c
     job->bgR = bg.r; job->bgG = bg.g; job->bgB = bg.b;
     job->serial = app.wpSerial;
     job->kind = kind;
-    job->ms = app.cfg.wallpaperTransitionMs;
+    job->ms = std::max(app.cfg.wallpaperTransitionMs, wallpaper::effectMinMs(kind));
     bar.wpJob = job;
     for (int which = 0; which < 2; which++)
         std::thread([job, which] {

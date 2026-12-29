@@ -249,7 +249,9 @@ void kpClick(App& app) {
 }
 
 // Right-click on Shuffle: which folders and file types it picks from.
+void pickerRightClick(App& app);
 void selectorRightClick(App& app) {
+    if (app.sel.full) { pickerRightClick(app); return; }
     Selector& sel = app.sel;
     if (sel.anim.phase != kPopOpen || sel.previewing || sel.hoverBtn != 0) return;
     sel.randomPanel = true;
@@ -391,6 +393,7 @@ void kpEvent(App& app, const OnlineEvent& ev) {
 void kpOpen(App& app, const std::string& provider) {
     Selector& sel = app.sel;
     if (sel.open() && !popIsOut(sel.anim) && sel.onlineProvider == provider) { retractSelector(app); return; }
+    if (sel.full) closeSelector(app);
     g_kpWant = "online:" + provider;
     if (!sel.open()) { openSelector(app); return; }
     if (popIsOut(sel.anim)) popReverse(sel.anim, std::chrono::steady_clock::now());

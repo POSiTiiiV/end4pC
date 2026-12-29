@@ -1,4 +1,5 @@
 #include "wallpaper_egl.h"
+#include "wallpaper_effects.h"
 
 #include <EGL/eglext.h>
 #include <algorithm>
@@ -147,6 +148,27 @@ GLuint compileShader(GLenum kind, const char* source) {
     return 0;
 }
 
+GLuint linkProgram(const char* vertexSource, const char* fragmentSource) {
+    const GLuint vertex = compileShader(GL_VERTEX_SHADER, vertexSource);
+    const GLuint fragment = compileShader(GL_FRAGMENT_SHADER, fragmentSource);
+    GLuint program = 0;
+    if (vertex && fragment) {
+        program = glCreateProgram();
+        glAttachShader(program, vertex);
+        glAttachShader(program, fragment);
+        glLinkProgram(program);
+        GLint linked = GL_FALSE;
+        glGetProgramiv(program, GL_LINK_STATUS, &linked);
+        if (!linked) {
+            glDeleteProgram(program);
+            program = 0;
+        }
+    }
+    glDeleteShader(vertex);
+    glDeleteShader(fragment);
+    return program;
+}
+
 bool compatibleImage(cairo_surface_t* surface, int w, int h) {
     return cairo_surface_status(surface) == CAIRO_STATUS_SUCCESS &&
            cairo_surface_get_type(surface) == CAIRO_SURFACE_TYPE_IMAGE &&
@@ -184,22 +206,7 @@ bool EglRenderer::initializeProgram() {
     if (name.find("llvmpipe") != name.npos || name.find("softpipe") != name.npos ||
         name.find("Software Rasterizer") != name.npos) return false;
 
-    const GLuint vertex = compileShader(GL_VERTEX_SHADER, kVertex);
-    const GLuint fragment = compileShader(GL_FRAGMENT_SHADER, kFragment);
-    if (vertex && fragment) {
-        program_ = glCreateProgram();
-        glAttachShader(program_, vertex);
-        glAttachShader(program_, fragment);
-        glLinkProgram(program_);
-        GLint linked = GL_FALSE;
-        glGetProgramiv(program_, GL_LINK_STATUS, &linked);
-        if (!linked) {
-            glDeleteProgram(program_);
-            program_ = 0;
-        }
-    }
-    glDeleteShader(vertex);
-    glDeleteShader(fragment);
+    program_ = linkProgram(kVertex, kFragment);
     if (!program_) return false;
     glUseProgram(program_);
     glUniform1i(glGetUniformLocation(program_, "oldPicture"), 0);
@@ -213,14 +220,15 @@ bool EglRenderer::initializeProgram() {
     return true;
 }
 
-bool EglRenderer::gpuOnly(std::string_view kind) { return kind == "ripple" || kind == "dissolve" || kind == "glitch"; }
+bool EglRenderer::gpuOnly(std::string_view kind) { return kind == "ripple" || kind == "dissolve" || kind == "glitch" || effectMinMs(kind) >= 0; }
 
 std::unique_ptr<EglTransition> EglRenderer::begin(wl_surface* surface, cairo_surface_t* from, cairo_surface_t* to, std::string_view kind, int logicalWidth, int logicalHeight, const float accent[3]) {
     if (context_ == EGL_NO_CONTEXT || (programTried_ && !program_) || std::endian::native != std::endian::little)
         return nullptr;
     constexpr std::string_view modes[]{"fade", "wipe", "circle", "slide", "blinds", "diamond", "split", "panel", "ripple", "dissolve", "glitch"};
     const auto mode = std::find(std::begin(modes), std::end(modes), kind);
-    if (mode == std::end(modes)) return nullptr;
+    const bool effect = mode == std::end(modes);
+    if (effect && effectMinMs(kind) < 0) return nullptr;
     const bool panel = kind == "panel";
     const int w = cairo_image_surface_get_width(from), h = cairo_image_surface_get_height(from);
     if (w <= 0 || h <= 0 || !compatibleImage(from, w, h) || (!panel && (!to || !compatibleImage(to, w, h)))) return nullptr;
@@ -236,6 +244,18 @@ std::unique_ptr<EglTransition> EglRenderer::begin(wl_surface* surface, cairo_sur
     fade->surface_ = eglCreatePlatformWindowSurface(display_, config_, fade->window_, nullptr);
     if (fade->surface_ == EGL_NO_SURFACE || !eglMakeCurrent(display_, fade->surface_, fade->surface_, context_) ||
         !initializeProgram()) return nullptr;
+    if (effect) {
+        for (const Effect& e : kEffects)
+            if (kind == e.name) fade->effect_ = linkProgram(kEffectVertex, effectFragment(e.prelude, e.source).c_str());
+        for (const Sand& s : kSands)
+            if (kind == s.name) {
+                fade->style_ = s.style;
+                fade->effect_ = linkProgram(kEffectVertex, effectFragment("", kSandBase).c_str());
+                fade->grains_ = linkProgram(sandVertex().c_str(), effectFragment("", kSandFragment, true).c_str());
+                if (!fade->grains_) return nullptr;
+            }
+        if (!fade->effect_) return nullptr;
+    }
     // The shell's animation timer sets the cadence.
     eglSwapInterval(display_, 0);
     cairo_surface_t* sources[]{from, to};
@@ -249,6 +269,10 @@ std::unique_ptr<EglTransition> EglRenderer::begin(wl_surface* surface, cairo_sur
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        if (effect) {  // (their shaders read RGB)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_BLUE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_RED);
+        }
         glPixelStorei(GL_UNPACK_ROW_LENGTH, cairo_image_surface_get_stride(sources[i]) / 4);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE,
                      cairo_image_surface_get_data(sources[i]));
@@ -260,8 +284,10 @@ std::unique_ptr<EglTransition> EglRenderer::begin(wl_surface* surface, cairo_sur
 
 EglTransition::~EglTransition() {
     if (surface_ != EGL_NO_SURFACE) {
-        if (textures_[0] || textures_[1]) {
-            if (eglMakeCurrent(renderer_.display_, surface_, surface_, renderer_.context_)) glDeleteTextures(2, textures_);
+        if ((textures_[0] || textures_[1] || effect_ || grains_) && eglMakeCurrent(renderer_.display_, surface_, surface_, renderer_.context_)) {
+            glDeleteTextures(2, textures_);
+            glDeleteProgram(effect_);
+            glDeleteProgram(grains_);
         }
         if (eglGetCurrentSurface(EGL_DRAW) == surface_)
             eglMakeCurrent(renderer_.display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
@@ -289,14 +315,40 @@ bool EglTransition::paintPanel(float scaleX, float scaleY, float offsetX, float 
     return paint(opacity);
 }
 
+bool EglTransition::paintEffect(float progress) {
+    const auto use = [&](GLuint program) {
+        glUseProgram(program);
+        glUniform1i(glGetUniformLocation(program, "u_tex_old"), 0);
+        glUniform1i(glGetUniformLocation(program, "u_tex_new"), 1);
+        glUniform1f(glGetUniformLocation(program, "u_progress"), progress);
+        glUniform2f(glGetUniformLocation(program, "u_res"), width_, height_);
+        glUniform1i(glGetUniformLocation(program, "u_style"), style_);
+    };
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    use(effect_);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    if (grains_) {
+        use(grains_);
+        glEnable(GL_BLEND);
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+        // The grains of the old picture leave first; from style 8 on the same ones turn into the new picture.
+        const bool oldOnly = style_ >= 8 || progress < 0.37f, newOnly = !oldOnly && progress >= 0.54f;
+        glDrawArrays(GL_POINTS, newOnly ? kGrains : 0, oldOnly || newOnly ? kGrains : 2 * kGrains);
+        glDisable(GL_BLEND);
+    }
+    return glGetError() == GL_NO_ERROR && eglSwapBuffers(renderer_.display_, surface_);
+}
+
 bool EglTransition::paint(float progress) {
     if (!eglMakeCurrent(renderer_.display_, surface_, surface_, renderer_.context_)) return false;
     glViewport(0, 0, width_, height_);
-    glUseProgram(renderer_.program_);
     for (int i = 0; i < 2; ++i) {
         glActiveTexture(GL_TEXTURE0 + i);
         glBindTexture(GL_TEXTURE_2D, textures_[i]);
     }
+    if (effect_) return paintEffect(progress);
+    glUseProgram(renderer_.program_);
     glUniform1f(renderer_.progress_, progress);
     glUniform1i(renderer_.mode_, mode_);
     glUniform2f(renderer_.logicalSize_, logicalWidth_, logicalHeight_);

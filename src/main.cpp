@@ -123,7 +123,8 @@
 #ifdef END4PC_HAVE_WALLPAPER_EGL
 #include "wallpaper_egl.h"
 #endif
-
+#include "wallpaper_effects.h"
+#include "picker_layout.h"
 
 #include "collage_presets.h"
 
@@ -144,6 +145,7 @@ namespace {
 #include "parts/08_shapes_selector.inc"
 #include "parts/08a_kpop.inc"
 #include "parts/08c_picker_sets.inc"
+#include "parts/08d_picker_styles.inc"
 #include "parts/13c_compositor.inc"
 #include "parts/08b_capture.inc"
 #include "parts/09_launcher.inc"
@@ -951,6 +953,7 @@ int main(int argc, char** argv) {
             char junk[64];
             while (read(g_wpWakeFd, junk, sizeof junk) > 0) {}
             collectWallpaperJobs(app);
+            pickerCollect(app);
         }
         {
             const auto frameNow = std::chrono::steady_clock::now();

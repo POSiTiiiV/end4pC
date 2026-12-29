@@ -61,6 +61,9 @@ private:
     int width_ = 0, height_ = 0;
     int mode_ = 0, logicalWidth_ = 0, logicalHeight_ = 0;
     float accent_[3]{1, 1, 1};
+    bool paintEffect(float progress);
+    GLuint effect_ = 0, grains_ = 0;  // the shaders of wallpaper_effects.h: made for this transition, gone with it
+    int style_ = 0;
 };
 
 }  // namespace wallpaper

@@ -566,6 +566,29 @@ int tileBelow(const Selector& sel, int idx, int rows) {
     return best;
 }
 
+// The keys that move in the other styles of the selector (08d_picker_styles.inc); false: the selector takes it (typing searches).
+bool pickerKey(App& app, uint32_t key) {
+    Selector& sel = app.sel;
+    const auto held = [&](const char* mod) { return app.xkbState && xkb_state_mod_name_is_active(app.xkbState, mod, XKB_STATE_MODS_EFFECTIVE) > 0; };
+    const bool shift = held(XKB_MOD_NAME_SHIFT);
+    if (key == 15) { pickerCategory(app, shift ? -1 : 1); return true; }  // Tab
+    if (key == 111 && sel.query.empty()) return true;  // (Delete: only in the grid, which asks first)
+    if (key == kKeyEnter || key == kKeyKpEnter) { pickerChoose(app); return true; }
+    if ((shift || held(XKB_MOD_NAME_CTRL)) && !sel.query.empty()) return false;  // (they select in the search)
+    const std::string& style = app.cfg.pickerStyle;
+    const long across = style == "hexagons" ? app.cfg.pickerHexRows : 1, down = style == "wall" ? app.cfg.pickerWallColumns : style == "hexagons" ? 1 : 5, n = static_cast<long>(sel.files.size());
+    switch (key) {
+        case kKeyLeft: pickerMove(app, -across); return true;
+        case kKeyRight: pickerMove(app, across); return true;
+        case kKeyUp: pickerMove(app, -down); return true;
+        case kKeyDown: pickerMove(app, down); return true;
+        case kKeyPageUp: pickerMove(app, -std::max(10L, 3 * down)); return true;
+        case kKeyPageDown: pickerMove(app, std::max(10L, 3 * down)); return true;
+        case kKeyHome: pickerMove(app, -long(sel.focusIdx)); return true;
+        case kKeyEnd: pickerMove(app, n - 1 - sel.focusIdx); return true;
+        default: return false;
+    }
+}
 bool selectorKey(App& app, uint32_t key) {
     Selector& sel = app.sel;
     if (!sel.open()) return false;
@@ -590,6 +613,7 @@ bool selectorKey(App& app, uint32_t key) {
         drawSelector(app);
         return true;
     }
+    if (sel.full && pickerKey(app, key)) return true;
     if (kpKey(app, key)) return true;
     if (key == 111 && sel.onlineProvider.empty() && !sel.keyPanel) {
         const int idx = sel.kbFocus ? sel.focusIdx : sel.hoverTile;

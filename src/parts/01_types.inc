@@ -218,7 +218,7 @@ inline bool validLyricsProvider(const std::string& v) {
 inline bool validWallpaperTransition(const std::string& v) {
     if (v == "random") return true;
     for (const char* k : kWallpaperTransitions) if (v == k) return true;
-    return false;
+    return wallpaper::effectMinMs(v) >= 0;
 }
 
 struct Config {
@@ -329,6 +329,10 @@ struct Config {
     std::string wallpaperDir = "~/Pictures/Wallpapers";
     std::string videoDir = "~/Pictures/Videos";  // where the selector looks for video wallpapers (mpvpaper)
     std::string wallpaperTransition = "slide";
+    // The style of the wallpaper selector and its options (08d_picker_styles.inc); the keys and ranges are in kPickerNumbers and kPickerChoices.
+    std::string pickerStyle = "grid", pickerHexShape = "hexagon", pickerHexCurve = "flat", pickerWallLayout = "grid", pickerSand = "donut";
+    int pickerSize = 100, pickerGap = 10, pickerSpeed = 100, pickerDim = 60, pickerClose = 1;
+    int pickerSliceWidth = 135, pickerTilt = 35, pickerWobble = 1, pickerParallax = 1, pickerHexRows = 3, pickerHexBend = 100, pickerWallColumns = 6, pickerSandMs = 1250, pickerGrain = 4;
     std::string selectorFolders = "sidebar";  // where the wallpaper selector shows the folders: sidebar, or tiles of the grid (first / last)
     int wallpaperTransitionMs = 250;
     int renderOptimizations = 0;
@@ -463,6 +467,19 @@ struct Config {
     int dockPin = 1;
     int dockAutoHide = 0;
 };
+
+struct PickerNumber { const char* key; int Config::*value; int min, max; };
+inline constexpr PickerNumber kPickerNumbers[] = {
+    {"pickerSize", &Config::pickerSize, 50, 150}, {"pickerGap", &Config::pickerGap, 0, 40}, {"pickerSpeed", &Config::pickerSpeed, 50, 200}, {"pickerDim", &Config::pickerDim, 0, 90},
+    {"pickerClose", &Config::pickerClose, 0, 1}, {"pickerSliceWidth", &Config::pickerSliceWidth, 60, 260}, {"pickerTilt", &Config::pickerTilt, -120, 120},
+    {"pickerWobble", &Config::pickerWobble, 0, 1}, {"pickerParallax", &Config::pickerParallax, 0, 1}, {"pickerHexRows", &Config::pickerHexRows, 1, 5},
+    {"pickerHexBend", &Config::pickerHexBend, 0, 200}, {"pickerWallColumns", &Config::pickerWallColumns, 3, 10}, {"pickerSandMs", &Config::pickerSandMs, 400, 4000},
+    {"pickerGrain", &Config::pickerGrain, 2, 8}};
+struct PickerChoice { const char* key; std::string Config::*value; std::vector<std::string> options; };  // (the first one is the default)
+inline const PickerChoice kPickerChoices[] = {
+    {"pickerStyle", &Config::pickerStyle, {"grid", "slices", "hexagons", "wall", "sandy"}}, {"pickerHexShape", &Config::pickerHexShape, {"hexagon", "diamond"}},
+    {"pickerHexCurve", &Config::pickerHexCurve, {"flat", "arc", "wave"}}, {"pickerWallLayout", &Config::pickerWallLayout, {"grid", "bricks"}},
+    {"pickerSand", &Config::pickerSand, {"donut", "globe", "galaxy", "tornado"}}};
 
 struct AppAction { std::string name, icon, exec; };
 struct AppEntry {
@@ -841,6 +858,7 @@ struct Selector {
     int gridY = 0;
     std::vector<std::pair<std::string, std::string>> cats;
     int cat = 0;
+    bool full = false;  // one of the other styles: it covers the whole screen (08d_picker_styles.inc)
     std::string dirRoot;  // the wallpaper folder, and the folders with pictures in each folder under it: the tree of the sidebar
     std::map<std::string, std::vector<std::string>> dirKids;
     std::string query;

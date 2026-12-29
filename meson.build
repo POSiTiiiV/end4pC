@@ -55,10 +55,12 @@ wallpaper_egl_args = []
 if wallpaper_egl_deps[0].found() and wallpaper_egl_deps[1].found() and wallpaper_egl_deps[2].found()
   wallpaper_egl_sources = files('src/wallpaper_egl.cpp')
   wallpaper_egl_args = ['-DEND4PC_HAVE_WALLPAPER_EGL']
+  test('wallpaper', executable('wallpaper-test', 'tests/wallpaper/test_effects.cpp', dependencies: wallpaper_egl_deps, install: false))
 else
   wallpaper_egl_deps = []
 endif
 
+test('picker', executable('picker-test', 'tests/wallpaper/test_picker.cpp', cpp_args: ['-O1'], install: false))
 gio = dependency('gio-2.0')
 executable('end4pC', 'src/main.cpp', 'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', generated, wallpaper_egl_sources,
   cpp_args: wallpaper_egl_args + capture_png_args + (udev.found() ? ['-DEND4PC_HAVE_UDEV'] : []),

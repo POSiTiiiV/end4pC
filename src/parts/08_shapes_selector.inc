@@ -667,7 +667,20 @@ Rect tileRect(const Selector& sel, int idx) {
     return t;
 }
 // The tiles that can be seen, first and one past the last; the lowest row may be cut.
+std::string g_kpWant, g_kpLast;
+// (08d_picker_styles.inc)
+bool g_pickerGrid = false;  // the next opening is the grid, whatever the style
+std::pair<int, int> pickerSeen();
+void pickerDraw(App& app);
+void pickerFresh();
+void pickerClear();
+void pickerConfigure(int w, int h);
+bool pickerMoving(const App& app);
+void pickerMotion(App& app);
+void pickerClick(App& app);
+void pickerScroll(App& app, int by);
 std::pair<int, int> tilesSeen(const Selector& sel) {
+    if (sel.full) return pickerSeen();
     const auto& rows = gridOf(sel).rows;
     if (rows.empty()) return {0, 0};
     const size_t top = static_cast<size_t>(std::clamp(sel.scrollRow, 0, static_cast<int>(rows.size()) - 1));
@@ -836,6 +849,7 @@ void onlineDrain(App& app) {
 
 void rebuildSelectorList(App& app) {
     Selector& sel = app.sel;
+    if (sel.full) pickerFresh();
     const std::string key = sel.cat >= 0 && sel.cat < static_cast<int>(sel.cats.size()) ? sel.cats[sel.cat].second : "all";
     if (key.rfind("online:", 0) == 0) { onlineRebuildFiles(sel); sel.focusIdx = 0; sel.hoverTile = -1; return; }
     const std::set<std::string> have(sel.allFiles.begin(), sel.allFiles.end());
@@ -849,7 +863,7 @@ void rebuildSelectorList(App& app) {
     else if (key.rfind("dir:", 0) == 0) { const std::string d = key.substr(4); for (const auto& p : sel.allFiles) if (p.rfind(d + "/", 0) == 0) base.push_back(p); }  // (a folder shows what is in the folders under it too)
     sel.files.clear();
     const std::string q = lowerCopy(sel.query);
-    if (q.empty() && app.cfg.selectorFolders != "sidebar" && key == "all") {
+    if (q.empty() && !sel.full && app.cfg.selectorFolders != "sidebar" && key == "all") {
         const std::string top = key == "all" ? expandHome(app.cfg.wallpaperDir) : key.substr(4);
         const std::string dir = sel.browse.empty() ? top : sel.browse;
         std::vector<std::string> folders;
@@ -1134,6 +1148,7 @@ void drawSelector(App& app) {
     Selector& sel = app.sel;
     if (!sel.open() || !sel.configured) return;
     if (sel.rendering.defer([&app] { drawSelector(app); })) return;
+    if (sel.full) { pickerDraw(app); return; }
     if (sel.previewing) { drawPreviewStrip(app); return; }
     const int W = kSelW, H = kSelH;
     hidpi::PopupBuffer frame;
@@ -1930,6 +1945,8 @@ void closeSelector(App& app) {
     sel.keyInput.clear();
     sel.keyPanel = sel.keyReveal = sel.keySaving = false;
     sel.confirmPath.clear();
+    if (sel.full) pickerClear();
+    sel.full = false;
     sel.hoverTile = sel.hoverChip = sel.hoverMode = sel.hoverNav = sel.hoverBtn = -1;
     sel.kbFocus = false;
     app.repeatKey = 0;
@@ -1938,8 +1955,9 @@ void closeSelector(App& app) {
     updateCursor(app);
 }
 
-void onSelectorConfigure(void* d, zwlr_layer_surface_v1* layer, uint32_t serial, uint32_t, uint32_t) {
+void onSelectorConfigure(void* d, zwlr_layer_surface_v1* layer, uint32_t serial, uint32_t w, uint32_t h) {
     auto* app = static_cast<App*>(d);
+    if (app->sel.full) pickerConfigure(static_cast<int>(w), static_cast<int>(h));
     zwlr_layer_surface_v1_ack_configure(layer, serial);
     if (!app->sel.configured) app->sel.anim.animStart = std::chrono::steady_clock::now();
     app->sel.configured = true;
@@ -1953,6 +1971,8 @@ void openSelector(App& app, const std::string& connector = {}) {
     Selector& sel = app.sel;
     if (sel.open()) return;
     sel.tile = 0;
+    sel.full = app.cfg.pickerStyle != "grid" && !g_pickerGrid && g_kpWant.empty();
+    g_pickerGrid = false;
     closeLauncher(app);
     closeNotifPanel(app);
     const std::string root = expandHome(app.cfg.wallpaperDir);
@@ -1975,7 +1995,7 @@ void openSelector(App& app, const std::string& connector = {}) {
     for (const std::string& dir : wallpaperFolders(root))
         for (const auto& f : collectWallpapersDeep(dir)) sel.allFiles.push_back(f);
     sel.dirKids.clear();
-    if (app.cfg.selectorFolders == "sidebar") readFolderTree(sel, root);
+    if (sel.full || app.cfg.selectorFolders == "sidebar") readFolderTree(sel, root);
     for (const auto& [id, name] : kOnlineProviders) sel.cats.push_back({name, "online:" + id});
     sortNewestFirst(sel.allFiles);
     readAspects(sel.allFiles);
@@ -2013,16 +2033,18 @@ void openSelector(App& app, const std::string& connector = {}) {
     if (!sel.wallpaperTarget.empty())
         for (const auto& output : app.outputs)
             if (output->connector == connector) { selectedOutput = output->output; break; }
-    sel.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, sel.surface, selectedOutput, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-selector");
-    zwlr_layer_surface_v1_set_size(sel.layer, kSelW, kSelH);
+    sel.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, sel.surface, selectedOutput, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, sel.full ? "end4pC-picker" : "end4pC-selector");
+    zwlr_layer_surface_v1_set_size(sel.layer, sel.full ? 0 : kSelW, sel.full ? 0 : kSelH);
+    if (sel.full) zwlr_layer_surface_v1_set_anchor(sel.layer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
     zwlr_layer_surface_v1_set_exclusive_zone(sel.layer, -1);
     zwlr_layer_surface_v1_set_keyboard_interactivity(sel.layer, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND);
     zwlr_layer_surface_v1_add_listener(sel.layer, &kSelectorListener, &app);
     sel.anim = PopAnim{};
     sel.anim.overshoot = 1.1;
-    popStart(sel.anim);
+    if (sel.full) popStartQuick(sel.anim, 0.28, 0.16);
+    else popStart(sel.anim);
     wl_surface_commit(sel.surface);
-    if (connector.empty()) kpOpenCategory(app);
+    if (connector.empty() && !sel.full) kpOpenCategory(app);
 }
 
 void retractSelector(App& app) {
@@ -2052,7 +2074,7 @@ void tickSelector(App& app, std::chrono::steady_clock::time_point now) {
     const int before = sel.anim.phase;
     bool moving = false;
     if (popTick(sel.anim, now, moving)) { closeSelector(app); return; }
-    if (moving || before != sel.anim.phase) drawSelector(app);
+    if (moving || before != sel.anim.phase || pickerMoving(app)) drawSelector(app);
     if (before == kPopIn && sel.anim.phase == kPopOpen) selectorMotion(app);
     if (now >= sel.kpTypeAt && isKpop(sel.onlineProvider)) { onlineSearch(app); drawSelector(app); }
     if (sel.onlineProvider == "youtube" && !sel.previewing && now >= sel.kpPollAt) {  // what plays, and Up next as it changes
@@ -2062,6 +2084,7 @@ void tickSelector(App& app, std::chrono::steady_clock::time_point now) {
 }
 std::chrono::steady_clock::time_point selectorWake(const App& app) {
     if (!app.sel.open() || !app.sel.configured) return std::chrono::steady_clock::time_point::max();
+    if (pickerMoving(app)) return std::chrono::steady_clock::now() + std::chrono::milliseconds(6);  // (drawn once for each frame of the monitor)
     const auto wake = std::min(popWake(app.sel.anim.phase, app.sel.anim.settleAt, std::chrono::steady_clock::now()), app.sel.kpTypeAt);
     return app.sel.onlineProvider == "youtube" && !app.sel.previewing ? std::min(wake, app.sel.kpPollAt) : wake;
 }
@@ -2207,7 +2230,7 @@ void openFolderTile(App& app, const std::string& key) {
     drawSelector(app);
 }
 
-std::string g_kpWant, g_kpLast;  // g_kpWant: open on this one; the category looked at last: the picker opens on it again when it is Kpopping or YouTube
+// g_kpWant: open on this one; the category looked at last: the picker opens on it again when it is Kpopping or YouTube
 void selectCategory(App& app, int idx);
 void kpOpenCategory(App& app) {
     const std::string want = !g_kpWant.empty() ? g_kpWant : youtubeUp() ? "online:youtube" : g_kpLast == "online:kpopping" || g_kpLast == "online:youtube" ? g_kpLast : "";
@@ -2303,6 +2326,7 @@ void selectorClick(App& app) {
     // While it holds the keyboard, Hyprland sends every pointer event to this surface, even outside the panel
     // (coordinates just fall outside it). A click out there is a click "away": close, like any popup.
     if (popIsOut(sel.anim)) return;
+    if (sel.full) { pickerClick(app); return; }
     if (sel.previewing) { kpStripClick(app); return; }
     if (app.pointerX < 0 || app.pointerY < 0 || app.pointerX >= kSelW || app.pointerY >= kSelH) {
         retractSelector(app);
@@ -2417,6 +2441,7 @@ void selectorClick(App& app) {
 void kpStripMotion(App& app);
 void selectorMotion(App& app) {
     Selector& sel = app.sel;
+    if (sel.full && !popIsOut(sel.anim)) { pickerMotion(app); return; }
     if (sel.anim.phase != kPopOpen) return;
     if (sel.previewing) { kpStripMotion(app); return; }
     if (sel.qDrag) {
@@ -2446,6 +2471,7 @@ void selectorMotion(App& app) {
 
 void selectorScroll(App& app, int rows) {
     Selector& sel = app.sel;
+    if (sel.full && !popIsOut(sel.anim)) { pickerScroll(app, rows); return; }
     if (sel.anim.phase != kPopOpen || sel.previewing) return;
     const SelGeom sg = selGeom(sel);
     if (sel.wallpaperMenuOpen && selGeom(sel).targetMenu.contains(app.pointerX, app.pointerY)) return;
