@@ -323,6 +323,7 @@ bool EglTransition::paintEffect(float progress) {
         glUniform1f(glGetUniformLocation(program, "u_progress"), progress);
         glUniform2f(glGetUniformLocation(program, "u_res"), width_, height_);
         glUniform1i(glGetUniformLocation(program, "u_style"), style_);
+        glUniform3f(glGetUniformLocation(program, "u_accent"), accent_[0], accent_[1], accent_[2]);
     };
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT);

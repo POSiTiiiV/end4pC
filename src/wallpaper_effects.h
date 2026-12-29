@@ -91,6 +91,174 @@ vec4 studio_over(vec4 base, vec4 top, float alpha) {
 }
 )glsl";
 
+inline constexpr const char* kWorldPrelude = R"glsl(const vec4 STUDIO_DFG_LOW = vec4(-1.0, -0.0275, -0.572, 0.022);
+const vec4 STUDIO_DFG_HIGH = vec4(1.0, 0.0425, 1.04, -0.04);
+const float STUDIO_DFG_EXP = -9.28;
+const vec2 STUDIO_DFG_SCALE = vec2(-1.04, 1.04);
+const float STUDIO_FRESNEL_AVERAGE = 0.047619;
+
+// (skwd-paper looks this up in a lighting picture of its package; here it is a computed sky with one soft lamp)
+vec3 studio_radiance(vec3 direction, float roughness) {
+    vec3 d = normalize(direction);
+    vec3 sky = mix(vec3(0.16, 0.15, 0.16), vec3(0.82, 0.87, 1.0), smoothstep(-0.5, 0.7, d.y));
+    float lamp = pow(max(dot(d, normalize(vec3(-0.45, 0.75, 0.5))), 0.0), mix(60.0, 2.0, sqrt(clamp(roughness, 0.0, 1.0))));
+    return sky + vec3(1.0, 0.95, 0.88) * lamp * mix(3.0, 0.5, roughness);
+}
+
+vec2 studio_dfg(float dot_view, float roughness) {
+    vec4 response = roughness * STUDIO_DFG_LOW + STUDIO_DFG_HIGH;
+    float grazing = min(response.x * response.x, exp2(STUDIO_DFG_EXP * dot_view)) * response.x + response.y;
+    return STUDIO_DFG_SCALE * grazing + response.zw;
+}
+
+vec3 studio_reflection(vec3 normal, vec3 view, float roughness) {
+    return studio_radiance(normalize(mix(reflect(-view, normal), normal, roughness * roughness)), roughness);
+}
+
+vec3 studio_indirect(vec3 normal, vec3 view, vec3 diffuse, vec3 specular, float roughness) {
+    vec2 response = studio_dfg(clamp(dot(normal, view), 0.0, 1.0), roughness);
+    vec3 single_scatter = specular * response.x + response.y;
+    float missing = 1.0 - response.x - response.y;
+    vec3 average = specular + (1.0 - specular) * STUDIO_FRESNEL_AVERAGE;
+    vec3 multiple_scatter = single_scatter * average / (1.0 - missing * average) * missing;
+    vec3 total = single_scatter + multiple_scatter;
+    vec3 residual = diffuse * (1.0 - max(max(total.r, total.g), total.b));
+    return studio_reflection(normal, view, roughness) * single_scatter + (multiple_scatter + residual) * studio_radiance(normal, 1.0);
+}
+const float WORLD_HEIGHT = 6.0;
+const float WORLD_HALF_FOV = STUDIO_PI / 9.0;
+const float WORLD_NEAR = 0.05;
+const float WORLD_FAR = 100.0;
+const float WORLD_EPSILON = 0.000001;
+const float WORLD_EASE_POWER = 4.0;
+const float WORLD_EASE_SCALE = 8.0;
+const vec3 WORLD_LIGHT_POS[3] = vec3[3](vec3(-3.0, 5.0, 6.0), vec3(5.0, 0.0, 3.0), vec3(0.0, -4.0, 2.0));
+const vec3 WORLD_LIGHT_COLOR[3] = vec3[3](vec3(1.0), vec3(0.462077, 0.597202, 1.0), vec3(1.0, 0.871367, 0.610496));
+const float WORLD_LIGHT_POWER[3] = float[3](4.0, 3.0, 2.0);
+const vec3 WORLD_SKY = vec3(0.863157, 0.887923, 1.0);
+const vec3 WORLD_GROUND = vec3(0.015996, 0.014444, 0.023153);
+const float WORLD_HEMISPHERE_POWER = 2.0;
+const float WORLD_DIELECTRIC = 0.04;
+const float WORLD_MIN_ROUGHNESS = 0.0525;
+const float WORLD_EXPOSURE = 1.12 / 0.6;
+const float WORLD_SRGB_CUTOFF = 0.04045;
+const float WORLD_LINEAR_CUTOFF = 0.0031308;
+const float WORLD_SRGB_SLOPE = 12.92;
+const float WORLD_SRGB_SCALE = 1.055;
+const float WORLD_SRGB_OFFSET = 0.055;
+const float WORLD_SRGB_POWER = 2.4;
+const vec2 WORLD_FRESNEL_EXP = vec2(-5.55473, -6.98316);
+const mat3 WORLD_ACES_INPUT = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
+const mat3 WORLD_ACES_OUTPUT = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602);
+const vec2 WORLD_ACES_NUMERATOR = vec2(0.0245786, 0.000090537);
+const vec3 WORLD_ACES_DENOMINATOR = vec3(0.983729, 0.4329510, 0.238081);
+
+float world_ease(float t) {
+    float p = clamp(t, 0.0, 1.0);
+    return p < 0.5 ? WORLD_EASE_SCALE * pow(p, WORLD_EASE_POWER)
+        : 1.0 - pow(-2.0 * p + 2.0, WORLD_EASE_POWER) * 0.5;
+}
+
+float world_bell(float t, vec3 interval) {
+    return t < interval.y
+        ? 1.0 - pow(1.0 - studio_span(t, interval.xy), WORLD_EASE_POWER)
+        : 1.0 - world_ease(studio_span(t, interval.yz));
+}
+
+mat3 world_rotation(vec3 angle) {
+    vec3 co = cos(angle);
+    vec3 si = sin(angle);
+    mat3 around_x = mat3(1.0, 0.0, 0.0, 0.0, co.x, si.x, 0.0, -si.x, co.x);
+    mat3 around_y = mat3(co.y, 0.0, -si.y, 0.0, 1.0, 0.0, si.y, 0.0, co.y);
+    mat3 around_z = mat3(co.z, si.z, 0.0, -si.z, co.z, 0.0, 0.0, 0.0, 1.0);
+    return around_x * around_y * around_z;
+}
+
+vec3 world_ray(vec2 uv) {
+    float distance = WORLD_HEIGHT * 0.5 / tan(WORLD_HALF_FOV);
+    return normalize(vec3((uv.x - 0.5) * WORLD_HEIGHT * u_res.x / u_res.y, (0.5 - uv.y) * WORLD_HEIGHT, -distance));
+}
+
+vec4 world_box(vec3 origin, vec3 ray, vec3 half_size) {
+    vec3 direction = mix(vec3(-1.0), vec3(1.0), greaterThanEqual(ray, vec3(0.0)));
+    vec3 inverse = direction / max(abs(ray), vec3(WORLD_EPSILON));
+    vec3 first = (-half_size - origin) * inverse;
+    vec3 last = (half_size - origin) * inverse;
+    vec3 near_face = min(first, last);
+    vec3 far_face = max(first, last);
+    float enter = max(max(near_face.x, near_face.y), near_face.z);
+    float leave = min(min(far_face.x, far_face.y), far_face.z);
+    if (leave < max(enter, WORLD_NEAR)) return vec4(0.0, 0.0, 0.0, WORLD_FAR);
+    bool inside = enter < WORLD_NEAR;
+    float distance = inside ? leave : enter;
+    vec3 face = inside ? far_face : near_face;
+    vec3 normal = vec3(0.0);
+    if (face.x == distance) normal.x = direction.x;
+    else if (face.y == distance) normal.y = direction.y;
+    else normal.z = direction.z;
+    return vec4(inside ? normal : -normal, distance);
+}
+
+float world_plane(vec3 origin, vec3 ray, vec2 size) {
+    if (abs(ray.z) < WORLD_EPSILON) return WORLD_FAR;
+    float distance = -origin.z / ray.z;
+    vec2 p = origin.xy + ray.xy * distance;
+    return distance >= WORLD_NEAR && all(lessThanEqual(abs(p), size * 0.5)) ? distance : WORLD_FAR;
+}
+
+vec3 world_linear(vec3 color) {
+    return mix(pow((color + WORLD_SRGB_OFFSET) / WORLD_SRGB_SCALE, vec3(WORLD_SRGB_POWER)), color / WORLD_SRGB_SLOPE, lessThanEqual(color, vec3(WORLD_SRGB_CUTOFF)));
+}
+
+vec3 world_output(vec3 color) {
+    vec3 mapped = WORLD_ACES_INPUT * (color * WORLD_EXPOSURE);
+    vec3 numerator = mapped * (mapped + WORLD_ACES_NUMERATOR.x) - WORLD_ACES_NUMERATOR.y;
+    vec3 denominator = mapped * (WORLD_ACES_DENOMINATOR.x * mapped + WORLD_ACES_DENOMINATOR.y) + WORLD_ACES_DENOMINATOR.z;
+    mapped = clamp(WORLD_ACES_OUTPUT * (numerator / denominator), 0.0, 1.0);
+    return mix(WORLD_SRGB_SCALE * pow(mapped, vec3(1.0 / WORLD_SRGB_POWER)) - WORLD_SRGB_OFFSET, mapped * WORLD_SRGB_SLOPE, lessThanEqual(mapped, vec3(WORLD_LINEAR_CUTOFF)));
+}
+
+vec3 world_light(vec3 normal, vec3 view, vec3 light, vec3 specular, float roughness) {
+    vec3 half_direction = normalize(light + view);
+    float dot_light = max(dot(normal, light), 0.0);
+    float dot_view = max(dot(normal, view), 0.0);
+    float dot_half = max(dot(normal, half_direction), 0.0);
+    float dot_view_half = max(dot(view, half_direction), 0.0);
+    float alpha = roughness * roughness;
+    float alpha_squared = alpha * alpha;
+    float fresnel = exp2((WORLD_FRESNEL_EXP.x * dot_view_half + WORLD_FRESNEL_EXP.y) * dot_view_half);
+    float geometry_light = dot_view * sqrt(alpha_squared + (1.0 - alpha_squared) * dot_light * dot_light);
+    float geometry_view = dot_light * sqrt(alpha_squared + (1.0 - alpha_squared) * dot_view * dot_view);
+    float visibility = 0.5 / max(geometry_light + geometry_view, WORLD_EPSILON);
+    float denominator = dot_half * dot_half * (alpha_squared - 1.0) + 1.0;
+    float distribution = alpha_squared / (STUDIO_PI * denominator * denominator);
+    return mix(specular, vec3(1.0), fresnel) * visibility * distribution;
+}
+
+vec3 world_material(vec3 normal, vec3 view, vec3 color, vec3 finish) {
+    vec3 linear = world_linear(color);
+    vec3 diffuse = linear * (1.0 - finish.y);
+    vec3 specular = mix(vec3(WORLD_DIELECTRIC), linear, finish.y);
+    float roughness = max(finish.x, WORLD_MIN_ROUGHNESS);
+    vec3 irradiance = mix(WORLD_GROUND, WORLD_SKY, dot(normal, vec3(0.0, 1.0, 0.0)) * 0.5 + 0.5) * WORLD_HEMISPHERE_POWER;
+    vec3 shaded = irradiance * diffuse / STUDIO_PI;
+    vec3 coat = vec3(0.0);
+    for (int idx = 0; idx < 3; ++idx) {
+        vec3 light = normalize(WORLD_LIGHT_POS[idx]);
+        float dot_light = max(dot(normal, light), 0.0);
+        vec3 incident = WORLD_LIGHT_COLOR[idx] * WORLD_LIGHT_POWER[idx] * dot_light;
+        shaded += incident * (diffuse / STUDIO_PI + world_light(normal, view, light, specular, roughness));
+        coat += incident * world_light(normal, view, light, vec3(WORLD_DIELECTRIC), WORLD_MIN_ROUGHNESS);
+    }
+    shaded += studio_indirect(normal, view, diffuse, specular, roughness);
+    float dot_view = max(dot(normal, view), 0.0);
+    vec2 coat_response = studio_dfg(dot_view, WORLD_MIN_ROUGHNESS);
+    coat += studio_reflection(normal, view, WORLD_MIN_ROUGHNESS) * (WORLD_DIELECTRIC * coat_response.x + coat_response.y);
+    float coat_fresnel = mix(WORLD_DIELECTRIC, 1.0, exp2((WORLD_FRESNEL_EXP.x * dot_view + WORLD_FRESNEL_EXP.y) * dot_view));
+    return world_output(shaded * (1.0 - finish.z * coat_fresnel) + coat * finish.z);
+}
+)glsl";  // comes after kStudioPrelude
+
 inline constexpr Effect kEffects[] = {
 {"pixelate", 0, "", R"glsl(void main() {
     float bump = 1.0 - abs(u_progress - 0.5) * 2.0;
@@ -1163,6 +1331,199 @@ void main() {
     frag = studio_over(result, texture(u_tex_new, v_uv), studio_ease(studio_span(t, HEART_END)));
 }
 )glsl"},
+{"slat-turn", 3400, kWorldPrelude, R"glsl(const int SLAT_COUNT = 12;
+const float SLAT_DEPTH = 0.045;
+const float SLAT_FACE_GAP = 0.001;
+const float SLAT_FACE_OFFSET = SLAT_DEPTH * 0.5 + SLAT_FACE_GAP;
+const vec3 SLAT_SPLIT = vec3(0.075, 0.31, 0.87);
+const vec2 SLAT_ASSEMBLY_TURN = vec2(0.18, 0.84);
+const vec2 SLAT_DRIFT = vec2(0.15, 0.86);
+const vec2 SLAT_SWAY = vec2(0.12, 0.84);
+const vec2 SLAT_SPIN = vec2(0.12, 0.76);
+const float SLAT_STAGGER = 0.008;
+const float SLAT_SPREAD = 0.24;
+const vec2 SLAT_SCATTER_PHASE = vec2(2.35, 1.89);
+const vec2 SLAT_SCATTER = vec2(0.11, 0.2);
+const vec2 SLAT_TILT = vec2(0.14, 0.085);
+const vec2 SLAT_ASSEMBLY_TILT = vec2(-0.17, 0.12);
+const vec3 SLAT_ASSEMBLY_LIFT = vec3(0.075, 0.13, 0.18);
+const float SLAT_CAMERA_PULL = 0.37;
+const vec3 SLAT_BACKGROUND = vec3(233.0, 229.0, 221.0) / 255.0;
+const vec3 SLAT_EDGE = vec3(233.0, 228.0, 216.0) / 255.0;
+const vec3 SLAT_FINISH = vec3(0.28, 0.05, 0.32);
+
+void main() {
+    float t = u_progress;
+    if (t <= SLAT_SPLIT.x) {
+        frag = texture(u_tex_old, v_uv);
+        return;
+    }
+    if (t >= SLAT_SPLIT.z) {
+        frag = texture(u_tex_new, v_uv);
+        return;
+    }
+    float width = WORLD_HEIGHT * u_res.x / u_res.y;
+    float slat_width = width / float(SLAT_COUNT);
+    float split = world_bell(t, SLAT_SPLIT);
+    float turn = world_ease(studio_span(t, SLAT_ASSEMBLY_TURN));
+    float lift = sin(STUDIO_PI * studio_span(t, SLAT_SPLIT.xz));
+    float drift = sin(STUDIO_PI * studio_span(t, SLAT_DRIFT));
+    mat3 assembly = world_rotation(vec3(SLAT_ASSEMBLY_TILT.x * lift, STUDIO_PI * turn, SLAT_ASSEMBLY_TILT.y * drift));
+    vec3 position = vec3(width * SLAT_ASSEMBLY_LIFT.x * sin(2.0 * STUDIO_PI * studio_span(t, SLAT_SWAY)) * split, SLAT_ASSEMBLY_LIFT.y * lift, SLAT_ASSEMBLY_LIFT.z * lift);
+    vec3 camera = vec3(0.0, 0.0, WORLD_HEIGHT * 0.5 / tan(WORLD_HALF_FOV) + SLAT_FACE_OFFSET + SLAT_CAMERA_PULL * split);
+    vec3 ray = world_ray(v_uv);
+    vec3 origin = transpose(assembly) * (camera - position);
+    vec3 direction = transpose(assembly) * ray;
+    float nearest = WORLD_FAR;
+    vec3 normal = vec3(0.0);
+    vec3 color = SLAT_BACKGROUND;
+    bool edge = false;
+    float pixel = WORLD_HEIGHT / u_res.y;
+    float gap = SLAT_SPREAD * split * slat_width / pixel;
+    float beside = WORLD_FAR;
+    vec3 beside_color = color;
+    for (int idx = 0; idx < SLAT_COUNT; ++idx) {
+        float slat = float(idx);
+        float home = (slat + 0.5) * slat_width - width * 0.5;
+        float phase = (slat - float(SLAT_COUNT - 1) * 0.5) / float(SLAT_COUNT - 1);
+        float spin = world_ease(studio_span(t, SLAT_SPIN + slat * SLAT_STAGGER));
+        vec3 center = vec3(home * (1.0 + SLAT_SPREAD * split), sin(slat * SLAT_SCATTER_PHASE.x) * SLAT_SCATTER.x * split, sin(slat * SLAT_SCATTER_PHASE.y) * SLAT_SCATTER.y * split);
+        mat3 rotation = world_rotation(vec3(phase * SLAT_TILT.x * split, 2.0 * STUDIO_PI * spin, phase * SLAT_TILT.y * split));
+        vec3 local_origin = transpose(rotation) * (origin - center);
+        vec3 local_ray = transpose(rotation) * direction;
+        vec4 body = world_box(local_origin, local_ray, vec3(slat_width, WORLD_HEIGHT, SLAT_DEPTH) * 0.5);
+        if (body.w < nearest) {
+            nearest = body.w;
+            normal = assembly * rotation * body.xyz;
+            edge = true;
+        }
+        float side = local_ray.z < 0.0 ? 1.0 : -1.0;
+        float face = world_plane(local_origin - vec3(0.0, 0.0, side * SLAT_FACE_OFFSET), local_ray, vec2(slat_width + 6.0 * pixel, WORLD_HEIGHT));
+        if (face < min(nearest, beside)) {
+            vec2 hit = local_origin.xy + local_ray.xy * face;
+            vec2 uv = vec2((slat + hit.x / slat_width + 0.5) / float(SLAT_COUNT), 0.5 - hit.y / WORLD_HEIGHT);
+            vec3 photo = side > 0.0 ? texture(u_tex_old, uv).rgb : texture(u_tex_new, vec2(1.0 - uv.x, uv.y)).rgb;
+            if (abs(hit.x) <= slat_width * 0.5) {
+                nearest = face;
+                color = photo;
+                edge = false;
+            } else {
+                beside = face;
+                beside_color = photo;
+            }
+        }
+    }
+    if (edge) color = world_material(normal, -ray, SLAT_EDGE, SLAT_FINISH);
+    // (a gap thinner than a few pixels would be a dashed line)
+    if (beside < WORLD_FAR && (edge || nearest == WORLD_FAR)) color = mix(beside_color, color, smoothstep(0.5, 4.0, gap));
+    frag = vec4(color, 1.0);
+}
+)glsl"},
+{"sunlit-arcade", 3100, kWorldPrelude, R"glsl(const float ARCADE_GAP = 5.0;
+const vec3 ARCADE_CAMERA_SWAY = vec3(0.25, 1.7, -0.035);
+const vec3 ARCADE_FLOOR_CENTER = vec3(0.0, -3.3, -10.0);
+const vec3 ARCADE_FLOOR_SIZE = vec3(50.0, 0.25, 60.0);
+const vec3 ARCADE_FLOOR_FINISH = vec3(0.23, 0.35, 0.0);
+const vec3 ARCADE_COLUMN_FINISH = vec3(0.9, 0.0, 0.0);
+const vec3 ARCADE_STONE_FINISH = vec3(0.8, 0.0, 0.0);
+const int ARCADE_COLUMN_COUNT = 3;
+const float ARCADE_COLUMN_START = 1.0;
+const float ARCADE_COLUMN_SPACING = 1.5;
+const float ARCADE_FRONT = 3.0;
+const float ARCADE_CAPITAL_HEIGHT = 2.65;
+const vec3 ARCADE_COLUMN_SIZE = vec3(0.7, 12.0, 1.8);
+const vec3 ARCADE_BASE_SIZE = vec3(1.1, 0.5, 2.1);
+const vec3 ARCADE_CAPITAL_SIZE = vec3(1.1, 0.4, 2.1);
+const vec3 ARCADE_CORNICE_CENTER = vec3(2.5, 5.0, 3.0);
+const vec3 ARCADE_CORNICE_SIZE = vec3(5.0, 4.0, 2.2);
+const int ARCADE_DENTIL_COUNT = 12;
+const float ARCADE_DENTIL_SPACING = 0.3;
+const vec2 ARCADE_DENTIL_CENTER = vec2(3.3, 4.2);
+const vec3 ARCADE_DENTIL_SIZE = vec3(0.12, 0.6, 0.2);
+const vec3 ARCADE_SUN = vec3(-0.5345, 0.6236, 0.5702);
+const int ARCADE_SURFACE_FLOOR = 0;
+const int ARCADE_SURFACE_COLUMN = 1;
+const int ARCADE_SURFACE_STONE = 2;
+
+struct ArcadeHit {
+    float distance;
+    vec3 normal;
+    int surface;
+};
+
+void arcade_box(vec3 origin, vec3 ray, vec3 size, int surface, inout ArcadeHit nearest) {
+    vec4 hit = world_box(origin, ray, size * 0.5);
+    if (hit.w >= nearest.distance) return;
+    nearest = ArcadeHit(hit.w, hit.xyz, surface);
+}
+
+void main() {
+    vec3 stone_surface = mix(vec3(0.95, 0.88, 0.80), u_accent, 0.25), stone_surface_variant = mix(vec3(0.50, 0.46, 0.42), u_accent, 0.25);
+    vec3 stone_primary_container = mix(vec3(0.62, 0.57, 0.52), u_accent, 0.35), stone_secondary_container = mix(vec3(0.70, 0.65, 0.58), u_accent, 0.2);
+    float t = u_progress;
+    if (t <= 0.0) {
+        frag = texture(u_tex_old, v_uv);
+        return;
+    }
+    if (t >= 1.0) {
+        frag = texture(u_tex_new, v_uv);
+        return;
+    }
+    float width = WORLD_HEIGHT * u_res.x / u_res.y;
+    float distance = width + ARCADE_GAP;
+    float progress = world_ease(t);
+    float swoop = sin(progress * STUDIO_PI);
+    vec3 origin = vec3(distance * progress, swoop * ARCADE_CAMERA_SWAY.x, WORLD_HEIGHT * 0.5 / tan(WORLD_HALF_FOV) - swoop * ARCADE_CAMERA_SWAY.y);
+    vec3 ray = world_rotation(vec3(0.0, 0.0, sin(progress * STUDIO_PI * 2.0) * ARCADE_CAMERA_SWAY.z)) * world_ray(v_uv);
+    vec2 photo_size = vec2(width, WORLD_HEIGHT);
+    float photo_a = world_plane(origin, ray, photo_size);
+    float photo_b = world_plane(origin - vec3(distance, 0.0, 0.0), ray, photo_size);
+    float photo = min(photo_a, photo_b);
+    ArcadeHit nearest = ArcadeHit(photo, vec3(0.0), -1);
+    arcade_box(origin - ARCADE_FLOOR_CENTER, ray, ARCADE_FLOOR_SIZE, ARCADE_SURFACE_FLOOR, nearest);
+    for (int idx = 0; idx < ARCADE_COLUMN_COUNT; ++idx) {
+        float x = width * 0.5 + ARCADE_COLUMN_START + float(idx) * ARCADE_COLUMN_SPACING;
+        arcade_box(origin - vec3(x, 0.0, ARCADE_FRONT), ray, ARCADE_COLUMN_SIZE, ARCADE_SURFACE_COLUMN, nearest);
+        arcade_box(origin - vec3(x, -ARCADE_CAPITAL_HEIGHT, ARCADE_FRONT), ray, ARCADE_BASE_SIZE, ARCADE_SURFACE_STONE, nearest);
+        arcade_box(origin - vec3(x, ARCADE_CAPITAL_HEIGHT, ARCADE_FRONT), ray, ARCADE_CAPITAL_SIZE, ARCADE_SURFACE_STONE, nearest);
+    }
+    vec3 cornice = ARCADE_CORNICE_CENTER + vec3(width * 0.5, 0.0, 0.0);
+    arcade_box(origin - cornice, ray, ARCADE_CORNICE_SIZE, ARCADE_SURFACE_COLUMN, nearest);
+    for (int idx = 0; idx < ARCADE_DENTIL_COUNT; ++idx) {
+        float x = cornice.x + (float(idx) - float(ARCADE_DENTIL_COUNT - 1) * 0.5) * ARCADE_DENTIL_SPACING;
+        arcade_box(origin - vec3(x, ARCADE_DENTIL_CENTER), ray, ARCADE_DENTIL_SIZE, ARCADE_SURFACE_STONE, nearest);
+    }
+    vec3 color = stone_surface;
+    if (nearest.surface >= 0) {
+        vec3 pigment = nearest.surface == ARCADE_SURFACE_FLOOR ? stone_surface_variant
+            : nearest.surface == ARCADE_SURFACE_COLUMN ? stone_primary_container : stone_secondary_container;
+        vec3 finish = nearest.surface == ARCADE_SURFACE_FLOOR ? ARCADE_FLOOR_FINISH
+            : nearest.surface == ARCADE_SURFACE_COLUMN ? ARCADE_COLUMN_FINISH : ARCADE_STONE_FINISH;
+        color = world_material(nearest.normal, -ray, pigment, finish);
+        // the sun: what a column or the cornice keeps from it is in shade
+        vec3 point = origin + ray * nearest.distance + nearest.normal * 0.01;
+        ArcadeHit shade = ArcadeHit(WORLD_FAR, vec3(0.0), -1);
+        for (int idx = 0; idx < ARCADE_COLUMN_COUNT; ++idx) {
+            float x = width * 0.5 + ARCADE_COLUMN_START + float(idx) * ARCADE_COLUMN_SPACING;
+            arcade_box(point - vec3(x, 0.0, ARCADE_FRONT), ARCADE_SUN, ARCADE_COLUMN_SIZE, 0, shade);
+            arcade_box(point - vec3(x, ARCADE_CAPITAL_HEIGHT, ARCADE_FRONT), ARCADE_SUN, ARCADE_CAPITAL_SIZE, 0, shade);
+        }
+        arcade_box(point - cornice, ARCADE_SUN, ARCADE_CORNICE_SIZE, 0, shade);
+        float sun = shade.surface < 0 ? max(dot(nearest.normal, ARCADE_SUN), 0.0) : 0.0;
+        color *= mix(vec3(0.50, 0.52, 0.62), vec3(1.12, 1.04, 0.92), smoothstep(0.0, 0.5, sun));
+        color *= mix(0.72, 1.0, smoothstep(-3.6, 1.5, point.y));  // (less light near the floor)
+    } else if (photo < WORLD_FAR) {
+        vec2 hit = origin.xy + ray.xy * photo;
+        bool incoming = photo_b < photo_a;
+        if (incoming) hit.x -= distance;
+        vec2 uv = vec2(hit.x / width + 0.5, 0.5 - hit.y / WORLD_HEIGHT);
+        color = incoming ? texture(u_tex_new, uv).rgb : texture(u_tex_old, uv).rgb;
+    } else {
+        color *= mix(0.62, 1.0, smoothstep(-0.12, 0.16, ray.y));
+    }
+    frag = vec4(color, 1.0);
+}
+)glsl"},
 };
 
 struct Sand { const char* name; int style; };
@@ -1615,7 +1976,8 @@ void main() {
 // The whole source of a fragment shader. The picture stays opaque whatever the effect does with its alpha.
 inline std::string effectFragment(const char* prelude, const char* source, bool blended = false) {
     return std::string("#version 300 es\nprecision highp float;\nprecision highp int;\nin vec2 v_uv;\nout vec4 frag;\nuniform sampler2D u_tex_old;\nuniform sampler2D u_tex_new;\n"
-                       "uniform float u_progress;\nuniform vec2 u_res;\nuniform int u_style;\n#define main effectMain\n") + prelude + source +
+                       "uniform float u_progress;\nuniform vec2 u_res;\nuniform int u_style;\nuniform vec3 u_accent;\n#define main effectMain\n") +
+           (prelude == kWorldPrelude ? kStudioPrelude : "") + prelude + source +
            "\n#undef main\nvoid main() { effectMain(); " + (blended ? "" : "frag.a = 1.0; ") + "}\n";
 }
 inline std::string sandVertex() {

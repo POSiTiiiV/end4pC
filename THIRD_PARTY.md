@@ -12,7 +12,7 @@ keeps its own license.
 | Color values of the themes Kanagawa, Catppuccin Frappé and Macchiato, Rosé Pine Moon, Tokyo Night Storm and Moon, Matte Black (omarchy), Adwaita (GNOME) and Breeze (KDE) | `schemes/` (each file names its source) | MIT (Kanagawa, Catppuccin, Rosé Pine, omarchy), Apache-2.0 (Tokyo Night), LGPL-2.1-or-later (Adwaita, Breeze) |
 | The Bibata cursor recipe, the same one dots-hyprland uses | `installer/packages/local/` | GPL-3.0 |
 | [matugen](https://github.com/InioX/matugen): makes the palettes from the wallpaper. It is installed as a package, not included | (not bundled) | GPL-2.0 |
-| [skwd-paper](https://github.com/liixini/skwd-paper) and [skwd-wall](https://github.com/liixini/skwd-wall) by liixini: 39 wallpaper transitions, the movement of the slices, hexagons and sand of the wallpaper selector, and the design of the Index look of Settings | `src/wallpaper_effects.h` (license text inside), `src/picker_layout.h`, `src/parts/08d_picker_styles.inc`, `src/settings_index.inc` | MIT |
+| [skwd-paper](https://github.com/liixini/skwd-paper) and [skwd-wall](https://github.com/liixini/skwd-wall) by liixini: 41 wallpaper transitions, the movement of the slices, hexagons and sand of the wallpaper selector, and the design of the Index look of Settings | `src/wallpaper_effects.h` (license text inside), `src/picker_layout.h`, `src/parts/08d_picker_styles.inc`, `src/settings_index.inc` | MIT |
 | wlr-layer-shell protocol XML, vendored for distros without the `wlr-protocols` package (the system copy is used when present; copyright notice inside the file) | `protocols/` | MIT |
 
 The shell itself talks to the compositor and the desktop only through open protocols (wlr-layer-shell, ext-session-lock, ext-background-effect,

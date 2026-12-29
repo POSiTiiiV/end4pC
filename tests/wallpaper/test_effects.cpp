@@ -47,6 +47,7 @@ std::vector<unsigned char> render(GLuint base, GLuint grains, int style, float t
         glUniform1f(glGetUniformLocation(p, "u_progress"), t);
         glUniform2f(glGetUniformLocation(p, "u_res"), W, H);
         glUniform1i(glGetUniformLocation(p, "u_style"), style);
+        glUniform3f(glGetUniformLocation(p, "u_accent"), 0.55f, 0.65f, 0.95f);
     };
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT);
