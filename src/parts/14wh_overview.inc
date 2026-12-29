@@ -295,6 +295,22 @@ void ovEscapeKey(bool on) {
     captureArgv({"hyprctl", "eval", cmd});
 }
 
+// The arrows and Enter are compositor keys too while the overview is open: the window of the workspace it goes to takes the keyboard. Not with the
+// launcher open, which needs them itself. If the shell ended with the overview open, the first press takes the key back.
+void ovNavKeys(bool on) {
+    char exe[512];
+    const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    if (n <= 0) return;
+    exe[n] = 0;
+    std::string cmd;
+    for (const auto& [key, act] : {std::pair{"Left", "prev"}, {"Up", "prev"}, {"Right", "next"}, {"Down", "next"}, {"Return", "close"}, {"KP_Enter", "close"}}) {
+        const std::string unbind = "hl.unbind(\"" + std::string(key) + "\")";
+        cmd += "pcall(function() " + unbind + " end) ";
+        if (on) cmd += "hl.bind(\"" + std::string(key) + "\", hl.dsp.exec_cmd([[" + exe + " 'overview " + act + "' || hyprctl eval '" + unbind + "']]), {repeating = true}) ";
+    }
+    captureArgv({"hyprctl", "eval", cmd});
+}
+
 // The gaps go back to what they were (also at the start of the shell: it may have ended with the overview open).
 void ovSetGaps(const int g[4]) {
     const std::string cmd = "hl.config({ general = { gaps_out = { top = " + std::to_string(g[0]) + ", right = " + std::to_string(g[1]) + ", bottom = " + std::to_string(g[2]) + ", left = " + std::to_string(g[3]) + " } } })";
@@ -329,6 +345,7 @@ void ovRestoreGaps(App& app) {
     OverviewState& O = app.ov;
     ovDropReserve(O);
     ovEscapeKey(false);
+    ovNavKeys(false);
     O.gapsSet = false;
     O.gapsPending = false;
     O.layoutSettlesAt = {};
@@ -874,6 +891,7 @@ void openOverview(App& app, const std::string& output) {
     wl_surface_commit(O.surface);
     // the windows make room for the strip, but only once their first frames are in (see ovApplyGaps)
     ovEscapeKey(true);
+    if (!app.launcher.open()) ovNavKeys(true);
     O.gapsPending = app.cfg.overviewPlacement == "retile";
     if (O.gapsPending && (!app.cfg.overviewLive || O.wins.empty())) ovApplyGaps(app);
     O.nextRefresh = O.openT0 + (app.cfg.overviewLive ? kOvLiveGeometryPoll : kOvIconGeometryPoll);

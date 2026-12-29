@@ -15,6 +15,7 @@ constexpr const char* kLaunSmallFont = "Sans 9";
 
 void closeLauncher(App& app);
 void closeOverview(App& app);
+void ovNavKeys(bool on);
 void openOverview(App& app, const std::string& output = {});
 // With the overview strip at the top, the launcher sits below it.
 double launcherTopMargin(const App& app) {
@@ -1841,6 +1842,7 @@ void closeLauncher(App& app) {
     app.onLauncher = false;
     app.repeatKey = 0;
     if (app.ov.surface && app.ov.withLauncher) { app.ov.withLauncher = false; closeOverview(app); }  // (it came with the overview: it goes with it)
+    else if (app.ov.surface && !app.ov.closing) ovNavKeys(true);
     updateCursor(app);
     malloc_trim(0);
 }
@@ -1858,6 +1860,7 @@ const zwlr_layer_surface_v1_listener kLauncherListener = {onLauncherConfigure, o
 void openLauncher(App& app) {
     Launcher& L = app.launcher;
     if (L.open()) return;
+    if (app.ov.surface) ovNavKeys(false);
     closeSelector(app);
     closeNotifPanel(app);
     closeMediaPanel(app); closeClockPanel(app);

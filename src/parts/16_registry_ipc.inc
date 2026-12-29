@@ -641,6 +641,10 @@ void handleClient(App& app, int listenFd) {
     }
     else if (cmd == "popuptab next" || cmd == "popuptab prev") { popupTabStep(app, cmd == "popuptab next" ? 1 : -1); reply = "ok"; }
     else if (cmd == "overview close") { closeOverview(app); reply = "closed"; }
+    else if (cmd == "overview prev" || cmd == "overview next") {
+        if (app.ov.surface && !app.ov.closing) ovScroll(app, cmd == "overview next" ? 1 : -1); else ovNavKeys(false);
+        reply = "ok";
+    }
     else if (cmd == "overview") { openOverview(app); reply = app.ov.surface && !app.ov.closing ? "open" : "closed"; }
     else if (cmd.rfind("privacy", 0) == 0) {  // privacy [mic|cam|screen ...|off]: preview the indicators by hand (no argument: the state now)
         PrivacyBar& P = app.privacy;
