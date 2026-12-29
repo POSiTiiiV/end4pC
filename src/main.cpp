@@ -36,6 +36,7 @@
 #include "whentext.h"
 #include <pango/pangocairo.h>
 #include "shellfont.h"
+#include "wallpaper_art.h"
 #include <poll.h>
 #ifdef END4PC_HAVE_UDEV
 #include <libudev.h>
@@ -123,7 +124,7 @@
 #ifdef END4PC_HAVE_WALLPAPER_EGL
 #include "wallpaper_egl.h"
 #endif
-#include "wallpaper_effects.h"
+#include "wallpaper_subject.h"
 #include "picker_layout.h"
 
 #include "collage_presets.h"

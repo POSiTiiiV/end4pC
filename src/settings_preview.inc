@@ -1,7 +1,12 @@
 // The preview of the wallpaper transition (Settings > Desktop > Wallpaper): the last two wallpapers, with the real shaders of the shell. It plays
 // once when it comes into view, when the transition or its length changes, and on a click; the graphics card is only used while it plays.
 constexpr int kTransW = 480, kTransH = 270;
-using PicturePair = std::array<cairo_surface_t*, 2>;
+struct PreviewPic { cairo_surface_t* pic = nullptr; wallpaper::SubjectArt art; };  // art: its cut-out, if the Subject finder has made one, and its name
+using PicturePair = std::array<PreviewPic, 2>;
+void freePic(PreviewPic& p) {
+    for (cairo_surface_t* s : {p.pic, p.art.mask, p.art.title}) if (s) cairo_surface_destroy(s);
+    p = {};
+}
 struct Preview {
     std::future<PicturePair> loading;
     PicturePair pics{};  // [0] is the old one, [1] the new one
@@ -36,7 +41,14 @@ PicturePair previewPictures() {
     PicturePair out{};
     int found = 0;
     for (size_t i = 0; i < std::min<size_t>(paths.size(), 8) && found < 2; i++)  // (a video or a set of pictures is passed over)
-        if (cairo_surface_t* s = coverSurface(paths[i], kTransW, kTransH)) out[1 - found++] = s;
+        if (cairo_surface_t* s = coverSurface(paths[i], kTransW, kTransH)) {
+            PreviewPic& p = out[1 - found++];
+            p.pic = s;
+            struct stat st{};
+            if (stat(paths[i].c_str(), &st) == 0)
+                if (const std::string cut = cutoutFile(paths[i], st); fileHasContent(cut)) p.art.mask = coverSurface(cut, kTransW, kTransH);
+            if (const std::string name = wallpaper::pictureTitle(paths[i]); !name.empty()) p.art.title = renderPictureTitle(name, kTransW, kTransH, 1, p.art.titleBox);
+        }
     return out;
 }
 void previewPlay() {
@@ -49,13 +61,14 @@ void previewPlay() {
         p.kind = all[2 + std::rand() % (all.size() - 2)].first;  // (after None and Random)
     }
     if (p.kind == "none") return;
-    p.ms = std::max(std::atoi(g.val["wallpaperTransitionMs"].c_str()), wallpaper::effectMinMs(p.kind));
+    p.kind = std::string(wallpaper::playable(p.kind, p.pics[1].art.mask, p.pics[1].art.title));  // (what the shell would play too)
+    p.ms = std::max(std::atoi(g.val["wallpaperTransitionMs"].c_str()), wallpaper::transitionMinMs(p.kind));
 #ifdef END4PC_HAVE_WALLPAPER_EGL
     const Color accent = g.color("primary");
     const float tint[3] = {static_cast<float>(accent.r), static_cast<float>(accent.g), static_cast<float>(accent.b)};
     p.renderer = std::make_unique<wallpaper::EglRenderer>(g.display);
     p.surface = wl_compositor_create_surface(g.compositor);
-    p.transition = p.renderer->begin(p.surface, p.pics[0], p.pics[1], p.kind, kTransW, kTransH, tint);
+    p.transition = p.renderer->begin(p.surface, p.pics[0].pic, p.pics[1].pic, p.kind, kTransW, kTransH, tint, p.pics[1].art);
 #endif
     p.start = p.next = Clock::now();
     p.playing = true;
@@ -67,9 +80,9 @@ void previewTick(Clock::time_point now) {
         const PicturePair got = p.loading.get();
         for (int i = 0; i < 2; i++) {
             p.pics[i] = got[i];
-            if (p.pics[i]) continue;  // no two wallpapers to show: a plain colour
-            p.pics[i] = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, kTransW, kTransH);
-            cairo_t* cr = cairo_create(p.pics[i]);
+            if (p.pics[i].pic) continue;  // no two wallpapers to show: a plain colour
+            p.pics[i].pic = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, kTransW, kTransH);
+            cairo_t* cr = cairo_create(p.pics[i].pic);
             src(cr, g.color(i ? "primary" : "tertiary"));
             cairo_paint(cr);
             cairo_destroy(cr);
@@ -81,7 +94,9 @@ void previewTick(Clock::time_point now) {
     if (!p.seen) {
         if (!p.frame) return;
         previewStop();
-        for (cairo_surface_t** s : {&p.pics[0], &p.pics[1], &p.frame}) { cairo_surface_destroy(*s); *s = nullptr; }
+        for (PreviewPic& pic : p.pics) freePic(pic);
+        cairo_surface_destroy(p.frame);
+        p.frame = nullptr;
         p.played.clear();
         return;
     }
@@ -93,14 +108,14 @@ void previewTick(Clock::time_point now) {
     g.dirty = true;
     double t = std::chrono::duration<double, std::milli>(now - p.start).count() / p.ms;
     if (t >= 1) { previewStop(); return; }
-    if (wallpaper::effectMinMs(p.kind) <= 0) t = t < 0.5 ? 4 * t * t * t : 1 - std::pow(2 - 2 * t, 3) / 2;  // (as the shell does)
+    if (wallpaper::transitionMinMs(p.kind) <= 0) t = t < 0.5 ? 4 * t * t * t : 1 - std::pow(2 - 2 * t, 3) / 2;  // (as the shell does)
 #ifdef END4PC_HAVE_WALLPAPER_EGL
     if (p.transition && p.transition->paint(static_cast<float>(t), p.frame)) return;
 #endif
     cairo_t* cr = cairo_create(p.frame);  // no graphics card: a fade, like the shell
-    cairo_set_source_surface(cr, p.pics[0], 0, 0);
+    cairo_set_source_surface(cr, p.pics[0].pic, 0, 0);
     cairo_paint(cr);
-    cairo_set_source_surface(cr, p.pics[1], 0, 0);
+    cairo_set_source_surface(cr, p.pics[1].pic, 0, 0);
     cairo_paint_with_alpha(cr, t);
     cairo_destroy(cr);
 }
@@ -116,7 +131,7 @@ void drawPreview(cairo_t* cr, const Rect& r, int row, double oy, bool live) {
     if (p.frame) {
         cairo_translate(cr, r.x, y);
         cairo_scale(cr, r.w / kTransW, r.h / kTransH);
-        cairo_set_source_surface(cr, p.playing ? p.frame : p.pics[1], 0, 0);
+        cairo_set_source_surface(cr, p.playing ? p.frame : p.pics[1].pic, 0, 0);
         cairo_paint(cr);
     }
     cairo_restore(cr);

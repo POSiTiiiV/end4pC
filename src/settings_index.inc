@@ -128,6 +128,7 @@ void ixUnfold(Layout& L, double rowsH) {
 
 void drawIndexCards(cairo_t* cr, int pi, const Layout& L, double oy, bool live) {
     const Color onSurface = g.color("on_surface"), variant = g.color("on_surface_variant"), primary = g.color("primary"), card = g.color("surface_container");
+    const bool light = g.val["colorMode"] == "light";
     const double w = cardW() - 2 * kIxX;
     for (size_t k = 0; k < L.lines.size(); k++) {
         const IxLine& n = L.lines[k];
@@ -141,7 +142,8 @@ void drawIndexCards(cairo_t* cr, int pi, const Layout& L, double oy, bool live) 
         const auto corner = [&](bool end, const IxLine* beside) { return end ? 24.0 : 6 + 18 * std::min(1.0, std::max(fold, beside->fold)); };
         const double top = corner(k == 0, k ? &L.lines[k - 1] : nullptr), bottom = corner(k + 1 == L.lines.size(), k + 1 < L.lines.size() ? &L.lines[k + 1] : nullptr);
         roundedRectCornersS(cr, kIxX, y, w, n.h + n.below, top, top, bottom, bottom);
-        src(cr, mix(primary, card, 0.045 + 0.04 * fold));
+        // Light: brighter than the page, or the pale chips and slider tracks would vanish on it.
+        src(cr, light ? mix(g.color("surface_container_lowest"), card, 0.6 + 0.4 * fold) : mix(primary, card, 0.045 + 0.04 * fold));
         cairo_fill(cr);
         if (hot) {
             roundedRectCornersS(cr, kIxX, y, w, n.h, top, top, n.below > 0 ? 6 : bottom, n.below > 0 ? 6 : bottom);

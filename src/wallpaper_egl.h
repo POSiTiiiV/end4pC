@@ -5,6 +5,8 @@
 #include <memory>
 #include <string_view>
 
+#include "wallpaper_subject.h"
+
 struct _cairo_surface;
 struct wl_display;
 struct wl_surface;
@@ -23,7 +25,7 @@ public:
     EglRenderer& operator=(const EglRenderer&) = delete;
 
     // accent: the colour (red, green, blue, 0..1) that the ripple ring and the burning edge of the dissolve are tinted with.
-    std::unique_ptr<EglTransition> begin(wl_surface* surface, _cairo_surface* from, _cairo_surface* to, std::string_view kind, int logicalWidth, int logicalHeight, const float accent[3]);
+    std::unique_ptr<EglTransition> begin(wl_surface* surface, _cairo_surface* from, _cairo_surface* to, std::string_view kind, int logicalWidth, int logicalHeight, const float accent[3], const SubjectArt& art = {});
     // The transitions that only exist on the GPU: without it they fall back to a fade.
     static bool gpuOnly(std::string_view kind);
 
@@ -57,7 +59,9 @@ private:
     EglRenderer& renderer_;
     wl_egl_window* window_ = nullptr;
     EGLSurface surface_ = EGL_NO_SURFACE;
-    GLuint textures_[2]{};
+    GLuint textures_[4]{};  // old, new, cut-out, title
+    float titleBox_[4]{};
+    const Subject* subject_ = nullptr;
     int width_ = 0, height_ = 0;
     int mode_ = 0, logicalWidth_ = 0, logicalHeight_ = 0;
     float accent_[3]{1, 1, 1};
