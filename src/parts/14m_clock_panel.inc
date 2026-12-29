@@ -588,7 +588,7 @@ void clkWxToday(ClkCtx& X, double x, double y, double w, const std::tm& nowTm) {
     const double ty = y + hourlyH + gap, tw = (w - 2 * gap) / 3;
     struct Tile { const char* icon; std::string value; const char* label; };
     const Tile tiles[3] = {{"waterdrop", wx.humidity >= 0 ? std::to_string(wx.humidity) + "%" : "–", "Humidity"},
-                           {"wind", std::to_string(static_cast<int>(std::lround(wx.wind))) + " km/h", "Wind"},
+                           {"wind", weather::formatWind(wx.wind, X.app.cfg.weatherWindUnit), "Wind"},
                            {"thermometer", clkDeg(wx.feels), "Feels like"}};
     for (int i = 0; i < 3; i++) {
         const double tx = x + i * (tw + gap);

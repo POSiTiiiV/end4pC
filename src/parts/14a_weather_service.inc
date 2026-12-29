@@ -159,7 +159,7 @@ bool wsFetch(const std::string& cityCfg, const std::string& unit) {
     }
     const std::string j = wsCurl("https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon +
         "&current=temperature_2m,apparent_temperature,weather_code,is_day,relative_humidity_2m,wind_speed_10m&hourly=temperature_2m,weather_code,is_day" +
-        "&daily=temperature_2m_max,temperature_2m_min,weather_code,sunrise,sunset&forecast_days=7&timezone=auto" + std::string(unit == "fahrenheit" ? "&temperature_unit=fahrenheit" : ""));
+        "&daily=temperature_2m_max,temperature_2m_min,weather_code,sunrise,sunset&forecast_days=7&timezone=auto&wind_speed_unit=kmh" + std::string(unit == "fahrenheit" ? "&temperature_unit=fahrenheit" : ""));
     const std::string cur = wsObject(j, "current"), hourly = wsObject(j, "hourly"), daily = wsObject(j, "daily");
     std::string time, t, ft, code, day;
     if (cur.empty() || !wsScalar(cur, "time", time) || !wsScalar(cur, "temperature_2m", t) || !wsScalar(cur, "weather_code", code) || !wsScalar(cur, "is_day", day)) return false;

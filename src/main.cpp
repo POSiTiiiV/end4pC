@@ -13,6 +13,7 @@
 #include "wsmonitors.h"
 #include "oled.h"
 #include "units.h"
+#include "weather_units.h"
 #include "bubble.h"
 #include "elastic.h"
 #include "tabanim.h"

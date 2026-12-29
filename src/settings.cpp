@@ -578,6 +578,7 @@ std::vector<Page> makePages() {
     }});
     p.push_back({"Services", "cloud-sun", {
         {Choice, "weatherUnit", "Temperature unit", "Used by the weather on the lock screen.", {{"celsius", "Celsius"}, {"fahrenheit", "Fahrenheit"}}},
+        {Choice, "weatherWindUnit", "Wind speed unit", "Choose km/h or mph for the weather panel.", {{"kmh", "km/h"}, {"mph", "mph"}}},
         {Slider, "weatherInterval", "Update every", "How often the weather is fetched again while the screen is locked. A fresh answer is not fetched twice within this time.", {}, 5, 120, 5, "min"},
         {Toggle, "weatherTheme", "Use the theme colors", "Paints the weather card of the desktop with the colors of your theme instead of the colors of the sky.", {}},
         {Text, "weatherCity", "Weather city", "Leave it empty to find your place by IP address."},
@@ -1078,6 +1079,7 @@ void loadConfig() {
             std::string v;
             if (jsonValue(t, r.key, v)) g.val[r.key] = v;
         }
+    g.val["weatherWindUnit"] = jsonValueIs(t, "weatherWindUnit", "mph") ? "mph" : "kmh";
     auto& specialIndicator = g.val["specialWorkspaceIndicator"];
     if (specialIndicator != "overlay" && specialIndicator != "compact" && specialIndicator != "off") specialIndicator = "focus";
     auto& specialPlacement = g.val["specialWorkspacePlacement"];

@@ -464,6 +464,7 @@ struct Config {
     int weatherTheme = 1;
     int weatherInterval = 10;
     std::string weatherUnit = "celsius";
+    std::string weatherWindUnit = "kmh";
     std::string prefixes[9] = {"/", ">", ";", ":", "=", "$", "?", "<", "."};
     std::string lyricsProvider = "auto";
     std::string searchEngine = "https://www.google.com/search?q=";

@@ -147,6 +147,11 @@ void barModulesSync(App& app) {
     const bool daily = app.deskClock.open() && app.cfg.clockStyle == "daily";
     weatherSvcWant(app, inBarLayout(app, "weather") || app.weather.open() || daily);
     weatherSvcConfigure(app);
+    static std::string lastWindUnit;
+    if (lastWindUnit != app.cfg.weatherWindUnit) {
+        lastWindUnit = app.cfg.weatherWindUnit;
+        if (app.clockP.open() && app.clockP.kind == 1) drawClockPanel(app);
+    }
     aiSvcWant(app, inBarLayout(app, "aiusage"));
     if (inBarLayout(app, "activewindow")) awinRead(app);
     barModulesRead(app);
