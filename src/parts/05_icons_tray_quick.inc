@@ -1080,6 +1080,7 @@ bool readMicMuted() { return cmdFirstLine("wpctl get-volume @DEFAULT_AUDIO_SOURC
 void toggleOsk(App& app);  // (14v_osk.inc)
 void openQrCard(App& app, const std::string& text);  // (14w_qr_card.inc)
 void closeQrCard(App& app);
+void showOsd(App& app, int kind);
 void quickAction(App& app, int index, const std::string& connector = {}) {
     if (index == kQaPicker) {
         const std::string script = assetsDir() + "/../scripts/colorpick.sh";
@@ -1094,6 +1095,7 @@ void quickAction(App& app, int index, const std::string& connector = {}) {
     } else if (index == kQaMic) {
         runDetached({"wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"});
         app.micMuted = !app.micMuted;
+        showOsd(app, OsdMic);  // (micMuted is already the new one, so the audio event would find no change and show nothing)
     } else if (index == kQaDark) {
         if (setConfig(app, "colorMode", app.cfg.colorMode == "dark" ? "light" : "dark").empty()) {
             applyConfig(app);

@@ -5,7 +5,7 @@ constexpr int kOsdSurfW = kOsdBarW + 2 * kOsdShadowRoom, kOsdSurfH = kOsdBarH + 
 constexpr double kOsdGap = 4;
 
 bool hasVolumeOsdPosition(const App& app, int kind) {
-    return kind == OsdVolume && app.cfg.volumeOsdPosition != "default";
+    return kind != OsdBrightness && app.cfg.volumeOsdPosition != "default";
 }
 
 const std::string& osdPosition(const App& app, int kind) {
@@ -16,6 +16,7 @@ bool osdHorizontal(const std::string& position) { return position == "top" || po
 
 double osdLevel(const App& app, int kind) {
     if (kind == OsdBrightness) return std::clamp(app.brightness, 0, 100) / 100.0;
+    if (kind == OsdMic) return app.micMuted ? 0.0 : 1.0;
     return app.muted ? 0.0 : volFrac(app, app.volume);
 }
 
@@ -46,8 +47,8 @@ void drawOsd(App& app) {
 
     const double v = std::clamp(o.shown, 0.0, 1.0);
     const double fillH = v > 0 ? std::max(h * v, w) : 0;
-    const bool muted = o.kind != OsdBrightness && app.muted;
-    const bool loud = o.kind != OsdBrightness && !muted && volLoud(app.volume);  // above 100 % the fill changes colour
+    const bool muted = o.kind == OsdMic ? app.micMuted : o.kind == OsdVolume && app.muted;
+    const bool loud = o.kind == OsdVolume && !muted && volLoud(app.volume);  // above 100 % the fill changes colour
     const Color track = app.color("secondary_container"), fill = app.color(loud ? "tertiary" : "primary");
     const char* onFillName = loud ? "on_tertiary" : "on_primary";
     const double trackH = std::max(0.0, h - fillH - (v > 0 ? kOsdGap : 0));
@@ -64,7 +65,7 @@ void drawOsd(App& app) {
         setSource(cr, fill);
         cairo_fill(cr);
     }
-    if (o.kind != OsdBrightness && volMark(app) > 0) {  // a thin line where 100 % is, when the slider goes higher
+    if (o.kind == OsdVolume && volMark(app) > 0) {  // a thin line where 100 % is, when the slider goes higher
         const double my = y + h - h * volMark(app);
         setSource(cr, app.color(my >= y + h - fillH ? onFillName : "on_secondary_container"), 0.6);
         cairo_rectangle(cr, x + 14, my - 1, w - 28, 2);
@@ -79,7 +80,7 @@ void drawOsd(App& app) {
         PangoLayout* layout = pango_cairo_create_layout(cr);
         PangoFontDescription* fd = pango_font_description_from_string("Sans Bold 9");
         pango_layout_set_font_description(layout, fd);
-        const std::string label = !o.customLabel.empty() ? o.customLabel : muted ? i18n::tr("Muted") : std::to_string(percent) + "%";
+        const std::string label = !o.customLabel.empty() ? o.customLabel : muted ? i18n::tr("Muted") : o.kind == OsdMic ? i18n::tr("On") : std::to_string(percent) + "%";
         pango_layout_set_text(layout, label.c_str(), static_cast<int>(label.size()));
         int tw = 0, th = 0;
         pango_layout_get_pixel_size(layout, &tw, &th);
@@ -101,6 +102,7 @@ void drawOsd(App& app) {
 
     const char* icon;
     if (o.kind == OsdBrightness) icon = "brightness_6";
+    else if (o.kind == OsdMic) icon = muted ? "mic_off" : "mic";
     else icon = muted ? "volume_off" : app.volume < 50 ? "volume_down" : "volume_up";
     const double isz = 28, ix = horiz ? ox + 17 : ox + (w - isz) / 2, iy = horiz ? oy + (w - isz) / 2 : oy + h - isz - 17;
     const bool onFill = fillH > isz + 17 + 6;

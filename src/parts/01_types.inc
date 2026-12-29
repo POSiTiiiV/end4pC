@@ -788,7 +788,7 @@ struct NotifPanel {
     bool open() const { return surface != nullptr; }
 };
 
-enum OsdKind { OsdVolume, OsdBrightness };
+enum OsdKind { OsdVolume, OsdBrightness, OsdMic };
 struct Osd {
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;

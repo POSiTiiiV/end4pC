@@ -1193,6 +1193,9 @@ bool islandLiveOsd(App& app, int kind, int brightnessPercent, const std::string&
     if (kind == OsdBrightness) {
         return islandLive(app, "brightness", "sun", "", customLabel.empty() ? std::to_string(brightnessPercent) : customLabel,
                           "on_surface", "on_surface", app.cfg.osdTimeout / 1000.0, false, brightnessPercent);
+    } else if (kind == OsdMic) {
+        const char* role = app.micMuted ? "error" : "on_surface";
+        islandLive(app, "mic", app.micMuted ? "mic_off" : "mic", i18n::tr("Microphone"), i18n::tr(app.micMuted ? "Muted" : "On"), role, role, app.cfg.osdTimeout / 1000.0);
     } else {
         const int v = app.muted ? 0 : std::max(0, app.volume);
         islandLive(app, "volume", v == 0 ? "volume-cross" : v < 40 ? "volume-small" : "volume-loud", "", std::to_string(v), "on_surface", "on_surface", app.cfg.osdTimeout / 1000.0);

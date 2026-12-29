@@ -273,7 +273,7 @@ void printUsage() {
         "  view3r [file.pdf]                the PDF viewer (a new window, with the document open if given)\n"
         "  vid3os [video]                   the video player (a new window, playing the video if given)\n"
         "  softwar3                         the software store: Flatpak, pacman and the AUR (a new window)\n"
-        "  osd volume | osd brightness      show the on-screen display\n"
+        "  osd volume | brightness | mic    show the on-screen display\n"
         "  osd brightness <0..100> [label]  show a custom brightness display without changing the screen\n"
         "\n"
         "Desktop widgets:\n"
@@ -530,7 +530,7 @@ int main(int argc, char** argv) {
     // PipeWire can set up the default sink and restore its saved volume after the shell starts.
     // Keep that startup traffic quiet. Explicit volume shortcuts can still show the OSD immediately.
     const auto volumeOsdReadyAt = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    if (quickIsShown(app, kQaMic)) app.micMuted = readMicMuted();
+    app.micMuted = readMicMuted();
     int netFd = startNetlink();
     UPowerWatch upower;
     startUPowerWatcher(upower);
@@ -1187,7 +1187,14 @@ int main(int argc, char** argv) {
                 if (audioEventsChangeDevices(audioEvents)) startAudioDevicesJob(app);
             }
             if (dashShows("controls") && audioEventsChangeDevices(audioEvents)) startAudioDevicesJob(app);
-            if (quickIsShown(app, kQaMic) && audioEventsChangeMic(audioEvents)) { const bool m = readMicMuted(); if (m != app.micMuted) { app.micMuted = m; drawAll(app); } }
+            if (audioEventsChangeMic(audioEvents)) {
+                const bool m = readMicMuted();
+                if (m != app.micMuted) {
+                    app.micMuted = m;
+                    if (std::chrono::steady_clock::now() >= volumeOsdReadyAt) showOsd(app, OsdMic);
+                    drawAll(app);
+                }
+            }
         }
         if (fds[5].revents & POLLIN) {
             char ev[4096];

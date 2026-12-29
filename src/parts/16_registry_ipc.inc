@@ -395,6 +395,7 @@ void handleClient(App& app, int listenFd) {
     else if (cmd == "conflicts") { const size_t n = openConflicts(app, true); reply = n ? std::to_string(n) + " conflicting program(s)" : "none"; }
     else if (cmd == "forcequit") { openForceQuit(app); reply = app.fq.surface ? "open" : "closed"; }
     else if (cmd == "osd volume") { showOsd(app, OsdVolume); reply = "ok"; }
+    else if (cmd == "osd mic") { app.micMuted = readMicMuted(); showOsd(app, OsdMic); reply = "ok"; }
     else if (cmd == "osd brightness") { showOsd(app, OsdBrightness); reply = "ok"; }
     else if (cmd.rfind("osd brightness ", 0) == 0) {
         const std::string rest = cmd.substr(15);
