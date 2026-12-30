@@ -47,6 +47,10 @@ ytd-guide-entry-renderer[active] tp-yt-paper-item {
   background: var(--end4pc-primary) !important;
 }
 /* when-light */
+/* The glow around the video, which YouTube only has in its dark theme, is a black box on a light page. */
+#cinematics-container, #cinematic-container {
+  display: none !important;
+}
 /* A light end4pC theme with YouTube set to its dark theme: its text colours
    are build-specific variables, so text follows the theme. Thumbnails and the
    player keep white text on their dark overlays. */

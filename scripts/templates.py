@@ -16,6 +16,7 @@ generates (~/.local/state/end4pC/generated/colors.json), so every template follo
 import json
 import math
 import os
+import pwd
 import re
 import signal
 import subprocess
@@ -25,6 +26,8 @@ HOME = os.path.expanduser("~")
 DATA = os.environ.get("XDG_DATA_HOME") or HOME + "/.local/share"
 STATE = os.environ.get("XDG_STATE_HOME") or HOME + "/.local/state"
 CONFIG = os.environ.get("XDG_CONFIG_HOME") or HOME + "/.config"
+# A shell with another HOME (a test desktop) leaves the open programs and the settings of the user's real desktop alone.
+REAL = os.path.realpath(HOME) == os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir)
 
 
 def read_json(path):
@@ -170,6 +173,8 @@ def terminal_numbers():
 
 def write_open_terminals(seq):
     """Writes escape sequences to the terminals that are open now (only ours, and never waiting for one that does not read)."""
+    if not REAL:
+        return
     try:
         pts = os.path.join("/dev", "pts")
         terminals = terminal_numbers()
@@ -220,6 +225,8 @@ def apply_kitty(p, dark, theme=""):
         with open(KITTY_CONF, "a", encoding="utf-8") as f:
             f.write(("\n" if text and not text.endswith("\n") else "") + "\n# Colours of the shell (end4pC > Settings > Appearance > Templates)\n" + KITTY_INCLUDE + "\n")
     # running kitties take the colours at once: through remote control when it is on, else the signal that makes them read their config
+    if not REAL:
+        return
     try:
         pids = subprocess.run(["pgrep", "-x", "kitty"], capture_output=True, text=True).stdout.split()
     except OSError:
@@ -247,7 +254,8 @@ def apply_btop(p):
     with open(path + ".tmp", "w", encoding="utf-8") as f:
         f.write('theme[main_bg]=""\n' + "".join('theme[%s]="%s"\n' % (n, p[k]) for k, ns in names.items() for n in ns.split()))
     os.replace(path + ".tmp", path)
-    subprocess.run(["pkill", "-USR2", "-x", "btop"], capture_output=True)
+    if REAL:
+        subprocess.run(["pkill", "-USR2", "-x", "btop"], capture_output=True)
 
 
 NVIM_INIT = os.environ.get("END4PC_NVIM_INIT") or CONFIG + "/nvim/init.lua"
@@ -391,7 +399,7 @@ def apply_foot(p, dark, theme=""):
             seq += "%s]12;%s%s" % (e, osc(cur[1]), st)
         write_open_terminals(seq)
     sig = signal.SIGUSR1 if dark else signal.SIGUSR2  # foot: SIGUSR1 = [colors-dark], SIGUSR2 = [colors-light]
-    for name in ("foot", "footclient"):
+    for name in ("foot", "footclient") if REAL else ():
         try:
             pids = subprocess.run(["pgrep", "-x", name], capture_output=True, text=True).stdout.split()
         except OSError:
@@ -456,6 +464,9 @@ def apply_gtk(p, dark, theme=""):
     comment = "/*\n * %s (scripts/templates.py): the shell's palette as GTK named colours.\n */\n\n"
     for path in (GTK3_CSS, GTK4_CSS):
         write_ours(path, body, comment)
+    # what web pages and GTK 4 programs ask for: dark or light
+    if REAL and shutil_which("gsettings"):
+        subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", "prefer-dark" if dark else "prefer-light"], capture_output=True)
 
 
 # ---------------------------------------------------------------- kde

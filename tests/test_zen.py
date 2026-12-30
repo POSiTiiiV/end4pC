@@ -41,3 +41,26 @@ with tempfile.TemporaryDirectory() as home:
     run("#123456")
     assert not (chrome / "end4pC-web.css").exists() and json.loads(listed.read_text())["end4pc"]["enabled"] is False
 print("ok")
+
+# Another HOME is a test desktop: the kitty windows, btop and dark/light setting of the user's real one stay as they are. In the real one the system is told the mode.
+with tempfile.TemporaryDirectory() as home:
+    home = pathlib.Path(home)
+    (home / "bin").mkdir()
+    for name in ("pgrep", "pkill", "kitten", "gsettings"):
+        (home / "bin" / name).write_text(f'#!/bin/sh\necho "{name} $*" >> {home}/asked\n')
+        (home / "bin" / name).chmod(0o755)
+    for d in ("state/end4pC/generated", "data/end4pC", "config/btop/themes"):
+        (home / d).mkdir(parents=True)
+    (home / "config/btop/themes/end4-pC.theme").touch()
+    env = {"PATH": f"{home}/bin:{os.environ['PATH']}", "HOME": str(home), "XDG_STATE_HOME": f"{home}/state", "XDG_DATA_HOME": f"{home}/data", "XDG_CONFIG_HOME": f"{home}/config"}
+    code = f"""import sys, collections; sys.path.insert(0, {str(script.parent)!r}); sys.dont_write_bytecode = True
+import templates as t
+p = collections.defaultdict(lambda: "#102030")
+t.REAL = sys.argv[1] == "real" or t.REAL
+if sys.argv[1] == "real": t.write_open_terminals = lambda seq: None
+t.apply_kitty(p, False); t.apply_gtk(p, False)"""
+    subprocess.run([sys.executable, "-c", code, "test"], check=True, env=env)
+    assert not (home / "asked").exists(), (home / "asked").read_text()
+    subprocess.run([sys.executable, "-c", code, "real"], check=True, env=env)
+    asked = (home / "asked").read_text()
+    assert "color-scheme prefer-light" in asked and "pgrep -x kitty" in asked and "pkill -USR2 -x btop" in asked, asked
