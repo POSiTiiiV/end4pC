@@ -757,6 +757,7 @@ void drawIslandCard(App& app) {
 void closeIslandCard(App& app) {
     IslandCard& C = app.ic;
     if (!C.open()) return;
+    dropCatcher(app);
     if (C.layer) zwlr_layer_surface_v1_destroy(C.layer);
     releaseBlurSurface(C.blur);
     hidpi::detach(C.scale);

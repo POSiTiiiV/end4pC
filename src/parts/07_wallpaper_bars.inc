@@ -237,12 +237,20 @@ std::string requestCutout(const std::string& path) {
 
 // The cut-outs of all the other wallpapers are made ahead, by one process with the lowest priority (`cutout.py all`: it waits for the charger and a quiet
 // computer by itself). It ends when nothing is missing, and with the shell; new wallpapers are looked for every half hour.
+void prepareThumbs(const std::string& dir, const std::string& videos, bool on);  // (08_shapes_selector.inc)
 void prepareWallpapersTick(const App& app, std::chrono::steady_clock::time_point now) {
     static int fd = -1;  // its output, never written to: closed when it has ended
     static pid_t pid = -1;
     static std::string running;
     static auto next = now + std::chrono::seconds(60);  // not while the session starts
     const std::string dir = expandHome(app.cfg.wallpaperDir), videos = expandHome(app.cfg.videoDir), want = app.cfg.prepareWallpapers ? dir + "\n" + videos : "";
+    static auto previews = next;
+    static std::string shown;
+    if (want.empty() ? !shown.empty() : now >= previews || (!shown.empty() && shown != want)) {
+        prepareThumbs(dir, videos, !want.empty());
+        shown = want;
+        previews = now + std::chrono::minutes(30);
+    }
     if (fd >= 0) {
         char c;
         if (read(fd, &c, 1) == 0) {

@@ -2150,6 +2150,7 @@ void openCapture(App& app, bool record = false, int autoAct = 0);
 void closeAllPopups(App& app);
 bool anyPopupOpen(const App& app);
 void syncCatcher(App& app);
+void dropCatcher(App& app);
 void closeOsd(App& app);
 void dockApply(App& app);
 void closeLauncher(App& app);

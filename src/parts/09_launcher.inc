@@ -1830,6 +1830,7 @@ void closeLauncher(App& app) {
     if (L.frameCallback) wl_callback_destroy(L.frameCallback);
     for (auto& slot : L.frames) slot.clear();
     if (L.animatedContent) cairo_surface_destroy(L.animatedContent);
+    dropCatcher(app);
     if (L.layer) zwlr_layer_surface_v1_destroy(L.layer);
     releaseBlurSurface(L.blur);
     hidpi::detach(L.scale);

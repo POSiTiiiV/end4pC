@@ -87,6 +87,7 @@ void drawPowerMenu(App& app) {
 void closePowerMenu(App& app) {
     PowerMenu& P = app.power;
     if (!P.open()) return;
+    dropCatcher(app);
     if (P.layer) zwlr_layer_surface_v1_destroy(P.layer);
     releaseBlurSurface(P.blur);
     hidpi::detach(P.scale);
@@ -754,6 +755,7 @@ void closeControlCenter(App& app) {
 #endif
     for (auto& slot : C.frames) slot.clear();
     if (C.animatedContent) cairo_surface_destroy(C.animatedContent);
+    dropCatcher(app);
     if (C.layer) zwlr_layer_surface_v1_destroy(C.layer);
     releaseBlurSurface(C.blur);
     hidpi::detach(C.scale);

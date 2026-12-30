@@ -274,6 +274,24 @@ void readAspects(const std::vector<std::string>& files) {
     }).detach();
 }
 
+// The previews that are still missing, made ahead by scripts/thumb.sh. on: false ends it.
+void prepareThumbs(const std::string& dir, const std::string& videos, bool on) {
+    const std::string list = std::filesystem::path(thumbCachePath("")).parent_path().string() + "/missing.tsv";
+    if (!on) { std::remove(list.c_str()); return; }
+    std::thread([dir, videos, list] {  // (thousands of files to look at)
+        std::string missing;
+        for (const std::string& root : {dir, videos})
+            for (const std::string& f : collectWallpapersDeep(root))
+                if (const std::string to = thumbCachePath(f); access(to.c_str(), F_OK) != 0 && f.find_first_of("\n\t") == f.npos) missing += f + "\t" + to + "\n";
+        if (missing.empty()) return;
+        std::error_code error;
+        std::filesystem::create_directories(std::filesystem::path(list).parent_path(), error);
+        const std::string part = list + ".part", script = scriptPath("thumb.sh");
+        if (!(std::ofstream(part) << missing).flush() || std::rename(part.c_str(), list.c_str()) != 0) return;
+        runDetached({script.c_str(), "all", list.c_str()});
+    }).detach();
+}
+
 std::pair<int, int> tilesSeen(const Selector& sel);
 void startThumbJobs(App& app) {
     Selector& sel = app.sel;
@@ -287,19 +305,13 @@ void startThumbJobs(App& app) {
         const auto job = *next;
         sel.jobs.erase(next);
         const bool hero = job.second.size() > 9 && job.second.compare(job.second.size() - 9, 9, ".hero.png") == 0;
+        const std::string script = scriptPath("thumb.sh");
         if (fork() == 0) {
             childSignalReset();
             dup2(g_thumbWrite, STDOUT_FILENO);
             int nul = open("/dev/null", O_RDWR);
             dup2(nul, STDERR_FILENO);
-            execlp("sh", "sh", "-c",
-                   "mkdir -p \"$(dirname \"$2\")\" && case \"$1$3\" in"
-                   " *.[mM][pP]4hero|*.[wW][eE][bB][mM]hero|*.[mM][kK][vV]hero|*.[mM][oO][vV]hero) ffmpeg -nostdin -loglevel error -y -i \"$1\" -frames:v 1 -vf scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720 \"$2.tmp.png\" ;;"
-                   " *.[mM][pP]4|*.[wW][eE][bB][mM]|*.[mM][kK][vV]|*.[mM][oO][vV]) ffmpeg -nostdin -loglevel error -y -i \"$1\" -frames:v 1 -vf scale=-2:360 \"$2.tmp.png\" ;;"
-                   " *hero) magick \"$1[0]\" -thumbnail '1280x720^' -gravity center -extent 1280x720 \"$2.tmp.png\" ;;"
-                   " *) magick -define jpeg:size=1400x1400 \"$1[0]\" -thumbnail 'x360>' \"$2.tmp.png\" ;; esac"
-                   " && mv \"$2.tmp.png\" \"$2\"; echo done",
-                   "sh", job.first.c_str(), job.second.c_str(), hero ? "hero" : "", nullptr);
+            execl(script.c_str(), script.c_str(), job.first.c_str(), job.second.c_str(), hero ? "hero" : nullptr, nullptr);
             _exit(127);
         }
         sel.inflight++;
@@ -1916,6 +1928,7 @@ void closeSelector(App& app) {
     sel.randomPanel = false;
     sel.chips.clear();
     sel.kpPlaying.clear();
+    dropCatcher(app);
     if (sel.layer) zwlr_layer_surface_v1_destroy(sel.layer);
     releaseBlurSurface(sel.blur);
     hidpi::detach(sel.scale);

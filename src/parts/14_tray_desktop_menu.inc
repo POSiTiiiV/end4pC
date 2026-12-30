@@ -253,6 +253,7 @@ void drawTrayMenu(App& app) {
 void closeTrayMenu(App& app) {
     TrayMenu& T = app.tmenu;
     if (!T.open()) return;
+    dropCatcher(app);
     if (T.layer) zwlr_layer_surface_v1_destroy(T.layer);
     releaseBlurSurface(T.blur);
     hidpi::detach(T.scale);
@@ -945,6 +946,7 @@ bool dmStep(App& app) {
 void closeDesktopMenu(App& app) {
     DesktopMenu& D = app.dmenu;
     if (!D.open()) return;
+    dropCatcher(app);
     if (D.layer) zwlr_layer_surface_v1_destroy(D.layer);
     releaseBlurSurface(D.blur);
     hidpi::detach(D.scale);
