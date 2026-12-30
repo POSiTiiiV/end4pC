@@ -86,16 +86,18 @@ assert t.other_mode("Only-dark", False, "themes") == "Only-dark" """
     subprocess.run([sys.executable, "-c", code, "dark"], check=True, env=env)
     assert ini.read_text() == before, ini.read_text()
 
-# Spotify: a theme of its own that is only colours; the user's other themes stay as they are.
+# Spotify: one section in the colours of its spicetify theme, written again in place; the user's other schemes stay.
 with tempfile.TemporaryDirectory() as home:
     home = pathlib.Path(home)
-    (home / "spicetify").mkdir()
+    (home / "spicetify/Themes/text").mkdir(parents=True)
     (home / "spicetify/config-xpui.ini").write_text("[Setting]\ncurrent_theme = text\ncolor_scheme = Nord\n")
+    colours = home / "spicetify/Themes/text/color.ini"
+    colours.write_text("; mine\n[Nord]\nmain = 2e3440\n\n[end4pC]\nmain = 000000\n\n[Last]\nmain = 111111\n")
     env = {"PATH": os.environ["PATH"], "HOME": str(home), "XDG_CONFIG_HOME": str(home)}
     code = f"""import sys, collections; sys.path.insert(0, {str(script.parent)!r}); sys.dont_write_bytecode = True
 import templates as t
 for _ in range(2): t.apply_spotify(collections.defaultdict(lambda: "#102030"), True)"""
     subprocess.run([sys.executable, "-c", code], check=True, env=env)
-    text = (home / "spicetify/Themes/end4pC/color.ini").read_text()
-    assert text.startswith("[end4pC]\n") and text.count("[end4pC]") == 1 and "102030" in text and [f.name for f in (home / "spicetify/Themes").iterdir()] == ["end4pC"], text
+    text = colours.read_text()
+    assert text.startswith("; mine\n[Nord]\nmain = 2e3440\n\n[Last]\nmain = 111111\n\n[end4pC]\n") and text.count("[end4pC]") == 1 and "102030" in text and "000000" not in text, text
     assert (home / "spicetify/Extensions/end4pC.js").exists()
