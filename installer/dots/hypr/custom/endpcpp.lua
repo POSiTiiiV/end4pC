@@ -61,6 +61,7 @@ bind("SUPER + ALT + SHIFT + F", fit .. "reset", global("wallpaperFitReset"), { d
 bind("SUPER + SHIFT + W", "python3 -I $HOME/.config/end4pC/scripts/wallpaper_random.py", global("wallpaperSelectorRandom"), { description = "Shell: Random wallpaper" })
 bind("SUPER + SHIFT + A", shell("screenshot lens"), global("regionSearch"), { description = "Utilities: Google Lens" })
 bind("SUPER + SHIFT + T", shell("translate"), global("screenTranslate"), { description = "Utilities: Translate screen content" })
+bind("SUPER + ALT + Z", shell("song"), "true", { description = "Utilities: Find song (Shazam), desktop audio or microphone" })
 bind("SUPER + Slash", shell("cheatsheet"), global("cheatsheetToggle"), { description = "Shell: Toggle cheatsheet" })
 bind("SUPER + J", shell("bar"), global("barToggle"), { description = "Shell: Toggle bar" })
 bind("SUPER + ALT + W", shell("widgets rearrange"), ipc("widgetPositions reset"), { description = "Widgets: Rearrange (new layout for this wallpaper)" })
