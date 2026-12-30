@@ -235,7 +235,7 @@ void addTransitionRows(std::vector<Row>& rows) {
     for (const auto& k : wallpaper::transitionKinds()) {
         Opts opts = {{"random-" + k.id, "Random"}};
         for (const auto name : k.names) opts.push_back({std::string(name), wallpaper::transitionLabel(std::string(name))});
-        rows.push_back({Split, "transition:" + k.id, "Transition style", "Random takes another one of this kind each time.", std::move(opts)});
+        rows.push_back({Split, "transition:" + k.id, "Transition style", "Random plays a different one of this kind each time.", std::move(opts)});
     }
 }
 
@@ -714,10 +714,10 @@ std::vector<Page> makePages() {
     }});
     p.push_back({"Desktop", "monitor", {
         {Choice, "wallpaperTransition", "Wallpaper transition", "", transitionKindOpts()},  // (its text: descOf)
+        {Action, "cutoutSetup", "Subject finder", "Finds the person or the object in a wallpaper for Sand sculpt, Spelled out, Papercut, Cover, Topo lines, Orbit and Outline type. Downloads 230 MB (330 MB on the disk); your pictures stay on this computer. A new wallpaper then takes about 2 seconds longer, once.", {}, 0, 100, 1, "Download"},
         {WallPreview, "wallpaperPreview", "Preview", "The transition with your last two wallpapers. Click it to play it again."},
         {Slider, "wallpaperTransitionMs", "Transition length", "How long the transition lasts.", {}, 100, 5000, 50, "ms"},
         {Info, "transitionLength", "Transition length", ""},
-        {Action, "cutoutSetup", "Subject finder", "Finds the person or the object in a wallpaper for Sand sculpt, Spelled out, Papercut, Cover, Topo lines, Orbit and Outline type. Downloads 230 MB (330 MB on the disk); your pictures stay on this computer. A new wallpaper then takes about 2 seconds longer, once.", {}, 0, 100, 1, "Download"},
         {Action, "cutoutRemove", "Subject finder", "Ready. It looks at each new wallpaper once, for about 2 seconds. Remove deletes it and what it found (330 MB); the transitions that need it then play another one.", {}, 0, 100, 1, "Remove"},
         {Choice, "pickerStyle", "Style", "How the wallpaper selector looks. The grid has everything (online wallpapers, sets, layouts); the others cover the screen, and their last button opens the grid.",
          {{"grid", "Grid"}, {"slices", "Slices"}, {"hexagons", "Hexagons"}, {"wall", "Wall"}, {"sandy", "Sandy"}}},
@@ -3631,7 +3631,10 @@ bool rowAvailable(const Row& r) {
     if (r.key == "presetUndo") return access((stateDir() + "/preset-undo.json").c_str(), F_OK) == 0;
     if (r.key == "presetWindows") return compositorName() == "Hyprland";
     if (r.key == "communityLoad") return !g_communityReady;
-    if (r.key == "cutoutSetup") return !g_cutoutReady;
+    if (r.key == "cutoutSetup") {  // (right under the transitions that need it; and while it is being downloaded)
+        const auto* k = wallpaper::transitionKindOf(g.val["wallpaperTransition"]);
+        return !g_cutoutReady && ((k && k->id == "subject") || !g_cutoutNote.empty());
+    }
     if (r.key == "cutoutRemove") return g_cutoutReady;
     if (r.key == "communitySearch" || r.key == "community") return g_communityReady;
     if (r.key == "sys:chargeLimit") return !g.val["sys:chargeLimit"].empty();
@@ -5478,7 +5481,10 @@ std::vector<std::pair<SearchHit, settingsearch::Entry>> searchRows() {
             std::string choices, choicesTr;
             if (r.opts.size() <= kSplitSearchMin)  // (not the long lists: fonts, languages)
                 for (const auto& o : r.opts) { choices += " " + o.second; choicesTr += std::string(" ") + i18n::tr(o.second.c_str()); }
-            if (r.key == "wallpaperTransition") for (const auto& k : wallpaper::transitionKinds()) for (const auto name : k.names) choices += " " + wallpaper::transitionLabel(std::string(name));
+            if (r.key == "wallpaperTransition") {  // (its transitions and the finder are found from here, also while another kind is chosen)
+                choices += " Subject finder";
+                for (const auto& k : wallpaper::transitionKinds()) for (const auto name : k.names) choices += " " + wallpaper::transitionLabel(std::string(name));
+            }
             SearchHit h;
             h.page = static_cast<int>(pi);
             h.row = static_cast<int>(ri);
