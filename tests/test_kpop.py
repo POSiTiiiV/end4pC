@@ -2,7 +2,7 @@
 import contextlib, io, json, os, subprocess, sys, tempfile, time
 from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
-import kpop, screen_translate as st, wallpaper_fit as fit, wallpaper_random as rnd
+import kpop, wallpaper_fit as fit, wallpaper_random as rnd
 
 # names from the network never leave the library
 assert str(kpop.save_target("/w", "G/I/a.jpg")) == "/w/G/I/a.jpg"
@@ -85,10 +85,4 @@ with tempfile.TemporaryDirectory() as d:
     assert other.poll() is None
     other.kill()
 
-# the screen translator: the paragraphs of a Vision answer, and the languages as Google names them
-word = lambda t, after: {"symbols": [{"text": c} for c in t[:-1]] + [{"text": t[-1], "property": {"detectedBreak": {"type": after}}}]}
-para = {"words": [word("Guten", "SPACE"), word("Tag", "LINE_BREAK")], "boundingBox": {"vertices": [{"y": 5}, {"x": 90, "y": 5}, {"x": 90, "y": 25}, {"y": 25}]}}
-page = {"blocks": [{"confidence": 0.9, "paragraphs": [para]}, {"confidence": 0.2, "paragraphs": [para]}]}
-assert st.paragraphs({"fullTextAnnotation": {"pages": [page]}}) == [("Guten Tag", 0, 5, 90, 20)] and st.paragraphs({}) == []
-assert [st.language(x) for x in ("en_IN.UTF-8", "C.UTF-8", "zh_CN.UTF-8", "pt-BR", "es")] == ["en", "en", "zh-CN", "pt-BR", "es"]
 print("ok")

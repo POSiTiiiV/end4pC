@@ -10,7 +10,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import screen_translate as t
 
-assert [t.language(n) for n in ("en_IN.UTF-8", "C", "", "pt_BR.UTF-8", "zh-TW", "ko")] == ["en", "en", "en", "pt-BR", "zh-TW", "ko"]
+assert [t.language(n) for n in ("en_IN.UTF-8", "C.UTF-8", "", "pt_BR.UTF-8", "zh_CN.UTF-8", "ko")] == ["en", "en", "en", "pt-BR", "zh-CN", "ko"]
 
 # a sentence over two lines is one text; a menu, another column and a heading are not joined
 line = lambda text, x, y, w, h=20: (text, [x, y, x + w, y + h])
