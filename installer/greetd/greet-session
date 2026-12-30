@@ -83,6 +83,7 @@ hyprland) cfg="$run/host.lua" ;;
 sway)     cfg="$run/host.conf" ;;
 esac
 export END4PC_GREET_HOST=$HOST
+[ -x "$(dirname -- "$0")/start-session" ] && export END4PC_GREET_START="$(dirname -- "$0")/start-session"
 say "host $HOST ($HOSTBIN), greeter ${G:-missing}"
 
 fails=$(cat "$ST/fails" 2>/dev/null)

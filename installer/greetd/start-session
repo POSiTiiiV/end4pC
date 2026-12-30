@@ -1,0 +1,5 @@
+#!/bin/sh
+# Starts the session chosen on the login screen (end4pC-greet puts this before its command) with its output in a file: on the console it would be
+# seen between the login screen and the desktop. The file is gone after logging out.
+if [ -d "${XDG_RUNTIME_DIR:-}" ]; then log=$XDG_RUNTIME_DIR/session.log; else log=/dev/null; fi
+exec "$@" >"$log" 2>&1

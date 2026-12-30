@@ -1347,6 +1347,8 @@ void loadData() {
     const auto defs = greetdata::loginDefs(readFile("/etc/login.defs"));
     g.users = greetdata::parseUsers(readFile("/etc/passwd"), defs.first, defs.second);
     g.sessions = loadSessions();
+    if (const char* start = std::getenv("END4PC_GREET_START"); start && *start)  // greet-session: keeps the output of the session off the console
+        for (auto& s : g.sessions) s.cmd.insert(s.cmd.begin(), start);
     const auto [lastUser, lastSession] = loadLast();
     g.selUser = 0;
     for (size_t i = 0; i < g.users.size(); i++) if (g.users[i].name == lastUser) g.selUser = i;

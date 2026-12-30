@@ -31,7 +31,7 @@ installer/greetd/install-system.sh               # sudo once; takes over at the 
 installer/greetd/install-system.sh --no-enable   # install only, keep the current login manager
 ```
 
-It installs `/usr/local/bin/end4pC-greet` and `/usr/local/lib/end4pC/greet-session`,
+It installs `/usr/local/bin/end4pC-greet` and `/usr/local/lib/end4pC/{greet-session,start-session}` (the second one keeps the output of the session off the console: `$XDG_RUNTIME_DIR/session.log`),
 creates `/var/lib/end4pC-greet/{look,state,log}`, backs up `/etc/greetd/config.toml`
 to `config.toml.end4pC-orig`, and makes greetd the login manager from the next boot
 (systemd/OpenRC/runit; on runit the switch is deferred to a stage-1 hook so the running
