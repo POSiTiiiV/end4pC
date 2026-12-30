@@ -187,6 +187,7 @@ system() {
     printf '%s\n%s\n' "$user" "$ses" >"$tmp" && chown "$g:$gg" "$tmp" && chmod 600 "$tmp" && mv -fT "$tmp" "$STATE/last" || rm -f -- "$tmp"
   fi
   install -Dm755 "$ROOT/installer/greetd/greet-session" /usr/local/lib/end4pC/greet-session
+  install -Dm755 "$ROOT/installer/greetd/start-session" /usr/local/lib/end4pC/start-session
   seat_setup "$g"
   mkdir -p /etc/greetd
   if [[ -f $CONF ]] && ! head -n1 "$CONF" | grep -q '^# end4pC:' && [[ ! -e $CONF.end4pC-orig ]]; then
@@ -226,7 +227,7 @@ done
 GREET="$ROOT/build/end4pC-greet"
 if ((DRY)); then
   echo "dry run: would install $GREET to /usr/local/bin/end4pC-greet,"
-  echo "  greet-session to /usr/local/lib/end4pC/,"
+  echo "  greet-session and start-session to /usr/local/lib/end4pC/,"
   echo "  create $BASE/{look,state,log}, and point $CONF at end4pC-greet (backup: $CONF.end4pC-orig)"
   echo "  init: $(init_kind); greeter user: $(greeter_user 2>/dev/null || echo none found)"
   (( ${#ENABLE[@]} )) && echo "  --no-enable: the login manager and greetd config stay untouched"
