@@ -62,6 +62,7 @@ endif
 
 test('pace', executable('pace-test', 'tests/wallpaper/test_pace.cpp', install: false))
 test('subject', executable('subject-test', 'tests/wallpaper/test_subject.cpp', install: false))
+test('wordsearch', executable('wordsearch-test', 'tests/test_word_search.cpp', install: false))
 test('kinds', executable('kinds-test', 'tests/wallpaper/test_kinds.cpp', install: false))
 test('picker', executable('picker-test', 'tests/wallpaper/test_picker.cpp', cpp_args: ['-O1'], install: false))
 gio = dependency('gio-2.0')

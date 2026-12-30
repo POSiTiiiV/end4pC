@@ -61,6 +61,7 @@ struct WpJob {
         if (from) cairo_surface_destroy(from);
         if (to) cairo_surface_destroy(to);
         if (art.mask) cairo_surface_destroy(art.mask);
+        if (art.old) cairo_surface_destroy(art.old);
         if (art.title) cairo_surface_destroy(art.title);
         if (art.depth) cairo_surface_destroy(art.depth);
     }

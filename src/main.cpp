@@ -126,6 +126,7 @@
 #endif
 #include "wallpaper_kinds.h"
 #include "picker_layout.h"
+#include "word_search.h"
 
 #include "collage_presets.h"
 

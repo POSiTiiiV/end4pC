@@ -18,7 +18,8 @@ struct _cairo_surface;
 namespace wallpaper {
 
 // What a transition below needs besides the two pictures; both of their size, either may be null.
-struct SubjectArt { _cairo_surface* mask = nullptr; _cairo_surface* title = nullptr; _cairo_surface* depth = nullptr; float titleBox[4]{}; };  // depth: white is near
+struct SubjectArt { _cairo_surface* mask = nullptr; _cairo_surface* title = nullptr; _cairo_surface* depth = nullptr; float titleBox[4]{};
+                    _cairo_surface* old = nullptr; };  // depth: white is near; old: the cut-out of the old picture
 
 // The name of a picture as a title of at most five words, from its file name; empty when the name says nothing (a number, a code, a date).
 inline std::string pictureTitle(std::string_view path) {
@@ -83,6 +84,23 @@ inline void subjectPlace(const unsigned char* mask, const unsigned char* depth, 
     out[1] = static_cast<float>(sy / n / h);
     out[2] = static_cast<float>(depth ? mean : 0.45 + 0.35 * out[1]);  // (the guess of depthAt below)
     out[3] = static_cast<float>(depth ? std::clamp(0.45 / std::max(spread, 0.01), 1.5, 5.0) : 2.5);
+}
+
+// Where the subject of the old picture is: its middle and how far it spreads (standard deviation), 0..1. Without a cut-out: the whole picture.
+inline void subjectSpread(const unsigned char* mask, int w, int h, int stride, float out[4]) {
+    double n = 0, x1 = 0, y1 = 0, x2 = 0, y2 = 0;
+    for (int y = h / 270; mask && y < h; y += std::max(1, h / 135)) for (int x = w / 480; x < w; x += std::max(1, w / 240)) {
+        if (mask[static_cast<size_t>(y) * stride + x * 4] < 128) continue;
+        const double u = static_cast<double>(x) / w, v = static_cast<double>(y) / h;
+        n++; x1 += u; y1 += v; x2 += u * u; y2 += v * v;
+    }
+    const float whole[] = {0.5f, 0.5f, 0.29f, 0.29f};
+    std::copy(whole, whole + 4, out);
+    if (n < 20) return;
+    out[0] = static_cast<float>(x1 / n);
+    out[1] = static_cast<float>(y1 / n);
+    out[2] = static_cast<float>(std::max(0.03, std::sqrt(std::max(0.0, x2 / n - x1 / n * x1 / n))));
+    out[3] = static_cast<float>(std::max(0.03, std::sqrt(std::max(0.0, y2 / n - y1 / n * y1 / n))));
 }
 
 inline constexpr const char* kSubjectPrelude = R"glsl(uniform sampler2D u_mask;   // the cut-out of the new picture
@@ -333,10 +351,121 @@ void main() {
 )glsl";
 inline constexpr const char* kSubjectGrainFragment = "in vec4 v_colour;\nvoid main() { frag = v_colour; }\n";
 
-// mask, title: it cannot play without. depth: it is nicer with. No source: the relief and the grains above, in that style; otherwise a shader for the whole screen.
-struct Subject { const char* name; int minMs; const char* fallback; bool mask, title, depth; int style; const char* source; };
+// The subject of the old picture crumbles and the wind takes it (an idea of the user's, after a film). Styles: 3 snap (the new picture is behind the
+// old one, the crumbling spreads from the subject and uncovers it), 4 snap-form (the old background stays; out of the dust the new subject forms in
+// front of it, then its background comes).
+inline constexpr const char* kSnap = R"glsl(uniform sampler2D u_maskOld;  // the cut-out of the old picture (one pixel: not known, then all of it is the subject)
+uniform vec4 u_old;         // subjectSpread()
+const ivec2 GRID = ivec2(960, 540);
+bool known() { return textureSize(u_maskOld, 0).x > 1; }
+float cutOld(vec2 p) { return !known() ? 1.0 : outside(p) ? 0.0 : smoothstep(0.25, 0.75, textureLod(u_maskOld, p, 0.0).r); }
+vec2 wide() { return vec2(u_res.x / u_res.y, 1.0); }
+float pieces(vec2 p) { vec2 q = p * wide(); return noise(q * 8.0) * 0.5 + noise(q * 22.0 + 9.0) * 0.3 + noise(q * 70.0 + 3.0) * 0.2 - 0.5; }
+// When a place of the old picture comes off: the subject from the side the wind blows to, then what is around it.
+float crumbles(vec2 p, bool subject) {
+    if (subject) {
+        vec2 d = clamp(0.5 + (p - u_old.xy) / (u_old.zw * 4.4), 0.0, 1.0);
+        return max(0.01, 0.06 + 0.27 * ((1.0 - d.x) * 0.72 + d.y * 0.28) + 0.17 * pieces(p));
+    }
+    return max(0.01, 0.32 + 0.36 * min(length((p - u_old.xy) * wide()) / 1.2, 1.0) + 0.16 * pieces(p));
+}
+// Snap-form: when a place of the new subject, and of its background, has landed.
+float forms(vec2 p) { return 0.47 + 0.16 * clamp(0.5 + (p.x - u_subject.x) * 1.6, 0.0, 1.0) + 0.12 * pieces(p); }
+float arrives(vec2 p) { return 0.72 + 0.17 * min(length((p - u_subject.xy) * wide()) / 1.2, 1.0) + 0.09 * pieces(p); }
+vec3 ash(vec3 c) { return mix(vec3(dot(c, LUMA)), c, 0.25) * vec3(0.66, 0.60, 0.56) + 0.03; }
+)glsl";
+inline constexpr const char* kSnapBase = R"glsl(// What is behind the old subject: the colours around it, drawn inwards.
+vec3 filled(vec2 p) {
+    vec3 sum = vec3(0.0);
+    float all = 0.0, turn = hash(floor(p * vec2(GRID))) * 0.5;
+    for (int i = 0; i < 12; i++) {
+        float a = (float(i) + turn) * PI / 6.0, r = 0.012;
+        for (int j = 0; j < 10; j++, r *= 1.42) {
+            vec2 q = p + vec2(cos(a), sin(a)) / wide() * r;
+            if (outside(q)) break;
+            if (textureLod(u_maskOld, q, 2.0).r > 0.06) continue;
+            sum += oldAt(q) / (r * r);
+            all += 1.0 / (r * r);
+            break;
+        }
+    }
+    return all > 0.0 ? sum / all * 0.92 : stage(0.0);
+}
+void main() {
+    float t = u_progress;
+    if (t <= 0.0) { frag = vec4(oldAt(v_uv), 1.0); return; }
+    if (t >= 0.99) { frag = vec4(newAt(v_uv), 1.0); return; }
+    vec2 p = (floor(v_uv * vec2(GRID)) + 0.5) / vec2(GRID);
+    bool subject = cutOld(v_uv) > 0.35;
+    float age = u_style == 4 && !subject ? -1.0 : t - crumbles(p, subject);
+    float back = u_style == 4 ? t - arrives(p) : -1.0, front = u_style == 4 ? t - forms(p) : -1.0, shown = front >= 0.0 ? cut(v_uv) : 0.0;
+    vec3 colour = oldAt(v_uv);
+    if (back >= 0.0 || shown >= 1.0) colour = vec3(0.0);  // (covered below)
+    else if (age < 0.0) colour = mix(colour, ash(colour) * 0.75, 0.8 * smoothstep(-0.05, 0.0, age));  // it dries out first
+    else if (u_style == 3) colour = newAt(v_uv) * mix(0.5, 1.0, ease(age / 0.16));               // in the shade of the dust
+    else colour = known() ? filled(v_uv) : stage(1.0);
+    if (back >= 0.0) colour = newAt(v_uv) * (1.0 + 0.5 * exp(-back * 40.0) * step(t, 0.97));
+    else if (front >= 0.0) colour = mix(colour, newAt(v_uv) * (1.0 + 0.6 * exp(-front * 30.0)), shown);
+    frag = vec4(colour, 1.0);
+}
+)glsl";
+inline constexpr const char* kSnapDust = R"glsl(void hide() { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); }
+void main() {
+    gl_PointSize = 1.0;  // (before any return, see above)
+    v_uv = vec2(0.0);
+    v_colour = vec4(0.0);
+    float t = u_progress, k, alpha, size;
+    int count = GRID.x * GRID.y, i = gl_VertexID % count;
+    bool fresh = gl_VertexID >= count;
+    ivec2 cell = ivec2(i % GRID.x, i / GRID.x), flake = cell / 6;
+    uint id = uint(i) + (fresh ? 7919u : 0u), piece = uint(flake.y * 160 + flake.x) + 700001u;
+    vec2 p = (vec2(cell) + 0.5) / vec2(GRID), at;
+    float h = rnd(id, 1u), h2 = rnd(id, 2u), h3 = rnd(id, 3u), c = rnd(piece, 1u), c2 = rnd(piece, 2u), c3 = rnd(piece, 3u);
+    vec3 colour;
+    if (!fresh) {
+        bool subject = cutOld(p) > 0.35;
+        if (u_style == 4 && !subject) { hide(); return; }
+        k = (t - crumbles(p, subject)) / (0.20 + 0.16 * c3);
+        if (k <= 0.0 || k >= 1.0 || h > 1.5 - k) { hide(); return; }
+        // A flake comes loose, turns, and falls apart while the wind takes it.
+        vec2 middle = (vec2(flake) + 0.5) * 6.0 / vec2(GRID), d = (p - middle) * wide();
+        float a = (c - 0.5) * 7.0 * k;
+        d = mat2(cos(a), sin(a), -sin(a), cos(a)) * d * (1.0 + 2.5 * k * k);
+        vec2 wind = vec2(0.40 + 0.35 * c2, -0.10 - 0.30 * c) * pow(k, 1.7);
+        wind += vec2(sin(k * 5.0 + c * 6.3 + p.y * 9.0), cos(k * 4.0 + p.x * 11.0 + c2 * 3.0)) * 0.05 * k + (vec2(h2, h3) - 0.5) * 0.12 * k * k;
+        at = middle + (d + wind) / wide();
+        colour = oldAt(p);
+        colour = mix(colour, ash(colour), min(1.0, 0.45 + k));
+        alpha = 1.0 - smoothstep(0.5, 1.0, k);
+        size = mix(1.25, 0.8, k);
+    } else {
+        if (u_style == 3) { hide(); return; }
+        bool subject = cut(p) > 0.5;
+        float end = subject ? forms(p) : arrives(p), lasts = subject ? 0.16 + 0.10 * h : 0.05 + 0.04 * h;
+        k = (t - end + lasts) / lasts;
+        if (k <= 0.0 || k >= 1.0) { hide(); return; }
+        // The new subject comes out of the dust of the old one; its background is blown in from the side.
+        vec2 from = subject ? u_old.xy + vec2(0.10 + 0.22 * (c2 - 0.3), -0.10 + 0.30 * (c - 0.5)) + (vec2(h2, h3) - 0.5) * vec2(0.24, 0.34) + (p - u_subject.xy) * 0.25
+                            : p - vec2(0.05 + 0.10 * h2, (h3 - 0.5) * 0.06);
+        at = mix(from, p, easeOut(k)) + vec2(sin(k * 6.0 + c * 6.3), cos(k * 5.0 + c2 * 6.3)) / wide() * 0.04 * sin(PI * k);
+        colour = newAt(p);
+        colour = mix(ash(colour), colour * 1.15, smoothstep(0.35, 1.0, k));
+        alpha = smoothstep(0.0, 0.3, k);
+        size = 1.05;
+    }
+    v_colour = vec4(colour, alpha);
+    gl_PointSize = clamp(max(u_res.x / float(GRID.x), u_res.y / float(GRID.y)) * size, 1.0, 16.0);
+    gl_Position = vec4(at.x * 2.0 - 1.0, 1.0 - at.y * 2.0, 0.0, 1.0);
+}
+)glsl";
+
+// mask, title: it cannot play without. depth: it is nicer with. No source: the relief and the grains above, in that style; otherwise a shader for the whole
+// screen. dust: with grains of its own over that, and with the cut-out of the old picture.
+struct Subject { const char* name; int minMs; const char* fallback; bool mask, title, depth; int style; const char* source; const char* dust = nullptr; };
 inline constexpr Subject kSubjects[] = {
     {"sand-sculpt", 2800, "sand-bloom", true, false, true, 0, nullptr},
+    {"snap", 2800, "snap", false, false, false, 3, kSnapBase, kSnapDust},
+    {"snap-form", 3200, "snap", true, false, false, 4, kSnapBase, kSnapDust},
     {"spelled-out", 3400, "sand-sculpt", true, true, true, 1, nullptr},
     {"papercut", 2700, "photo-cutout", true, false, false, -1, R"glsl(
 // The new subject is stuck on with a white paper edge, the old picture is torn into strips that are pulled away, then the paper is gone.
@@ -546,21 +675,23 @@ inline std::string_view playable(std::string_view kind, bool mask, bool title) {
     return kind;
 }
 inline std::string subjectFragment(const Subject& s) {
+    if (s.dust) return effectFragment((std::string(kSubjectPrelude) + kSnap).c_str(), s.source);
     return s.source ? effectFragment(kSubjectPrelude, s.source) : effectFragment((std::string(kSubjectPrelude) + kSubjectTimes).c_str(), kSubjectGrainBase);
 }
-inline std::string subjectVertex(const char* extra, const char* source) {
+inline std::string subjectVertex(const char* extra, const char* source, const char* shared = kSubjectTimes) {
     return std::string("#version 300 es\nprecision highp float;\nprecision highp int;\nuniform sampler2D u_tex_old;\nuniform sampler2D u_tex_new;\nuniform float u_progress;\n"
-                       "uniform vec2 u_res;\nuniform int u_style;\nuniform vec3 u_accent;\nout vec2 v_uv;\n") + extra + kSubjectPrelude + kSubjectTimes + source;
+                       "uniform vec2 u_res;\nuniform int u_style;\nuniform vec3 u_accent;\nout vec2 v_uv;\n") + extra + kSubjectPrelude + shared + source;
 }
 inline std::string subjectGrainVertex() { return subjectVertex("out vec4 v_colour;\n", kSubjectGrainVertex); }
+inline std::string subjectDustVertex(const Subject& s) { return subjectVertex("out vec4 v_colour;\n", s.dust, kSnap); }
 inline std::string subjectGrainFragment() { return effectFragment("", kSubjectGrainFragment, true); }
 inline std::string reliefVertex() { return subjectVertex("", kReliefVertex); }
 inline std::string reliefFragment() { return effectFragment((std::string(kSubjectPrelude) + kSubjectTimes).c_str(), kReliefFragment, true); }
-// What to draw at a moment, in this order: the old picture's grains, the relief (kReliefVertices, two layers), the new picture's grains.
+// What to draw at a moment, in this order: the old picture's grains, the relief (kReliefVertices, two layers; not with dust), the new picture's grains.
 inline constexpr int kSubjectGrains = 960 * 540, kReliefVertices = 192 * 108 * 6;
 struct SubjectParts { bool old, fresh; };
 inline SubjectParts subjectParts(const Subject& s, float t) {
-    constexpr float gone[] = {0.54f, 0.36f, 0.f}, from[] = {0.28f, 0.14f, 0.f};
+    constexpr float gone[] = {0.54f, 0.36f, 0.f, 0.99f, 0.79f}, from[] = {0.28f, 0.14f, 0.f, 1.f, 0.14f};
     return {t > 0 && t < gone[s.style], t > from[s.style] && t < 0.99f};
 }
 

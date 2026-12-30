@@ -66,8 +66,8 @@ private:
     EglRenderer& renderer_;
     wl_egl_window* window_ = nullptr;
     EGLSurface surface_ = EGL_NO_SURFACE;
-    GLuint textures_[5]{};  // old, new, cut-out, title, depth
-    float titleBox_[4]{}, place_[4]{};  // place: subjectPlace()
+    GLuint textures_[6]{};  // old, new, cut-out, title, depth, cut-out of the old one
+    float titleBox_[4]{}, place_[4]{}, placeOld_[4]{};  // subjectPlace(), subjectSpread()
     const Subject* subject_ = nullptr;
     int width_ = 0, height_ = 0;
     int mode_ = 0, logicalWidth_ = 0, logicalHeight_ = 0;

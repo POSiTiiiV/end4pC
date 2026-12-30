@@ -67,7 +67,9 @@ void previewPlay() {
     const float tint[3] = {static_cast<float>(accent.r), static_cast<float>(accent.g), static_cast<float>(accent.b)};
     p.renderer = std::make_unique<wallpaper::EglRenderer>(g.display);
     p.surface = wl_compositor_create_surface(g.compositor);
-    p.transition = p.renderer->begin(p.surface, p.pics[0].pic, p.pics[1].pic, p.kind, kTransW, kTransH, tint, p.pics[1].art);
+    wallpaper::SubjectArt art = p.pics[1].art;
+    art.old = p.pics[0].art.mask;
+    p.transition = p.renderer->begin(p.surface, p.pics[0].pic, p.pics[1].pic, p.kind, kTransW, kTransH, tint, art);
 #endif
     p.start = p.next = Clock::now();
     p.playing = true;

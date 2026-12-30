@@ -282,10 +282,12 @@ std::unique_ptr<EglTransition> EglRenderer::begin(wl_surface* surface, cairo_sur
             fade->style_ = s->style;
             std::copy(art.titleBox, art.titleBox + 4, fade->titleBox_);
             fade->effect_ = linkProgram(kEffectVertex, subjectFragment(*s).c_str());
+            if (s->dust && !(fade->grains_ = linkProgram(subjectDustVertex(*s).c_str(), subjectGrainFragment().c_str()))) return nullptr;
             if (!s->source && (!(fade->grains_ = linkProgram(subjectGrainVertex().c_str(), subjectGrainFragment().c_str())) ||
                                !(fade->relief_ = linkProgram(reliefVertex().c_str(), reliefFragment().c_str())))) return nullptr;
             const auto pixels = [&](cairo_surface_t* p) { return p && compatibleImage(p, w, h) ? (cairo_surface_flush(p), cairo_image_surface_get_data(p)) : nullptr; };
             subjectPlace(pixels(art.mask), pixels(art.depth), w, h, cairo_image_surface_get_stride(from), fade->place_);
+            subjectSpread(pixels(art.old), w, h, cairo_image_surface_get_stride(from), fade->placeOld_);
         }
         for (const Effect& e : kEffects)
             if (kind == e.name) fade->effect_ = linkProgram(kEffectVertex, effectFragment(e.prelude, e.source).c_str());
@@ -309,8 +311,8 @@ std::unique_ptr<EglTransition> EglRenderer::begin(wl_surface* surface, cairo_sur
     }
     // Who paints sets the cadence (Player, or a timer).
     eglSwapInterval(display_, 0);
-    cairo_surface_t* sources[]{from, to, art.mask, art.title, art.depth};
-    const int count = panel ? 1 : fade->subject_ ? 5 : 2;
+    cairo_surface_t* sources[]{from, to, art.mask, art.title, art.depth, art.old};
+    const int count = panel ? 1 : fade->subject_ ? 6 : 2;
     glGenTextures(count, fade->textures_);
     for (int i = 0; i < count; ++i) {
         const bool have = sources[i] && compatibleImage(sources[i], w, h);
@@ -347,7 +349,7 @@ std::unique_ptr<EglTransition> EglRenderer::begin(wl_surface* surface, cairo_sur
 EglTransition::~EglTransition() {
     if (surface_ != EGL_NO_SURFACE) {
         if ((textures_[0] || textures_[1] || effect_ || grains_) && eglMakeCurrent(renderer_.display_, surface_, surface_, renderer_.context_)) {
-            glDeleteTextures(5, textures_);
+            glDeleteTextures(6, textures_);
             glDeleteProgram(effect_);
             glDeleteProgram(grains_);
             glDeleteProgram(relief_);
@@ -396,6 +398,8 @@ bool EglTransition::paintEffect(float progress) {
         glUniform1i(glGetUniformLocation(program, "u_depth"), 4);
         glUniform4fv(glGetUniformLocation(program, "u_titleBox"), 1, titleBox_);
         glUniform4fv(glGetUniformLocation(program, "u_subject"), 1, place_);
+        glUniform1i(glGetUniformLocation(program, "u_maskOld"), 5);
+        glUniform4fv(glGetUniformLocation(program, "u_old"), 1, placeOld_);
     };
     glBindFramebuffer(GL_FRAMEBUFFER, canvasFrame_);
     glClearColor(0, 0, 0, 1);
@@ -437,7 +441,12 @@ bool EglTransition::paintEffect(float progress) {
         use(grains_);
         glEnable(GL_BLEND);
         glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
-        glDrawArrays(GL_POINTS, newOnly ? kGrains : 0, oldOnly || newOnly ? kGrains : 2 * kGrains);
+        if (subject_) {
+            const SubjectParts parts = subjectParts(*subject_, progress);
+            if (parts.old) glDrawArrays(GL_POINTS, 0, kSubjectGrains);
+            if (parts.fresh) glDrawArrays(GL_POINTS, kSubjectGrains, kSubjectGrains);
+        }
+        else glDrawArrays(GL_POINTS, newOnly ? kGrains : 0, oldOnly || newOnly ? kGrains : 2 * kGrains);
         glDisable(GL_BLEND);
     }
     return glGetError() == GL_NO_ERROR;
@@ -464,7 +473,7 @@ bool EglTransition::finish(cairo_surface_t* into) {
 bool EglTransition::draw(float progress) {
     if (!eglMakeCurrent(renderer_.display_, surface_, surface_, renderer_.context_)) return false;
     glViewport(0, 0, width_, height_);
-    for (int i = 0; i < (subject_ ? 5 : 2); ++i) {
+    for (int i = 0; i < (subject_ ? 6 : 2); ++i) {
         glActiveTexture(GL_TEXTURE0 + i);
         glBindTexture(GL_TEXTURE_2D, textures_[i]);
     }
