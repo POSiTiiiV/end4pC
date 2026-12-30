@@ -121,8 +121,8 @@ inter-font
 # --- accessibility and search: the on-screen keyboard (wtype), text recognition (tesseract), "Find song" (songrec), file search in the launcher (fd), alarm sounds
 wtype
 tesseract
-songrec
 tesseract-data-eng
+songrec
 qrencode
 zxing-cpp
 udisks2
