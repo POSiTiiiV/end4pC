@@ -671,7 +671,7 @@ std::vector<Page> makePages() {
         {Toggle, "recordEditorCompatible", "Editor-friendly recordings", "Fix MP4 timing after recording so video editors such as Kdenlive can import the clip directly. Requires FFmpeg and a fixed recording frame rate. Audio and video are copied without re-encoding."},
         {Text, "recordDir", "Recordings folder", "Where screen recordings are saved. Empty: Videos."},
         {Toggle, "recordDesktop", "Record the computer's sound", "Include what the speakers play (music, a video, a call) in screen recordings. It can also be switched before recording starts."},
-        {Toggle, "recordAudio", "Record the microphone", "Include your voice in screen recordings. With both on, the two are mixed."},
+        {Toggle, "recordAudio", "Record the microphone", "Include your voice in screen recordings. With both on, the two are mixed. It can also be switched before recording starts."},
         {Toggle, "doNotDisturb", "Do not disturb", "Keep notifications in the panel without showing popups."},
         {Slider, "notificationTimeout", "Popup time", "How long a popup stays on screen.", {}, 1000, 10000, 500, "ms"},
         {Choice, "notificationPosition", "Popup position", "Where the notification popups appear.",
