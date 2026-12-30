@@ -189,6 +189,7 @@ if 'fil3s' in apps
   executable('end4pC-fil3s', 'src/files/fil3s.cpp', generated,
     dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, gio],
     install: false)
+  test('files-drives', executable('files-drives-test', 'tests/files/test_drives.cpp', dependencies: [gio, threads], install: false), timeout: 30)
   test('files-git', executable('files-git-test', 'tests/files/test_git.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 
   # The file chooser of the system (src/portal_chooser.c): xdg-desktop-portal asks it for the dialogs of other programs and it opens Fil3s in --pick mode.

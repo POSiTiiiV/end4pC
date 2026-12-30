@@ -1155,6 +1155,7 @@ struct PrivacyBar {
 struct DrivesBar {
     std::vector<DriveInfo> list;
     std::set<std::string> ejecting;
+    std::map<std::string, std::pair<std::string, std::chrono::steady_clock::time_point>> reportedUnmounts;
     bool primed = false;
     bool watching = false;
     long long stamp = 0;
