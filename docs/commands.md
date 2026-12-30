@@ -105,6 +105,7 @@ All take `toggle` (the default), `open` or `close` unless noted.
 | Command | Does |
 |---|---|
 | `translate` | Translate the text on the screen. It is read on this computer (the first time that downloads 45 MB); only the text goes to Google Translate. Again or Esc closes |
+| `song [desktop\|mic]` | Find out which song is playing, with Shazam: it listens to the computer's own sound, or to the microphone. Again or Esc closes. Needs `songrec` |
 | `screenshot [region\|screen\|window\|edit]` | Take a screenshot (default: `region`, with annotations) |
 | `screenshot ocr` | Select an area and copy its text (needs `tesseract`) |
 | `screenshot lens` | Send the selected image to Google Lens using your default browser. This uses an undocumented Google endpoint that may change |

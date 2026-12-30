@@ -5,7 +5,7 @@ constexpr CtTile kCtTiles[] = {
     {"wifi", true, "wi-fi-router", "Wi-Fi"}, {"bluetooth", true, "bluetooth", "Bluetooth"}, {"power", true, "bolt", "Power profile"}, {"dnd", false, "bell-off", "Do not disturb"},
     {"night", false, "moon-stars", "Night light"}, {"dark", false, "moon", "Dark theme"}, {"awake", false, "cup-hot", "Keep awake"}, {"mic", false, "microphone", "Mute mic"},
     {"record", false, "videocamera-record", "Record"}, {"screenshot", false, "camera", "Screenshot"}, {"picker", false, "pipette", "Pick colour"}, {"keyboard", false, "keyboard", "Keyboard"},
-    {"game", false, "gamepad", "Game overlay"}};
+    {"game", false, "gamepad", "Game overlay"}, {"song", false, "music-notes", "Find song"}, {"translate", false, "text-square", "Translate"}};
 constexpr int kCtCount = static_cast<int>(std::size(kCtTiles));
 struct CtState { std::string sub; const char* icon = nullptr; bool on = false, here = true; };
 struct DashCt {
@@ -22,7 +22,7 @@ struct DashCt {
 };
 DashCt g_dashCt;
 enum { kCtBright = 1, kCtVol = 2, kCtMute = 3, kCtLock = 5, kCtLogout = 6, kCtPower = 7, kCtEdit = 8, kCtTile = 20, kCtSeg = 50, kCtRow = 100, kCtAppMute = 400, kCtAppVol = 700 };
-constexpr double kCtW = 828, kCtH = 360, kCtLeft = 476, kCtCell = 113, kCtRowH = 70, kCtGap = 8, kCtRightX = kCtLeft + 16, kCtRightW = kCtW - kCtRightX, kCtListY = 188;
+constexpr double kCtW = 828, kCtH = 438, kCtLeft = 476, kCtCell = 113, kCtRowH = 70, kCtGap = 8, kCtRightX = kCtLeft + 16, kCtRightW = kCtW - kCtRightX, kCtListY = 188;
 std::string ctFile() { return stateDir() + "/dash-tiles.txt"; }
 
 // "wifi,-dnd,...": the order, a "-" hides. What it does not name comes after, so a new tile shows up.
@@ -371,8 +371,12 @@ void ctTileClick(App& app, int tile, double x) {
     else if (id == "keyboard") quickAction(app, kQaOsk);
     else if (id == "record" && app.recording) { quickAction(app, kQaRecord); drawAll(app); }
     else {  // these need the screen without the card
+        const bool wasOpen = app.ic.open();
         closeIslandCard(app);
+        if (wasOpen && (id == "translate" || id == "screenshot" || id == "record")) { wl_display_flush(app.display); usleep(260000); }  // (they take a picture: the card has to be gone from the screen)
         if (id == "game") toggleGame(app);
+        else if (id == "song") openFindSong(app, false);
+        else if (id == "translate") openTranslate(app);
         else quickAction(app, id == "record" ? kQaRecord : id == "screenshot" ? kQaScreenshot : kQaPicker);
     }
 }
@@ -461,7 +465,7 @@ const DashTab kDashControls{"controls", "tuning", "Controls", kCtW, kCtH, dashCo
 
 // ---- The same switches in the launcher
 constexpr const char* kCtWords[kCtCount] = {"wifi wlan internet", "bluetooth bt", "power profile performance balanced", "do not disturb dnd silent", "night light blue", "dark light mode theme",
-    "keep awake caffeine sleep", "mute mic microphone", "record screen recording", "screenshot", "pick color colour picker", "keyboard onscreen", "game overlay"};
+    "keep awake caffeine sleep", "mute mic microphone", "record screen recording", "screenshot", "pick color colour picker", "keyboard onscreen", "game overlay", "find song what is playing music recognize recognise identify shazam", "translate screen translator text"};
 std::vector<ControlHit> controlRows(App& app, const std::string& query) {
     static std::chrono::steady_clock::time_point asked{};
     std::string q;
@@ -482,7 +486,7 @@ std::vector<ControlHit> controlRows(App& app, const std::string& query) {
         }
         if (begun < typed.size()) continue;
         const std::string id = kCtTiles[i].id;
-        const bool action = id == "record" || id == "screenshot" || id == "picker" || id == "game" || id == "keyboard";
+        const bool action = id == "record" || id == "screenshot" || id == "picker" || id == "game" || id == "keyboard" || id == "song" || id == "translate";
         if (out.empty() && std::chrono::steady_clock::now() - asked > std::chrono::seconds(6)) {  // (nobody looked lately: ask how things are)
             asked = std::chrono::steady_clock::now();
             dashControlsShow(app, true);

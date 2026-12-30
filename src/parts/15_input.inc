@@ -133,6 +133,8 @@ void onPointerEnter(void* d, wl_pointer*, uint32_t serial, wl_surface* surface, 
     app->onQr = app->qr.surface && surface == app->qr.surface;
     g_cheat.over = g_cheat.surface && surface == g_cheat.surface;
     g_trans.over = g_trans.surface && surface == g_trans.surface;
+    g_find.over = g_find.surface && surface == g_find.surface;
+    if (g_find.over) { app->pointerX = wl_fixed_to_double(x); app->pointerY = wl_fixed_to_double(y); findSongMotion(*app); }
     if (g_trans.over) { app->pointerX = wl_fixed_to_double(x); app->pointerY = wl_fixed_to_double(y); }
     g_te.over = g_te.surface && surface == g_te.surface;
     app->onConfirm = app->confirm.surface && surface == app->confirm.surface;
@@ -236,6 +238,7 @@ void onPointerLeave(void* d, wl_pointer*, uint32_t, wl_surface*) {
     }
     if (app->onIsland) { app->onIsland = false; app->ic.hover = -1; drawIslandCard(*app); }
     g_cheat.over = g_trans.over = g_trans.drag = false;
+    if (g_find.over) { g_find.over = false; g_find.hover = -1; drawFindSong(*app); }
     if (g_te.over) { g_te.over = false; g_te.hover = -1; tileEditTouch(*app); }
     if (app->onQr) { app->onQr = false; app->qr.hover = -1; drawQrCard(*app); }
     if (app->onCf) { app->onCf = false; app->cf.hover = -1; drawConflicts(*app); }
@@ -399,6 +402,7 @@ void onPointerMotion(void* d, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y)
         return;
     }
     if (g_te.over) { app->pointerX = wl_fixed_to_double(x); app->pointerY = wl_fixed_to_double(y); tileEditMotion(*app); return; }
+    if (g_find.over) { app->pointerX = wl_fixed_to_double(x); app->pointerY = wl_fixed_to_double(y); findSongMotion(*app); return; }
     if (g_trans.over) { translateMotion(*app, wl_fixed_to_double(x), wl_fixed_to_double(y)); return; }
     if (g_cheat.over) { app->pointerX = wl_fixed_to_double(x); app->pointerY = wl_fixed_to_double(y); return; }
     if (app->onQr) {
@@ -520,6 +524,7 @@ void onPointerButton(void* d, wl_pointer*, uint32_t serial, uint32_t, uint32_t b
     if (app->onFq) { fqButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
     if (app->onConfirm) { confirmButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
     if (g_te.over) { tileEditButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
+    if (g_find.over) { if (button == 0x110 && state == WL_POINTER_BUTTON_STATE_PRESSED) findSongClick(*app); return; }
     if (g_trans.over) { g_trans.drag = state == WL_POINTER_BUTTON_STATE_PRESSED; return; }
     if (g_cheat.over) { if (state == WL_POINTER_BUTTON_STATE_PRESSED && !g_cheat.card.contains(app->pointerX, app->pointerY)) closeCheatsheet(); return; }
     if (app->onQr) { qrButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
@@ -874,6 +879,7 @@ void onKbKey(void* d, wl_keyboard*, uint32_t, uint32_t, uint32_t rawKey, uint32_
     }
     if (key == kKeyEsc && app->confirm.surface) { closeConfirmCard(*app); return; }
     if (key == kKeyEsc && app->qr.surface) { closeQrCard(*app); return; }
+    if (key == kKeyEsc && g_find.surface) { closeFindSong(); return; }
     if (key != kKeyEsc && gameNotesFocused(*app)) {
         if (gameNotesKey(*app, key) && launcherRepeatable(key) && app->kbRate > 0) {
             app->repeatKey = key;

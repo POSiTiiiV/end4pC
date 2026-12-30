@@ -504,6 +504,10 @@ void handleClient(App& app, int listenFd) {
         reply = err.empty() ? (app.cfg.widgetsLocked ? "locked" : "unlocked") : err;
         }
     }
+    else if (cmd == "song" || cmd == "song desktop" || cmd == "song mic") {
+        if (g_find.surface && cmd == "song") closeFindSong(); else openFindSong(app, cmd == "song mic");
+        reply = g_find.surface ? "open" : "closed";
+    }
     else if (cmd == "translate") {
         if (g_trans.surface) closeTranslate(); else openTranslate(app);
         reply = g_trans.surface ? "open" : "closed";

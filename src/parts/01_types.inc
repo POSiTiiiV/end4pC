@@ -2181,6 +2181,8 @@ bool drivesIconPressed(const App& app);
 void oskDragOther(App& app, double x, double y);
 void gameOutputResized(const Bar& bar);
 void toggleGame(App& app);
+void openFindSong(App& app, bool mic);  // (14zg_find_song.inc)
+void openTranslate(App& app);  // (14ze_translate.inc)
 void openGame(App& app);
 void retractGame(App& app);
 void closeGameNow(App& app, bool reopening = false);
