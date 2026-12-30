@@ -286,22 +286,26 @@ void prepareWallpapersTick(const App& app, std::chrono::steady_clock::time_point
 }
 
 // On its own thread. A cut-out that is still being made gets a few seconds; then something else plays, and it is there the next time.
-void loadSubjectArt(WpJob& job, bool title, bool depth) {
+void loadSubjectArt(WpJob& job, bool title, bool depth, const std::string& fromPath, const std::string& fromCut) {
     if (const std::string name = title ? wallpaper::pictureTitle(job.toPath) : ""; !name.empty())
         job.art.title = renderPictureTitle(name, job.w, job.h, job.scale, job.art.titleBox);
-    if (job.cutout.empty()) return;
-    for (int i = 0; i < 200 && access(job.cutout.c_str(), F_OK) != 0; i++) std::this_thread::sleep_for(std::chrono::milliseconds(40));
-    const auto load = [&](const std::string& file) -> cairo_surface_t* {
+    for (int i = 0; i < 200; i++) {
+        if ((job.cutout.empty() || access(job.cutout.c_str(), F_OK) == 0) && (fromCut.empty() || access(fromCut.c_str(), F_OK) == 0)) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    }
+    const auto load = [&](const std::string& file, const std::string& of) -> cairo_surface_t* {
         if (!fileHasContent(file)) return nullptr;
         cairo_surface_t* s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, hidpi::bufferExtent(job.w, job.scale), hidpi::bufferExtent(job.h, job.scale));
         cairo_surface_set_device_scale(s, job.scale, job.scale);
         cairo_t* cr = mkcr(s);
-        paintWallpaperCover(cr, job.toPath, job.w, job.h, file);
+        paintWallpaperCover(cr, of, job.w, job.h, file);
         cairo_destroy(cr);
         return s;
     };
-    job.art.mask = load(job.cutout);
-    if (depth) job.art.depth = load(depthFile(job.cutout));
+    if (!fromCut.empty()) job.art.old = load(fromCut, fromPath);
+    if (job.cutout.empty()) return;
+    job.art.mask = load(job.cutout, job.toPath);
+    if (depth) job.art.depth = load(depthFile(job.cutout), job.toPath);
 }
 
 std::string wallpaperTransitionKind(const App& app, const std::string& path) {
@@ -343,8 +347,9 @@ void transitionWallpaperOnBar(App& app, Bar& bar, const std::string& fromPath, c
         if (!job->toCollage.on && !job->cwp.on) job->cutout = requestCutout(toPath);
         if (!s->mask && access(job->cutout.c_str(), F_OK) != 0) job->cutout.clear();  // (it is nicer with one, but does not wait for it)
         job->pending++;
-        std::thread([job, title = s->title || s->name == std::string_view("cover"), depth = s->depth] {
-            loadSubjectArt(*job, title, depth);
+        const std::string fromCut = s->dust && !job->fromCollage.on && !job->cwp.on ? requestCutout(fromPath) : "";
+        std::thread([job, title = s->title || s->name == std::string_view("cover"), depth = s->depth, fromPath, fromCut] {
+            loadSubjectArt(*job, title, depth, fromPath, fromCut);
             job->pending--;
             job->pending.notify_all();
             (void)!write(g_wpWakeWrite, "x", 1);

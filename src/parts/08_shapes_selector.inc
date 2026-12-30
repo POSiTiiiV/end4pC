@@ -189,7 +189,7 @@ std::string cachedPicture(const std::string& src, const char* ending) {
     return (c ? std::string(c) : homeDir() + "/.cache") + "/end4pC/thumbs/" + name;
 }
 std::string thumbCachePath(const std::string& src) { return cachedPicture(src, ".whole.png"); }
-std::string heroCachePath(const std::string& src) { return cachedPicture(src, ".hero.png"); }
+std::string heroCachePath(const std::string& src) { return cachedPicture(src, ".hero.jpg"); }
 
 cairo_surface_t* loadPicture(const std::string& file) {
     if (file.size() > 4 && file.compare(file.size() - 4, 4, ".png") == 0) {  // (much quicker than the loaders of gdk-pixbuf)
@@ -280,9 +280,11 @@ void prepareThumbs(const std::string& dir, const std::string& videos, bool on) {
     if (!on) { std::remove(list.c_str()); return; }
     std::thread([dir, videos, list] {  // (thousands of files to look at)
         std::string missing;
-        for (const std::string& root : {dir, videos})
-            for (const std::string& f : collectWallpapersDeep(root))
-                if (const std::string to = thumbCachePath(f); access(to.c_str(), F_OK) != 0 && f.find_first_of("\n\t") == f.npos) missing += f + "\t" + to + "\n";
+        std::vector<std::string> files = collectWallpapersDeep(dir);
+        for (std::string& f : collectWallpapersDeep(videos)) files.push_back(std::move(f));
+        for (const auto place : {thumbCachePath, heroCachePath})  // (first all the small ones)
+            for (const std::string& f : files)
+                if (const std::string to = place(f); access(to.c_str(), F_OK) != 0 && f.find_first_of("\n\t") == f.npos) missing += f + "\t" + to + "\n";
         if (missing.empty()) return;
         std::error_code error;
         std::filesystem::create_directories(std::filesystem::path(list).parent_path(), error);
@@ -299,19 +301,18 @@ void startThumbJobs(App& app) {
     while (sel.inflight < 3 && !sel.jobs.empty() && g_thumbWrite >= 0) {
         // What is on the screen goes before what was scrolled past.
         auto next = std::find_if(sel.jobs.begin(), sel.jobs.end(), [&](const auto& j) {
-            return j.second.ends_with(".hero.png") || std::find(sel.files.begin() + seen, sel.files.begin() + seenEnd, j.first) != sel.files.begin() + seenEnd;
+            return j.second.ends_with(".hero.jpg") || std::find(sel.files.begin() + seen, sel.files.begin() + seenEnd, j.first) != sel.files.begin() + seenEnd;
         });
         if (next == sel.jobs.end()) next = sel.jobs.begin();
         const auto job = *next;
         sel.jobs.erase(next);
-        const bool hero = job.second.size() > 9 && job.second.compare(job.second.size() - 9, 9, ".hero.png") == 0;
         const std::string script = scriptPath("thumb.sh");
         if (fork() == 0) {
             childSignalReset();
             dup2(g_thumbWrite, STDOUT_FILENO);
             int nul = open("/dev/null", O_RDWR);
             dup2(nul, STDERR_FILENO);
-            execl(script.c_str(), script.c_str(), job.first.c_str(), job.second.c_str(), hero ? "hero" : nullptr, nullptr);
+            execl(script.c_str(), script.c_str(), job.first.c_str(), job.second.c_str(), nullptr);
             _exit(127);
         }
         sel.inflight++;
@@ -898,8 +899,13 @@ void rebuildSelectorList(App& app) {
         sel.hoverTile = -1;
         return;
     }
-    for (const auto& p : base)
-        if (q.empty() || lowerCopy(isSetTile(p) ? p : baseName(p, false)).find(q) != std::string::npos) sel.files.push_back(p);
+    if (q.empty()) sel.files = base;
+    else {  // the words of the name and of its folders
+        std::vector<std::string> names;
+        const std::string root = expandHome(app.cfg.wallpaperDir) + "/";
+        for (const auto& p : base) names.push_back(p.starts_with(root) ? p.substr(root.size()) : isSetTile(p) ? p : baseName(p, false));
+        for (const size_t i : wordsearch::find(q, names)) sel.files.push_back(base[i]);
+    }
     sel.scrollRow = 0;
     sel.focusIdx = 0;
     sel.hoverTile = -1;
