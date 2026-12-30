@@ -514,6 +514,15 @@ double dmSpring(int id, double target) {
 
 void retractDesktopMenu(App& app);
 
+// The transitions offered in the menu: those that work everywhere, and the one in use when it is another.
+std::vector<std::string> menuTransitions(const App& app) {
+    const auto& simple = wallpaper::transitionKinds()[0].names;
+    std::vector<std::string> all = {"none"};
+    all.insert(all.end(), simple.begin(), simple.end());
+    all.push_back("random");
+    if (std::find(all.begin(), all.end(), app.cfg.wallpaperTransition) == all.end()) all.push_back(app.cfg.wallpaperTransition);
+    return all;
+}
 void drawDesktopMenu(App& app) {
     DesktopMenu& D = app.dmenu;
     if (!D.open() || !D.configured) return;
@@ -703,8 +712,8 @@ void drawDesktopMenu(App& app) {
             font("Sans 10");
             int rows = 1;
             double x = 0;
-            for (const char* t : {"None", "Fade", "Wipe", "Circle", "Slide", "Blinds", "Diamond", "Split", "Random"}) {
-                pango_layout_set_text(layout, t, -1);
+            for (const std::string& t : menuTransitions(app)) {
+                pango_layout_set_text(layout, wallpaper::transitionLabel(t).c_str(), -1);
                 int tw = 0, th = 0;
                 pango_layout_get_pixel_size(layout, &tw, &th);
                 const double cw = tw + 24;
@@ -832,11 +841,12 @@ void drawDesktopMenu(App& app) {
             else tipFor = &D.bubble;
         }
         label("Wallpaper transition");
-        chips({{300, "None"}, {301, "Fade"}, {302, "Wipe"}, {303, "Circle"}, {304, "Slide"}, {305, "Blinds"}, {306, "Diamond"}, {307, "Split"}, {308, "Random"}},
-              300 + (app.cfg.wallpaperTransition == "random" ? 8 : [&] {
-                  for (int i = 0; i < 8; i++) if (app.cfg.wallpaperTransition == kWallpaperTransitions[i]) return i;
-                  return 0;
-              }()));
+        {
+            const std::vector<std::string> all = menuTransitions(app);
+            std::vector<std::pair<int, std::string>> items;
+            for (const std::string& t : all) items.push_back({300 + static_cast<int>(items.size()), wallpaper::transitionLabel(t)});
+            chips(items, 300 + static_cast<int>(std::find(all.begin(), all.end(), app.cfg.wallpaperTransition) - all.begin()));
+        }
         y += 6;
         toggleRow(S.x + 8, y, S.w - 16, 500, "gallery", "Centered wallpaper", app.cfg.centeredWallpaper != 0);
         toggleRow(S.x + 8, y + kDmTogH + 2, S.w - 16, 501, "layers", "Multiple wallpapers", app.cfg.collage != 0);
@@ -1138,8 +1148,8 @@ void dmenuClick(App& app) {
             app.cfg.colorScheme = kSchemes[id - 200];
             saveConfig(app);
             applyTheme(app, app.wallpaper);
-        } else if (id >= 300 && id <= 308) {
-            app.cfg.wallpaperTransition = id == 308 ? "random" : kWallpaperTransitions[id - 300];
+        } else if (const auto all = menuTransitions(app); id >= 300 && id < 300 + static_cast<int>(all.size())) {
+            app.cfg.wallpaperTransition = all[id - 300];
             saveConfig(app);
         }
         drawDesktopMenu(app);

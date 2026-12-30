@@ -233,7 +233,7 @@ void drawLinkSlider(cairo_t* cr, const Row& r, int i, double oy, bool live) {
     const Rect tr = sliderTrack(rl);
     if (live) g.hits.push_back({{tr.x - 6, rl.ctrl.y, tr.w + 12, rl.ctrl.h}, i, -1, Slider});
     const int at = static_cast<int>(g.hits.size()) - 1;
-    drawSlider(cr, r, rl, oy, live && g.hoverHit == at, live && g.dragHit == at, false);
+    drawSlider(cr, r, rl, oy, live && g.hoverHit == at, live && g.dragHit == at);
     cairo_pop_group_to_source(cr);
     cairo_paint_with_alpha(cr, e);
 }

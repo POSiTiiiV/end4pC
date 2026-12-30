@@ -466,7 +466,7 @@ Config sanitized(Config c) {
     if (std::find(kSchemes.begin(), kSchemes.end(), c.colorScheme) == kSchemes.end()) c.colorScheme = "scheme-neutral";
     if (c.wallpaperDir.empty()) c.wallpaperDir = "~/Pictures/Wallpapers";
     if (c.videoDir.empty()) c.videoDir = "~/Pictures/Videos";
-    if (!validWallpaperTransition(c.wallpaperTransition)) c.wallpaperTransition = "fade";
+    if (!wallpaper::validTransition(c.wallpaperTransition)) c.wallpaperTransition = "fade";
     if (c.selectorFolders != "first" && c.selectorFolders != "last") c.selectorFolders = "sidebar";
     c.wallpaperTransitionMs = std::clamp(c.wallpaperTransitionMs, 100, 5000);
     for (const auto& o : kPickerNumbers) c.*o.value = std::clamp(c.*o.value, o.min, o.max);
@@ -1483,7 +1483,7 @@ std::string setConfig(App& app, const std::string& key, const std::string& value
         if (value.empty()) return "empty name";
         next.selectorShape = value;
     } else if (key == "wallpaperTransition") {
-        if (!validWallpaperTransition(value)) return "no such transition: Settings > Desktop > Wallpaper lists them";
+        if (!wallpaper::validTransition(value)) return "no such transition: Settings > Desktop > Wallpaper lists them";
         next.wallpaperTransition = value;
     } else if (key == "wallpaperDir") {
         if (value.empty()) return "empty path";

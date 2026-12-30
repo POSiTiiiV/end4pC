@@ -55,11 +55,7 @@ void previewPlay() {
     previewStop();
     Preview& p = g_preview;
     std::swap(p.pics[0], p.pics[1]);
-    p.kind = g.val["wallpaperTransition"];
-    if (p.kind == "random") {
-        const Opts all = wallpaperTransitions();
-        p.kind = all[2 + std::rand() % (all.size() - 2)].first;  // (after None and Random)
-    }
+    p.kind = wallpaper::pickTransition(g.val["wallpaperTransition"], p.pics[1].art.mask, p.pics[1].art.title);
     if (p.kind == "none") return;
     p.kind = std::string(wallpaper::playable(p.kind, p.pics[1].art.mask, p.pics[1].art.title));  // (what the shell would play too)
     p.ms = std::max(std::atoi(g.val["wallpaperTransitionMs"].c_str()), wallpaper::transitionMinMs(p.kind));

@@ -225,13 +225,9 @@ void loadSubjectArt(WpJob& job, bool title) {
 }
 
 std::string wallpaperTransitionKind(const App& app, const std::string& path) {
-    if (app.cfg.wallpaperTransition != "random") return app.cfg.wallpaperTransition;
-    std::vector<const char*> all(std::begin(kWallpaperTransitions) + 1, std::end(kWallpaperTransitions));
-    for (const auto& e : wallpaper::kEffects) all.push_back(e.name);
-    for (const auto& s : wallpaper::kSands) all.push_back(s.name);
-    const bool mask = fileHasContent(requestCutout(path)), title = !wallpaper::pictureTitle(path).empty();
-    for (const auto& s : wallpaper::kSubjects) if (wallpaper::playable(s.name, mask, title) == s.name) all.push_back(s.name);
-    return all[std::rand() % all.size()];
+    const std::string& set = app.cfg.wallpaperTransition;
+    if (!set.starts_with("random")) return set;
+    return wallpaper::pickTransition(set, fileHasContent(requestCutout(path)), !wallpaper::pictureTitle(path).empty());
 }
 
 void transitionWallpaperOnBar(App& app, Bar& bar, const std::string& fromPath, const std::string& toPath,

@@ -213,16 +213,10 @@ inline bool validGroupColor(const std::string& r) {
     return hexColorText(r);
 }
 inline bool validModuleList(const std::string& s) { return s.find_first_not_of("abcdefghijklmnopqrstuvwxyz,") == std::string::npos; }
-inline const char* const kWallpaperTransitions[] = {"none", "fade", "wipe", "circle", "slide", "blinds", "diamond", "split", "ripple", "dissolve", "glitch"};
 inline const char* const kLyricsProviders[] = {"auto", "lrclib", "betterlyrics", "netease", "kugou"};
 inline bool validLyricsProvider(const std::string& v) {
     for (const char* k : kLyricsProviders) if (v == k) return true;
     return false;
-}
-inline bool validWallpaperTransition(const std::string& v) {
-    if (v == "random") return true;
-    for (const char* k : kWallpaperTransitions) if (v == k) return true;
-    return wallpaper::transitionMinMs(v) >= 0;
 }
 
 struct Config {

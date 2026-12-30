@@ -1,5 +1,5 @@
 #include "wallpaper_egl.h"
-#include "wallpaper_subject.h"
+#include "wallpaper_kinds.h"
 
 #include <EGL/eglext.h>
 #include <algorithm>
@@ -222,7 +222,7 @@ bool EglRenderer::initializeProgram() {
     return true;
 }
 
-bool EglRenderer::gpuOnly(std::string_view kind) { return kind == "ripple" || kind == "dissolve" || kind == "glitch" || transitionMinMs(kind) >= 0; }
+bool EglRenderer::gpuOnly(std::string_view kind) { const TransitionKind* k = transitionKindOf(kind); return k && k->id != "simple"; }
 
 std::unique_ptr<EglTransition> EglRenderer::begin(wl_surface* surface, cairo_surface_t* from, cairo_surface_t* to, std::string_view kind, int logicalWidth, int logicalHeight, const float accent[3], const SubjectArt& art) {
     if (context_ == EGL_NO_CONTEXT || (programTried_ && !program_) || std::endian::native != std::endian::little)
