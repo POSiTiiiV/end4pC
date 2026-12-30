@@ -204,10 +204,54 @@ std::string requestCutout(const std::string& path) {
     struct stat st{};
     if (path.empty() || stat(path.c_str(), &st) != 0) return "";
     const std::string out = cutoutFile(path, st);
-    if (access(out.c_str(), F_OK) == 0) return out;
-    if (access((data + "/model.onnx").c_str(), F_OK) != 0) return "";
+    const bool there = access(out.c_str(), F_OK) == 0;
+    const std::string depth = out.substr(0, out.size() - 4) + "-depth.png";
+    if (there && (access(depth.c_str(), F_OK) == 0 || access((data + "/depth.onnx").c_str(), F_OK) != 0)) return out;
+    if (access((data + "/model.onnx").c_str(), F_OK) != 0) return there ? out : "";
     runDetached({"nice", "-n", "10", python.c_str(), "-I", script.c_str(), "cut", path.c_str(), out.c_str()});
     return out;
+}
+
+// The cut-outs of all the other wallpapers are made ahead, by one process with the lowest priority (`cutout.py all`: it waits for the charger and a quiet
+// computer by itself). It ends when nothing is missing, and with the shell; new wallpapers are looked for every half hour.
+void prepareWallpapersTick(const App& app, std::chrono::steady_clock::time_point now) {
+    static int fd = -1;  // its output, never written to: closed when it has ended
+    static pid_t pid = -1;
+    static std::string running;
+    static auto next = now + std::chrono::seconds(60);  // not while the session starts
+    const std::string dir = expandHome(app.cfg.wallpaperDir), videos = expandHome(app.cfg.videoDir), want = app.cfg.prepareWallpapers ? dir + "\n" + videos : "";
+    if (fd >= 0) {
+        char c;
+        if (read(fd, &c, 1) == 0) {
+            close(fd);
+            fd = -1;
+            next = running == want ? now + std::chrono::minutes(30) : now;
+        } else if (running != want && pid > 0) {
+            kill(pid, SIGTERM);
+            pid = -1;
+            running = "-";  // stopped, not finished: the next one need not wait
+        }
+        return;
+    }
+    if (want.empty()) { next = now; return; }
+    if (now < next) return;
+    next = now + std::chrono::seconds(5);
+    const std::string data = configDir() + "/cutout", python = data + "/venv/bin/python", script = scriptPath("cutout.py");
+    int p[2];
+    if (access((data + "/model.onnx").c_str(), F_OK) != 0 || pipe2(p, O_CLOEXEC | O_NONBLOCK) < 0) return;
+    const pid_t parent = getpid();
+    pid = fork();
+    if (pid == 0) {
+        childSignalReset();
+        if (prctl(PR_SET_PDEATHSIG, SIGTERM) < 0 || getppid() != parent) _exit(1);
+        dup2(p[1], STDOUT_FILENO);
+        execl(python.c_str(), python.c_str(), "-I", script.c_str(), "all", dir.c_str(), videos.c_str(), nullptr);
+        _exit(127);
+    }
+    close(p[1]);
+    if (pid < 0) { close(p[0]); return; }
+    fd = p[0];
+    running = want;
 }
 
 // On its own thread. A cut-out that is still being made gets a few seconds; then something else plays, and it is there the next time.

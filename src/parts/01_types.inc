@@ -341,6 +341,7 @@ struct Config {
     int wallpaperAuto = 0;
     int wallpaperAutoFavs = 0;
     int wallpaperAutoMin = 30;
+    int prepareWallpapers = 1;  // the Subject finder looks at all wallpapers ahead
     std::string worldClocks = "Australia/Sydney,Asia/Tokyo,Europe/London,America/New_York";
     std::string terminal = "kitty";
     std::string weatherCity;
