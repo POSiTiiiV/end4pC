@@ -454,6 +454,7 @@ std::vector<Page> makePages() {
         {Action, "groupLooksReset", "Widget looks", "Back to the looks the Separated style gives the widgets, undoing the ones picked from their popups in the bar.", {}, 0, 100, 1, "Reset"},
         {Toggle, "islandClick", "Expand island on click", "The island opens when you click it instead of when the pointer rests on it.", {}},
         {Choice, "barScreens", "Bar on screens", "Which screens get the bar. The other ones keep their wallpaper but have no bar.", {}},
+        {Toggle, "barAutoHide", "Auto-hide bar", "Reveal the bar by touching its screen edge or opening Search. The bar slides over windows without moving them.", {}},
         {Toggle, "barShadow", "Bar shadow", "A soft shadow under the bar, in every style. With the bar background off, the widgets keep their own shadow.", {}},
         {Toggle, "barBackground", "Bar background", "Turn it off to hide the bar's background: only the widgets stay, floating over the desktop.", {}},
         {Slider, "frame", "Screen frame", "Thickness of the black frame around the screen.", {}, 0, 12, 1, "px"},
@@ -1002,6 +1003,7 @@ void loadConfig() {
     g.val.insert({"lockAnimationPace", "snappy"});
     g.val.insert({"barSpacing", "4"});
     g.val.insert({"barShadow", "0"});
+    g.val.insert({"barAutoHide", "0"});
     g.val.insert({"dynamicIsland", "0"});
     g.val.insert({"islandClick", "0"});
     g.val.insert({"groupStyle", "free"});

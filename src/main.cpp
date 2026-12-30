@@ -757,6 +757,7 @@ int main(int argc, char** argv) {
         calWTick(app, before, timeoutMs);
         clockWTick(app, before, timeoutMs);
         dockWTick(app, before, timeoutMs);
+        barHideTick(app, before, timeoutMs);
         deskGlideTick(app, before, timeoutMs);
         userWTick(app, before, timeoutMs);
         identifyTick(before, timeoutMs);
