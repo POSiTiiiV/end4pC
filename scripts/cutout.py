@@ -228,8 +228,9 @@ def make(source, out, models):
     wanted = missing(out)
     if not wanted:
         return
-    from PIL import Image
+    from PIL import Image, ImageFile
 
+    ImageFile.LOAD_TRUNCATED_IMAGES = True  # a file without its last bytes is still a good picture, as for the shell
     out.parent.mkdir(parents=True, exist_ok=True)
     try:
         image = Image.open(source)

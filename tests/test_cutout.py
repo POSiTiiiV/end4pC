@@ -164,4 +164,21 @@ assert not cutout.on_battery()
 cutout.why_wait = lambda running: cutout.remove() and "" or ""
 assert cutout.prepare(str(walls), str(videos)) == 0 and asked() == [] and not cutout.DATA.exists() and not cutout.CACHE.exists()
 
+# a picture that lacks its last bytes is still read; what is no picture gets empty files
+try:
+    from PIL import Image
+except ImportError:
+    print("(no Pillow: the cut off picture was not tested)")
+else:
+    cutout.subject_of = cutout.depth_of = lambda image, models: __import__("numpy").full((4, 4), 200)
+    Image.effect_noise((640, 360), 80).convert("RGB").save(root / "whole.jpg", progressive=True)
+    (root / "short.jpg").write_bytes((root / "whole.jpg").read_bytes()[:-40])
+    (root / "text.jpg").write_bytes(b"no picture")
+    cutout.DATA.mkdir(parents=True, exist_ok=True)
+    cutout.MODEL.touch()
+    cutout.DEPTH.touch()
+    for name, full in (("short", True), ("text", False)):
+        cutout.make(str(root / f"{name}.jpg"), root / f"{name}.png", None)
+        assert all((file.stat().st_size > 0) == full for file in (root / f"{name}.png", root / f"{name}-depth.png")), name
+
 print("names, order, waiting, resume and broken files are right")
