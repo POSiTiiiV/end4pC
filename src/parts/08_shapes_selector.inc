@@ -2127,6 +2127,9 @@ void applyWallpaperDestination(App& app, const std::string& wallpaper, const Wal
     }
 }
 
+std::mutex g_stillLock;
+std::pair<std::string, std::string> g_stillMade;  // a video and its first frame ("": it cannot be read), from the thread
+std::string g_stillFor;                            // the video that waits for it
 void applyTheme(App& app, const std::string& wallpaper) {
     if (wallpaper.empty()) return;
     // Multiple wallpapers: the wallpaper is the picture of the starred tile (collageSync makes it that).
@@ -2141,17 +2144,47 @@ void applyTheme(App& app, const std::string& wallpaper) {
         return;
     }
     if (wallpaper != app.wallpaper) stopYoutube();  // (the same one again: only the colours change, the video plays on)
-    rememberWallpaper(app, wallpaper);
-    // A video: the shell paints and builds the palette from its first frame, mpvpaper plays the video over it. A picture stops any video.
-    std::string picture = wallpaper;
-    if (isVideoPath(wallpaper)) {
-        const std::string still = videoStill(wallpaper);
-        if (!still.empty()) picture = still;
+    g_stillFor = isVideoPath(wallpaper) ? wallpaper : "";
+    if (!g_stillFor.empty()) {  // its first frame, on a thread: it takes a moment the first time
+        std::thread([wallpaper] {
+            const std::string still = videoStill(wallpaper);
+            { const std::lock_guard lock(g_stillLock); g_stillMade = {wallpaper, still}; }
+            (void)!write(g_wpWakeWrite, "x", 1);
+        }).detach();
+        return;
     }
-    changeWallpaper(app, picture);
-    runPalette(app, picture, true);
-    app.videoPaused = false;  // (a new player is running)
-    videoWallpaper(isVideoPath(wallpaper) && picture != wallpaper ? "start" : "stop", wallpaper);
+    rememberWallpaper(app, wallpaper);
+    videoLeave(app, true);
+    changeWallpaper(app, wallpaper);
+    runPalette(app, wallpaper, true);
+}
+
+// The still of the video chosen in applyTheme is there. The shell paints it and builds the palette from it, and mpvpaper plays the video over it when the
+// transition has ended (videoStep).
+void collectVideoStill(App& app) {
+    std::pair<std::string, std::string> made;
+    { const std::lock_guard lock(g_stillLock); made.swap(g_stillMade); }
+    const auto& [video, still] = made;
+    if (video.empty() || video != g_stillFor) return;
+    g_stillFor.clear();
+    if (still.empty()) {
+        app.sel.onlineError = "This video could not be read.";
+        drawSelector(app);
+        return;
+    }
+    rememberWallpaper(app, video);
+    pid_t player = 0;
+    std::string playing;
+    std::getline(std::ifstream(videoRememberedPath()), playing);
+    const int fd = videoPlayer(player);
+    if (fd >= 0) close(fd);
+    if (fd < 0 || app.videoOld || still != app.wallpaper || playing != video) {  // (the same one again plays on)
+        videoLeave(app, false);
+        changeWallpaper(app, still);
+        app.videoNext = video;
+        std::ofstream(videoRememberedPath(), std::ios::trunc) << video << "\n";
+    }
+    runPalette(app, still, true);
 }
 
 void toggleFavourite(App& app, const std::string& path) {

@@ -1729,6 +1729,7 @@ double shapeMinRadius(const std::string& name) {
 // screen the wallpaper keeps the screen's full resolution (src/hidpi.h).
 // The fit picked for this wallpaper (scripts/wallpaper_fit.py writes it), else "auto".
 std::string wallpaperFitOf(const std::string& path) {
+    if (path.find("/end4pC/video-stills/") != std::string::npos) return "fill";  // (as the player of the video does)
     const char* home = std::getenv("HOME");
     std::ifstream f(std::string(home ? home : "") + "/.config/illogical-impulse/wallpaper_fit.json");
     const std::string all{std::istreambuf_iterator<char>(f), {}};
@@ -1746,14 +1747,24 @@ std::string wallpaperFitOf(const std::string& path) {
 // With a cut-out: that picture instead, exactly where `path` is.
 void paintWallpaperCover(cairo_t* cr, const std::string& path, int w, int h, const std::string& cutout = "") {
     int iw = 0, ih = 0;
-    if (path.empty() || !gdk_pixbuf_get_file_info(path.c_str(), &iw, &ih) || iw <= 0 || ih <= 0) return;
+    if (path.empty()) return;
+    // The picture itself is decoded once, at its full size: asking gdk-pixbuf for the size first takes as long as decoding it.
+    std::unique_ptr<GdkPixbuf, void (*)(void*)> full(cutout.empty() ? gdk_pixbuf_new_from_file(path.c_str(), nullptr) : nullptr, g_object_unref);
+    if (full) { iw = gdk_pixbuf_get_width(full.get()); ih = gdk_pixbuf_get_height(full.get()); }
+    else if (cutout.empty() || !gdk_pixbuf_get_file_info(path.c_str(), &iw, &ih)) return;
+    if (iw <= 0 || ih <= 0) return;
+    const auto scaled = [&](int dw, int dh) {
+        dw = std::max(1, dw);
+        dh = std::max(1, dh);
+        return full ? gdk_pixbuf_scale_simple(full.get(), dw, dh, GDK_INTERP_BILINEAR) : gdk_pixbuf_new_from_file_at_scale(cutout.c_str(), dw, dh, FALSE, nullptr);
+    };
     const double ds = hidpi::scaleOf(cr);
     const int pw = hidpi::bufferExtent(w, ds), ph = hidpi::bufferExtent(h, ds);
     const double cover = std::max(double(pw) / iw, double(ph) / ih), contain = std::min(double(pw) / iw, double(ph) / ih);
     std::string mode = wallpaperFitOf(path);
     if (mode == "auto") mode = 1.0 - contain / cover > 0.2 ? "fit" : "fill";
     auto draw = [&](int dw, int dh) {  // the picture at dw x dh pixels, centred
-        GdkPixbuf* pb = gdk_pixbuf_new_from_file_at_scale((cutout.empty() ? path : cutout).c_str(), std::max(1, dw), std::max(1, dh), FALSE, nullptr);
+        GdkPixbuf* pb = scaled(dw, dh);
         if (!pb) return;
         cairo_surface_t* img = surfaceFromPixbuf(pb);
         cairo_surface_set_device_scale(img, ds, ds);
@@ -1765,7 +1776,7 @@ void paintWallpaperCover(cairo_t* cr, const std::string& path, int w, int h, con
     if (mode == "fill") { draw(std::max(pw, int(iw * cover + 0.5)), std::max(ph, int(ih * cover + 0.5))); return; }
     if (mode == "stretch") { draw(pw, ph); return; }
     // the blurred backdrop: a tiny cover-sized copy scaled back up
-    if (GdkPixbuf* tiny = !cutout.empty() ? nullptr : gdk_pixbuf_new_from_file_at_scale(path.c_str(), std::max(1, int(iw * cover / 24)), std::max(1, int(ih * cover / 24)), FALSE, nullptr)) {
+    if (GdkPixbuf* tiny = !cutout.empty() ? nullptr : scaled(int(iw * cover / 24), int(ih * cover / 24))) {
         cairo_surface_t* img = surfaceFromPixbuf(tiny);
         cairo_save(cr);
         cairo_translate(cr, w / 2.0, h / 2.0);
@@ -1829,13 +1840,12 @@ const std::string& wallpaperForOutput(const App& app, const std::string& connect
     return app.cfg.perMonitorWallpapers ? monitor_wallpapers::resolve(app.monitorWallpapers, connector, app.wallpaper) : app.wallpaper;
 }
 
+void endWallpaperAnim(Bar& bar);
 void drawWallpaper(Bar& bar, App& app) {
     if (!bar.wpSurface || bar.wpW == 0 || bar.wpH == 0) return;
     const CollageSpec collage = collageForOutput(app, bar.connector);
     if (collage.on && !collageReady(bar, app, collage)) return;
-#ifdef END4PC_HAVE_WALLPAPER_EGL
-    bar.wpTransition.reset();
-#endif
+    endWallpaperAnim(bar);
     const int w = bar.wpW, h = bar.wpH;
     hidpi::Frame hf;
     if (!hidpi::begin(hf, w, h, bar.wpScale.factor(), "end4pC-wallpaper")) return;
