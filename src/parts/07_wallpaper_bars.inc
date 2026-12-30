@@ -189,7 +189,7 @@ void collectWallpaperJobs(App& app) {
             bar.wpPlayer->play({
                 app.display, bar.wpSurface, bar.animFrom, bar.animTo, &job->art, bar.animKind, job->w, job->h, bar.animMs,
                 {static_cast<float>(accent.r), static_cast<float>(accent.g), static_cast<float>(accent.b)}, refresh,
-                (app.batPresent && !app.batPlugged) || app.perfProfile == "power-saver", [] { (void)!write(g_wpWakeWrite, "x", 1); }});
+                app.recording || (app.batPresent && !app.batPlugged) || app.perfProfile == "power-saver", [] { (void)!write(g_wpWakeWrite, "x", 1); }});
         }
         bar.wpNext.reset();
 #endif
@@ -992,7 +992,7 @@ void applyConfig(App& app) {
     measureMusic(app);
     {
         static int lastTemplates = -1;
-        const int now = app.cfg.templateKitty | (app.cfg.templateGtk << 1) | (app.cfg.templateKde << 2) | (app.cfg.templateFoot << 3) | (app.cfg.templateZen << 4);
+        const int now = app.cfg.templateKitty | (app.cfg.templateGtk << 1) | (app.cfg.templateKde << 2) | (app.cfg.templateFoot << 3) | (app.cfg.templateZen << 4) | (app.cfg.templateDiscord << 5);
         if (lastTemplates != now) {
             if (lastTemplates >= 0 && (now & ~lastTemplates)) {
                 const std::string script = assetsDir() + "/../scripts/templates.py";

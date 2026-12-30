@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Templates: the shell's palette written for other programs (kitty, foot, gtk, kde, zen).
+"""Templates: the shell's palette written for other programs (kitty, foot, gtk, kde, zen, discord).
 
   templates.py            writes every template that is switched on in Settings -> Appearance -> Templates
-  templates.py kitty      writes that one (kitty, foot, gtk, kde or zen), whatever the switch says
+  templates.py kitty      writes that one (kitty, foot, gtk, kde, zen or discord), whatever the switch says
   templates.py --all      writes all of them (a dots installer can call this once the palette exists)
   templates.py --manifest prints, as JSON, every template: its config switch, the files it writes and what else it touches
 
@@ -287,6 +287,19 @@ def shutil_which(name):
     return False
 
 
+def other_mode(name, dark, kind):
+    """The dark or light sister of a theme (kind: themes or icons): adw-gtk3-dark <-> adw-gtk3, Papirus-Dark <-> Papirus-Light. The same name when none is installed."""
+    is_dark = bool(re.search(r"[-_]dark$", name, re.I))
+    if not name or is_dark == dark:
+        return name
+    base = re.sub(r"[-_](dark|light)$", "", name, flags=re.I)
+    for new in [base + e for e in (("-dark", "-Dark", "_dark") if dark else ("-light", "-Light", "_light", ""))]:
+        for d in (DATA + "/" + kind, HOME + "/." + kind, "/usr/local/share/" + kind, "/usr/share/" + kind):
+            if os.path.isdir(d + "/" + new):
+                return new
+    return name
+
+
 # ---------------------------------------------------------------- foot
 
 # foot reads its theme from an include= line in foot.ini ([main]), and it ships its own themes — so the template writes no theme
@@ -464,9 +477,27 @@ def apply_gtk(p, dark, theme=""):
     comment = "/*\n * %s (scripts/templates.py): the shell's palette as GTK named colours.\n */\n\n"
     for path in (GTK3_CSS, GTK4_CSS):
         write_ours(path, body, comment)
+    # the GTK theme and the icons, in the variant of the mode
+    for path in (CONFIG + "/gtk-3.0/settings.ini", CONFIG + "/gtk-4.0/settings.ini"):
+        try:
+            with open(path, encoding="utf-8") as f:
+                old = f.read()
+        except OSError:
+            continue
+        new = re.sub(r"(?m)^(gtk-(icon-)?theme-name *= *)(.+?) *$", lambda m: m[1] + other_mode(m[3], dark, "icons" if m[2] else "themes"), old)
+        new = re.sub(r"(?m)^(gtk-application-prefer-dark-theme *= *).*$", lambda m: m[1] + ("1" if dark else "0"), new)
+        if new != old:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(new)
+    if not REAL or not shutil_which("gsettings"):
+        return
     # what web pages and GTK 4 programs ask for: dark or light
-    if REAL and shutil_which("gsettings"):
-        subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", "prefer-dark" if dark else "prefer-light"], capture_output=True)
+    desktop = "org.gnome.desktop.interface"
+    subprocess.run(["gsettings", "set", desktop, "color-scheme", "prefer-dark" if dark else "prefer-light"], capture_output=True)
+    for key, kind in (("gtk-theme", "themes"), ("icon-theme", "icons")):
+        old = subprocess.run(["gsettings", "get", desktop, key], capture_output=True, text=True).stdout.strip().strip("'")
+        if other_mode(old, dark, kind) != old:
+            subprocess.run(["gsettings", "set", desktop, key, other_mode(old, dark, kind)], capture_output=True)
 
 
 # ---------------------------------------------------------------- kde
@@ -525,6 +556,14 @@ def apply_kde(p, dark, theme=""):
     # take it: Plasma reads the scheme by its name; applying it again makes the running apps follow the new colours
     if shutil_which("plasma-apply-colorscheme") and not os.environ.get("END4PC_NO_APPLY"):
         subprocess.run(["plasma-apply-colorscheme", name], capture_output=True)
+    try:
+        with open(CONFIG + "/kdeglobals", encoding="utf-8") as f:
+            icons = re.search(r"(?ms)^\[Icons\]$[^\[]*?^Theme=(.+?)$", f.read())
+    except OSError:
+        icons = None
+    changer = "/usr/lib/plasma-changeicons"
+    if icons and other_mode(icons[1], dark, "icons") != icons[1] and os.access(changer, os.X_OK) and not os.environ.get("END4PC_NO_APPLY"):
+        subprocess.run([changer, other_mode(icons[1], dark, "icons")], capture_output=True)
 
 
 # ---------------------------------------------------------------- zen
@@ -536,14 +575,42 @@ def apply_zen(p, dark, theme=""):
 
 
 # What each template is, for Settings and for an installer: id -> (config switch, what it writes, what else it touches).
+# ---------------------------------------------------------------- discord
+
+DISCORD_DIRS = [CONFIG + "/" + d + "/themes" for d in ("vesktop", "Vencord", "equibop")]
+
+
+def apply_discord(p, dark, theme=""):
+    """A theme for Discord with Vencord (Vesktop too), to switch on once in its settings under Themes; an open Discord takes each new version at once.
+    It gives the shell's colours to the DiscordRecolor theme, which is loaded from its own site and keeps up with Discord's changes."""
+    colours = {"accentcolor": "primary", "accentcolor2": "tertiary", "linkcolor": "primary", "mentioncolor": "primary", "dangercolor": "error",
+               "textbrightest": "on_surface", "textbrighter": "on_surface", "textbright": "on_surface_variant", "textdark": "on_surface_variant",
+               "textdarker": "outline", "textdarkest": "outline_variant", "backgroundcode": "surface_container_high",
+               "backgroundaccent": "surface_container_highest", "backgroundprimary": "background", "backgroundsecondary": "surface_container_low",
+               "backgroundsecondaryalt": "surface_container", "backgroundtertiary": "surface_container", "backgroundfloating": "surface_container_high"}
+    body = "".join("  --%s: %s;\n" % (name, ", ".join(str(round(v * 255)) for v in rgb(p[k]))) for name, k in colours.items())
+    # DiscordRecolor has fixed white text here, which cannot be read on a light page or a pale button
+    fixed = "".join("  --control-primary-text-%s: %s !important;\n" % (s, p["on_primary"]) for s in ("default", "hover", "active", "loading"))
+    fixed += "".join("  --info-%s-text: %s !important;\n" % (s, p["on_surface"]) for s in ("positive", "warning", "danger"))
+    text = ("/**\n * @name end4pC\n * @description The colours of the end4pC shell. Generated: it is written again with every wallpaper.\n * @author end4pC\n */\n"
+            "@import url('https://mwittrien.github.io/BetterDiscordAddons/Themes/DiscordRecolor/DiscordRecolor.css');\n\n"
+            ":root {\n  color-scheme: %s;\n%s}\n:is(.theme-light, .theme-dark, .theme-amoled):not(#none) {\n%s}\n" % ("dark" if dark else "light", body, fixed))
+    for d in DISCORD_DIRS:
+        if os.path.isdir(d):
+            with open(d + "/end4pC.css.tmp", "w", encoding="utf-8") as f:
+                f.write(text)
+            os.replace(d + "/end4pC.css.tmp", d + "/end4pC.css")
+
+
 MANIFEST = {
     "kitty": {"switch": "templateKitty", "writes": [KITTY_THEME, KITTY_SEQUENCES], "touches": [KITTY_CONF + " (one include line, if missing)", "running kitty windows"]},
     "foot": {"switch": "templateFoot", "writes": [FOOT_CONF], "touches": ["its include= line pointed at foot's shipped theme for the shell's theme (in " + FOOT_THEMES + "; the old file kept once as .end4pC-backup)", "running foot windows"]},
-    "gtk": {"switch": "templateGtk", "writes": [GTK3_CSS, GTK4_CSS], "touches": ["the old file, copied once to <file>.end4pC-backup"]},
+    "gtk": {"switch": "templateGtk", "writes": [GTK3_CSS, GTK4_CSS], "touches": ["the old file, copied once to <file>.end4pC-backup", "gtk-3.0 and gtk-4.0/settings.ini and gsettings: the theme and icons in their dark or light variant, and color-scheme"]},
     "kde": {"switch": "templateKde", "writes": [KDE_SCHEME_DIR + "/" + KDE_NAME + ".colors", KDE_SCHEME_DIR + "/" + KDE_NAME + "2.colors (they alternate)"], "touches": ["plasma-apply-colorscheme " + KDE_NAME + " / " + KDE_NAME + "2"]},
     "zen": {"switch": "templateZen", "writes": ["<profile>/chrome/zen-themes/end4pc/", "<profile>/chrome/end4pC-web.css, end4pC-sites.css"], "touches": ["<profile>/zen-themes.json and chrome/zen-themes.css (one entry each, the other mods stay)"]},
+    "discord": {"switch": "templateDiscord", "default": 1, "writes": [d + "/end4pC.css" for d in DISCORD_DIRS], "touches": []},
 }
-TEMPLATES = {"kitty": apply_kitty, "foot": apply_foot, "gtk": apply_gtk, "kde": apply_kde, "zen": apply_zen}
+TEMPLATES = {"kitty": apply_kitty, "foot": apply_foot, "gtk": apply_gtk, "kde": apply_kde, "zen": apply_zen, "discord": apply_discord}
 
 
 
@@ -560,7 +627,7 @@ def main():
     only = args[0] if args and not args[0].startswith("--") else None
     everything = "--all" in args
     for name, fn in TEMPLATES.items():
-        if everything or only == name or (only is None and cfg.get(MANIFEST[name]["switch"], 0)):
+        if everything or only == name or (only is None and cfg.get(MANIFEST[name]["switch"], MANIFEST[name].get("default", 0))):
             fn(palette, dark, cfg.get("theme", ""))
     return 0
 

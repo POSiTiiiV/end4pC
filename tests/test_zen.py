@@ -64,3 +64,24 @@ t.apply_kitty(p, False); t.apply_gtk(p, False)"""
     subprocess.run([sys.executable, "-c", code, "real"], check=True, env=env)
     asked = (home / "asked").read_text()
     assert "color-scheme prefer-light" in asked and "pgrep -x kitty" in asked and "pkill -USR2 -x btop" in asked, asked
+
+# Dark and light: the GTK theme and icons change to their sister where one is installed, and Discord gets the colours of the mode.
+with tempfile.TemporaryDirectory() as home:
+    home = pathlib.Path(home)
+    for d in ("data/themes/My-gtk", "data/themes/My-gtk-dark", "data/icons/Ico-Dark", "data/icons/Ico-Light", "config/gtk-3.0", "config/vesktop/themes"):
+        (home / d).mkdir(parents=True)
+    ini = home / "config/gtk-3.0/settings.ini"
+    ini.write_text("[Settings]\ngtk-theme-name=My-gtk-dark\ngtk-icon-theme-name=Ico-Dark\ngtk-font-name=Sans 11\n")
+    before = ini.read_text()
+    env = {"PATH": os.environ["PATH"], "HOME": str(home), "XDG_DATA_HOME": f"{home}/data", "XDG_CONFIG_HOME": f"{home}/config"}
+    code = f"""import sys, collections; sys.path.insert(0, {str(script.parent)!r}); sys.dont_write_bytecode = True
+import templates as t
+p = collections.defaultdict(lambda: "#102030")
+t.apply_gtk(p, sys.argv[1] == "dark"); t.apply_discord(p, sys.argv[1] == "dark")
+assert t.other_mode("Only-dark", False, "themes") == "Only-dark" """
+    subprocess.run([sys.executable, "-c", code, "light"], check=True, env=env)
+    assert ini.read_text() == before.replace("My-gtk-dark", "My-gtk").replace("Ico-Dark", "Ico-Light"), ini.read_text()
+    css = (home / "config/vesktop/themes/end4pC.css").read_text()
+    assert "color-scheme: light" in css and "--backgroundprimary: 16, 32, 48;" in css and not (home / "config/Vencord").exists()
+    subprocess.run([sys.executable, "-c", code, "dark"], check=True, env=env)
+    assert ini.read_text() == before, ini.read_text()
