@@ -40,6 +40,7 @@ struct CollageSpec {
     bool operator==(const CollageSpec&) const = default;
 };
 
+struct VideoShot { std::once_flag once; std::string file; };  // the picture of a video that is being replaced (videoFrame), taken once for all screens
 struct WpJob {
     CwpParams cwp;
     CollageSpec fromCollage, toCollage;
@@ -52,7 +53,8 @@ struct WpJob {
     wallpaper::SubjectArt art;  // for the "subject first" transitions
     std::string cutout;            // the file of its cut-out, when one can be had
     std::atomic<int> pending{2};
-    uint64_t serial = 0;
+    std::shared_ptr<VideoShot> video;  // a video plays: the transition starts with what it shows
+    bool fromScreen = false;       // a transition is still running: the next one starts with what it shows then, not with fromPath
     std::string kind;
     int ms = 700;
     ~WpJob() {
@@ -120,7 +122,9 @@ struct Bar {
     std::vector<bool> vizMirror;
     std::shared_ptr<WpJob> wpJob;
 #ifdef END4PC_HAVE_WALLPAPER_EGL
-    std::unique_ptr<wallpaper::EglTransition> wpTransition;
+    std::unique_ptr<wallpaper::Player> wpPlayer;  // plays animFrom -> animTo with the art of wpFilm
+    std::unique_ptr<wallpaper::Player> wpNext;    // for wpJob
+    std::shared_ptr<WpJob> wpFilm;
 #endif
     cairo_surface_t* animFrom = nullptr;
     cairo_surface_t* animTo = nullptr;
@@ -1832,7 +1836,7 @@ struct App {
     wp_fractional_scale_manager_v1* fscaleMgr = nullptr;
     bool scaleChanged = false;                           // a bar surface was given a new scale: the main loop redraws them
 #ifdef END4PC_HAVE_WALLPAPER_EGL
-    std::unique_ptr<wallpaper::EglRenderer> wallpaperEgl;
+    std::unique_ptr<wallpaper::EglRenderer> wallpaperEgl;  // for the control center; a wallpaper transition has its own
 #endif
     bool wallpaperScaleChanged = false;                  // the same for a wallpaper surface
     wl_seat* seat = nullptr;
@@ -1966,6 +1970,10 @@ struct App {
     int batPct = 0;
     bool batCharging = false, batPlugged = false;
     bool videoPaused = false;   // mpvpaper has been stopped (SIGSTOP) by videoPauseSync
+    pid_t videoOld = 0;         // the player that goes once the transition away from its video is on the screen
+    std::shared_ptr<VideoShot> videoShot;
+    std::string videoNext;      // the video that starts when the transition to its first picture ends
+    bool videoWaits = false;    // its player has been started, and waits
     bool videoCovered = false;  // every screen has a fullscreen window (asked on the compositor events)
     std::string batFake;
     std::chrono::steady_clock::time_point statusLast{};
@@ -1997,7 +2005,6 @@ struct App {
         int ms = 650;
         std::chrono::steady_clock::time_point start;
     } cwpA;
-    uint64_t wpSerial = 0;
     CollageSpec collageShown;
     std::map<std::string, CollageSpec> monitorCollages;
     sd_bus* bus = nullptr;
@@ -2231,6 +2238,7 @@ bool deskVizWanted(const App& app);
 void deskVizReopen(App& app);
 void videoPauseSync(App& app, bool askCovered);
 bool videoWallpaperOn();
+int unixAddr(sockaddr_un& a, const std::string& path);
 bool youtubeUp();
 void toggleSettings(const std::string& row = {});  // row ("Page/key"): opens at it, also when Settings is open
 void widgetPlacesRun(App& app, const std::string& verb, const std::string& old = {});

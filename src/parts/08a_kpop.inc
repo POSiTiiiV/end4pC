@@ -115,7 +115,6 @@ void kpStartPreview(App& app, const OnlineItem& item) {
     sel.previewTile = sel.tile;
     for (const CollageTile& t : collageTiles(collageNow(app), 100, 100)) if (t.id == sel.tile) sel.previewFit = t.fit;
     stopYoutube();  // a video would cover the photo
-    if (videoWallpaperOn()) videoWallpaper("hide");
     kpResize(app, true);
     kpDo(app, "click", item.id);
 }
@@ -127,9 +126,9 @@ void kpRestoreWallpaper(App& app) {
     if (app.wallpaper != sel.previewOld) {
         changeWallpaper(app, sel.previewOld);
         runPalette(app, sel.previewOld);
+        if (videoWallpaperOn()) std::getline(std::ifstream(videoRememberedPath()), app.videoNext);
     }
     sel.previewOld.clear();
-    if (videoWallpaperOn()) { app.videoPaused = false; videoWallpaper("restore"); }
 }
 
 // Keep: scripts/kpop.py saves the photo and answers "wallpaper PATH" (or an error: then the old wallpaper comes back, see kpEvent).
@@ -321,6 +320,7 @@ void kpEvent(App& app, const OnlineEvent& ev) {
         if (what == "preview" && sel.previewing) {
             sel.previewReady = true;
             if (sel.previewTile) { sel.previewPath = arg; collageSync(app); continue; }
+            if (videoWallpaperOn()) videoLeave(app, false);  // (it would cover the photo)
             changeWallpaper(app, arg);
             runPalette(app, arg);
             continue;

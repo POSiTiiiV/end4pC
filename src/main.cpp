@@ -596,9 +596,10 @@ int main(int argc, char** argv) {
         {-1, POLLPRI, 0},          // mount table changes
     };
     auto lastTick = std::chrono::steady_clock::now();
+    auto videoAt = std::chrono::steady_clock::time_point::max();
 
     while (app.running) {
-        while (wl_display_prepare_read(app.display) != 0) wl_display_dispatch_pending(app.display);
+        wl_display_dispatch_pending(app.display);
         wl_display_flush(app.display);
 
         const auto before = std::chrono::steady_clock::now();
@@ -613,8 +614,7 @@ int main(int argc, char** argv) {
         };
 #ifdef END4PC_HAVE_WALLPAPER_EGL
         static std::chrono::steady_clock::time_point eglIdleSince{};
-        if (app.wallpaperEgl && !app.cc.open() &&
-            std::none_of(app.bars.begin(), app.bars.end(), [](const auto& bar) { return bar->wpTransition != nullptr; })) {
+        if (app.wallpaperEgl && !app.cc.open()) {
             if (eglIdleSince == std::chrono::steady_clock::time_point{}) eglIdleSince = before;
             const auto releaseAt = eglIdleSince + std::chrono::seconds(15);
             if (before >= releaseAt) {
@@ -844,7 +844,8 @@ int main(int argc, char** argv) {
         if (app.brightDirty && app.brightFd < 0) wakeIn(app.brightSetAt);
         if (app.cwpA.active) timeoutMs = timeoutMs < 0 ? 16 : std::min(timeoutMs, 16);
         for (const auto& b : app.bars)
-            if (b->animTo) wakeIn(std::min(b->animNext, b->animStart + std::chrono::milliseconds(b->animMs)));
+            if (b->animTo && !playsItself(*b)) wakeIn(std::min(b->animNext, b->animStart + std::chrono::milliseconds(b->animMs)));
+        if (videoAt != std::chrono::steady_clock::time_point::max()) wakeIn(videoAt);
         for (const auto& n : app.notifs)
             if (n.popup && !n.sticky && !n.leaving) wakeIn(n.hideAt);
         if (app.np.open() && notifPopupAnimating(app, before)) timeoutMs = timeoutMs < 0 ? 16 : std::min(timeoutMs, 16);
@@ -904,6 +905,12 @@ int main(int argc, char** argv) {
         fds[22].fd = app.amenu.job.fd;
         fds[26].fd = app.cap.windowFd;
         fds[27].fd = app.privacy.fd;
+        // (only now: the thread of a wallpaper transition cannot read its events between these two and the end of the poll)
+        while (wl_display_prepare_read(app.display) != 0) {
+            wl_display_dispatch_pending(app.display);
+            timeoutMs = 0;
+        }
+        wl_display_flush(app.display);
         if (poll(fds, std::size(fds), timeoutMs) < 0 && errno != EINTR) {
             wl_display_cancel_read(app.display);
             break;
@@ -954,12 +961,14 @@ int main(int argc, char** argv) {
         if (fds[16].revents & POLLIN) {
             char junk[64];
             while (read(g_wpWakeFd, junk, sizeof junk) > 0) {}
+            collectVideoStill(app);
             collectWallpaperJobs(app);
             pickerCollect(app);
         }
         {
             const auto frameNow = std::chrono::steady_clock::now();
             for (auto& b : app.bars) stepWallpaperAnim(app, *b, frameNow);
+            videoAt = videoStep(app, frameNow);
             cwpStep(app, frameNow);
         }
         if (fds[14].revents & (POLLIN | POLLHUP)) {

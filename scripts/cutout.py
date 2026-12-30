@@ -172,7 +172,7 @@ def still_of(video):
     """Where scripts/video_wallpaper.sh keeps the still picture of a video."""
     real = os.path.realpath(video)
     st = os.stat(real)
-    key = hashlib.sha1(os.fsencode(real) + b"|%d.%d" % (st.st_mtime_ns // 10**9, st.st_size)).hexdigest()[:16]
+    key = hashlib.sha1(os.fsencode(real) + b"|%d.%d|2" % (st.st_mtime_ns // 10**9, st.st_size)).hexdigest()[:16]
     return str(CACHE.parent / "video-stills" / f"{key}.png")
 
 

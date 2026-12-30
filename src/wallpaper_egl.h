@@ -1,9 +1,13 @@
 #pragma once
 
 #include <EGL/egl.h>
-#include <GLES3/gl3.h>
+#include <GLES3/gl31.h>
+#include <atomic>
+#include <functional>
 #include <memory>
+#include <string>
 #include <string_view>
+#include <thread>
 
 #include "wallpaper_subject.h"
 
@@ -11,6 +15,7 @@ struct _cairo_surface;
 struct wl_display;
 struct wl_surface;
 struct wl_egl_window;
+struct wp_viewport;
 
 namespace wallpaper {
 
@@ -48,7 +53,9 @@ public:
     EglTransition(const EglTransition&) = delete;
     EglTransition& operator=(const EglTransition&) = delete;
 
-    bool paint(float progress, _cairo_surface* into = nullptr);  // into: the frame goes there, not on the screen (an ARGB32 picture of the same size)
+    bool draw(float progress);              // paint is draw and finish
+    bool finish(_cairo_surface* into = nullptr);
+    bool paint(float progress, _cairo_surface* into = nullptr) { return draw(progress) && finish(into); }  // into: the frame goes there, not on the screen (an ARGB32 picture of the same size)
     bool uploadPanel(_cairo_surface* content);
     bool paintPanel(float scaleX, float scaleY, float offsetX, float offsetY, float opacity);
 
@@ -66,9 +73,46 @@ private:
     int mode_ = 0, logicalWidth_ = 0, logicalHeight_ = 0;
     float accent_[3]{1, 1, 1};
     bool paintEffect(float progress);
-    bool finish(_cairo_surface* into);
     GLuint effect_ = 0, grains_ = 0, relief_ = 0;  // the shaders of wallpaper_effects.h: made for this transition, gone with it
+    GLuint scatter_ = 0, canvas_ = 0, canvasFrame_ = 0;  // the grains as a compute shader, and the picture it writes to
     int style_ = 0;
+};
+
+// Plays a transition on a thread of its own, in step with the screen (the frame callbacks of the surface): what the loop of the shell does meanwhile
+// (new colours, redrawn widgets) does not make it stutter. While it lives, nobody else may commit the surface.
+class Player {
+public:
+    struct Film {
+        wl_display* display;
+        wl_surface* surface;
+        _cairo_surface *from, *to;      // these and the art stay valid until the player is gone
+        const SubjectArt* art;
+        std::string kind;
+        int width, height, ms;          // logical size
+        float accent[3];
+        int refreshMilliHz;
+        bool save;                      // battery: at most about 75 pictures a second
+        std::function<void()> changed;  // called on the thread when `state` changes
+    };
+    enum State { Loading, Shown, Over, Failed };  // Shown: the first picture is on the screen. Over: the last one is, and stays until the player goes
+
+    explicit Player(wl_display* display) : thread_([this, display] { run(display); }) {}  // (opens the graphics card while the pictures are loaded)
+    ~Player() { stop(nullptr); }
+    void play(Film film);
+    void stop(_cairo_surface* into);  // into: gets the picture that was shown last
+    State state() const { return state_; }
+
+private:
+    void run(wl_display* display);
+    void show(EglTransition& transition);
+    void set(State s) { state_ = s; film_.changed(); }
+
+    Film film_{};
+    std::atomic<State> state_{Loading};
+    std::atomic<bool> ready_{false}, stop_{false};
+    _cairo_surface* into_ = nullptr;
+    float progress_ = 0;
+    std::thread thread_;
 };
 
 }  // namespace wallpaper

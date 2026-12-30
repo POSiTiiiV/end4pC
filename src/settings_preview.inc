@@ -24,7 +24,7 @@ struct Preview {
 
 bool previewBusy() { return g_preview.playing || g_preview.loading.valid(); }
 int previewWait(Clock::time_point now) {  // ms until its next frame; the 16 ms of the other animations would only spin
-    return g_preview.playing ? std::clamp<long>(std::chrono::ceil<std::chrono::milliseconds>(g_preview.next - now).count(), 0, 33) : 32;
+    return g_preview.playing ? std::clamp<long>(std::chrono::ceil<std::chrono::milliseconds>(g_preview.next - now).count(), 0, 16) : 32;
 }
 void previewStop() {
     g_preview.playing = false;
@@ -103,7 +103,7 @@ void previewTick(Clock::time_point now) {
     if (g.dragHit >= 0 || g.animT < 1) return;
     if (const std::string want = g.val["wallpaperTransition"] + "|" + g.val["wallpaperTransitionMs"]; want != p.played) { p.played = want; previewPlay(); g.dirty = true; }
     if (!p.playing || now < p.next) return;
-    p.next = now + std::chrono::milliseconds(33);
+    p.next = now + std::chrono::milliseconds(16);
     g.dirty = true;
     double t = std::chrono::duration<double, std::milli>(now - p.start).count() / p.ms;
     if (t >= 1) { previewStop(); return; }

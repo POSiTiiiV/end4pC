@@ -777,6 +777,7 @@ bool timeZoneSync(App& app) {
 
 void videoPauseSync(App& app, bool askCovered) {
     if (!videoWallpaperOn()) { app.videoPaused = false; return; }
+    if (app.videoOld || !app.videoNext.empty()) return;  // (a transition: videoStep)
     if (askCovered && app.cfg.videoPauseFullscreen && wmKind() == Wm::Hyprland)
         app.videoCovered = captureArgv({assetsDir() + "/../scripts/video_wallpaper.sh", "covered"}).rfind("1", 0) == 0;
     else if (askCovered && app.cfg.videoPauseFullscreen && wmKind() == Wm::Mango)  // covered: every screen has a fullscreen window
@@ -790,6 +791,38 @@ void videoPauseSync(App& app, bool askCovered) {
     if (want == app.videoPaused) return;
     app.videoPaused = want;
     videoWallpaper(want ? "pause" : "resume");
+}
+
+// The player around a transition: the old one goes when the first picture of the transition is on the screen, then the new one is started, which waits
+// (mpvpaper can need seconds) and takes over at the end. The time to look again, if there is something to wait for.
+std::chrono::steady_clock::time_point videoStep(App& app, std::chrono::steady_clock::time_point now) {
+    using std::chrono::milliseconds;
+    constexpr auto kNever = std::chrono::steady_clock::time_point::max();
+    if (!app.videoOld && app.videoNext.empty()) return kNever;
+    static std::chrono::steady_clock::time_point end;
+    for (const auto& b : app.bars) {
+        if (b->wpJob) return kNever;
+#ifdef END4PC_HAVE_WALLPAPER_EGL
+        if (b->wpPlayer && b->wpPlayer->state() == wallpaper::Player::Loading) return kNever;
+#endif
+    }
+    if (app.videoOld) kill(app.videoOld, SIGKILL);
+    app.videoOld = 0;
+    if (app.videoNext.empty()) return kNever;
+    if (!app.videoWaits) {
+        videoWallpaper("prepare", app.videoNext);
+        app.videoWaits = true;
+        end = now;
+    }
+    for (const auto& b : app.bars) if (b->animTo) end = std::max(end, b->animStart + milliseconds(b->animMs));
+    if (now < end - milliseconds(80)) return end - milliseconds(80);
+    if (!videoPlay(app.videoNext)) {
+        if (now < end + std::chrono::seconds(10)) return now + milliseconds(50);
+        videoWallpaper("start", app.videoNext);
+    }
+    app.videoNext.clear();
+    app.videoWaits = app.videoPaused = false;  // (a new player is running)
+    return kNever;
 }
 
 int hyprEventSocket() {

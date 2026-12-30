@@ -3,7 +3,7 @@
 // (with those three, of the same kind and size: only the subject transitions)
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
-#include <GLES3/gl3.h>
+#include <GLES3/gl31.h>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -43,7 +43,7 @@ GLuint program(const std::string& v, const std::string& f, const char* name) {
 }
 float titleBox[4] = {0.5f, 0.5f, 0.8f, 0.3f}, place[4];
 GLuint relief;
-std::vector<unsigned char> render(GLuint base, GLuint grains, int style, float t, const wallpaper::Subject* subject = nullptr) {
+std::vector<unsigned char> render(GLuint base, GLuint grains, int style, float t, const wallpaper::Subject* subject = nullptr, GLuint canvas = 0) {  // canvas: grains is a compute shader that writes there
     const auto use = [&](GLuint p) {
         glUseProgram(p);
         glUniform1i(glGetUniformLocation(p, "u_tex_old"), 0);
@@ -62,7 +62,17 @@ std::vector<unsigned char> render(GLuint base, GLuint grains, int style, float t
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     use(base);
     glDrawArrays(GL_TRIANGLES, 0, 3);
-    if (grains) {
+    if (canvas) {
+        use(grains);
+        glBindImageTexture(0, canvas, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
+        for (int role : {0, 1}) {
+            if (role ? style >= 8 || t < 0.37f : style < 8 && t >= 0.54f) continue;
+            glMemoryBarrier(GL_ALL_BARRIER_BITS);
+            glUniform1i(glGetUniformLocation(grains, "u_first"), role * wallpaper::kGrains);
+            glDispatchCompute(wallpaper::kGrains / 64, 1, 1);
+        }
+        glMemoryBarrier(GL_ALL_BARRIER_BITS);
+    } else if (grains) {
         use(grains);
         glEnable(GL_BLEND);
         glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
@@ -182,6 +192,19 @@ int main(int argc, char** argv) {
     const GLuint base = program(wallpaper::kEffectVertex, wallpaper::effectFragment("", wallpaper::kSandBase), "sand base");
     const GLuint grains = program(wallpaper::sandVertex(), wallpaper::effectFragment("", wallpaper::kSandFragment, true), "sand grains");
     for (const auto& s : wallpaper::kSands) check(s.name, base, grains, s.style);
+    GLint major = 0, minor = 0;
+    glGetIntegerv(GL_MAJOR_VERSION, &major);
+    glGetIntegerv(GL_MINOR_VERSION, &minor);
+    if (major * 10 + minor >= 31) {
+        const GLuint scatter = glCreateProgram();
+        glAttachShader(scatter, shader(GL_COMPUTE_SHADER, wallpaper::sandCompute(), "sand compute"));
+        glLinkProgram(scatter);
+        for (const auto& s : wallpaper::kSands) {
+            const double a = difference(pictures[0], render(base, scatter, s.style, 0, nullptr, target)), b = difference(pictures[1], render(base, scatter, s.style, 1, nullptr, target));
+            const auto middle = render(base, scatter, s.style, 0.5f, nullptr, target), empty = render(base, 0, s.style, 0.5f);
+            if (a > 4 || b > 4 || middle == empty || glGetError() != GL_NO_ERROR) { std::fprintf(stderr, "%s as pixels: off by %.1f at the start, %.1f at the end\n", s.name, a, b); bad++; }
+        }
+    }
     if (!bad) std::puts("all transitions begin and end right");
     return bad ? 1 : 0;
 }
