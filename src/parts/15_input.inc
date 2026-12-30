@@ -23,6 +23,17 @@ bool anyPopupOpen(const App& app) {
     return app.sel.open() || app.launcher.open() || app.power.open() || app.cc.open() || app.panel.open() || app.media.open() || app.clockP.open() || app.tmenu.open() || app.amenu.open() || app.btMenu.open() || app.drivesMenu.open() || app.dmenu.open() || (app.ic.open() && (g_icPowerMode || (g_dash.on && !g_dash.pinned && !g_dash.dnd)));
 }
 
+// Before a popup closes: with the catcher still there Hyprland gives the keyboard to the last window, also when that is in a special workspace that is
+// closed, and opens it. When another popup is open syncCatcher makes a new one.
+void dropCatcher(App& app) {
+    if (!app.catSurface) return;
+    zwlr_layer_surface_v1_destroy(app.catLayer);
+    wl_surface_destroy(app.catSurface);
+    app.catLayer = nullptr;
+    app.catSurface = nullptr;
+    app.onCatcher = false;
+}
+
 void syncCatcher(App& app) {
     const bool pinnedMediaOnly = app.mediaPinned && app.media.open() && !(app.sel.open() || app.launcher.open() || app.power.open() || app.cc.open() || app.panel.open() || app.clockP.open() || app.tmenu.open() || app.amenu.open() || app.btMenu.open() || app.dmenu.open());
     const bool want = anyPopupOpen(app) && !pinnedMediaOnly;
@@ -40,13 +51,7 @@ void syncCatcher(App& app) {
         zwlr_layer_surface_v1_set_keyboard_interactivity(app.catLayer, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
         zwlr_layer_surface_v1_add_listener(app.catLayer, &kCatcherListener, &app);
         wl_surface_commit(app.catSurface);
-    } else if (!want && app.catSurface) {
-        zwlr_layer_surface_v1_destroy(app.catLayer);
-        wl_surface_destroy(app.catSurface);
-        app.catLayer = nullptr;
-        app.catSurface = nullptr;
-        app.onCatcher = false;
-    }
+    } else if (!want) dropCatcher(app);
 }
 
 void closeAllPopups(App& app) {

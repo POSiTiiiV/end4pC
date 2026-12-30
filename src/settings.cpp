@@ -211,6 +211,7 @@ struct Row {
     std::string unit;
     std::string section;
     double splitW = 0;
+    size_t listed = 0;  // so many of opts are in the list, the rest is only found by its search (0: all)
 };
 struct Page { std::string name, icon; std::vector<Row> rows; bool about = false; bool hidden = false; bool placeholder = false; };
 
@@ -235,7 +236,11 @@ void addTransitionRows(std::vector<Row>& rows) {
     for (const auto& k : wallpaper::transitionKinds()) {
         Opts opts = {{"random-" + k.id, "Random"}};
         for (const auto name : k.names) opts.push_back({std::string(name), wallpaper::transitionLabel(std::string(name))});
-        rows.push_back({Split, "transition:" + k.id, "Transition style", "Random plays a different one of this kind each time.", std::move(opts)});
+        const size_t own = opts.size();
+        for (const auto& other : wallpaper::transitionKinds()) if (&other != &k)
+            for (const auto name : other.names) opts.push_back({std::string(name), wallpaper::transitionLabel(std::string(name)) + "  ·  " + other.label});
+        rows.push_back({Split, "transition:" + k.id, "Transition style", "Random plays a different one of this kind each time. The search in the list finds those of every kind.", std::move(opts)});
+        rows.back().listed = own;
     }
 }
 
@@ -719,7 +724,7 @@ std::vector<Page> makePages() {
         {WallPreview, "wallpaperPreview", "Preview", "The transition with your last two wallpapers. Click it to play it again."},
         {Slider, "wallpaperTransitionMs", "Transition length", "How long the transition lasts.", {}, 100, 5000, 50, "ms"},
         {Info, "transitionLength", "Transition length", ""},
-        {Toggle, "prepareWallpapers", "Prepare all wallpapers", "The Subject finder looks at all your wallpapers ahead, so that their transition can start at once. Slowly in the background, only with the charger and while the computer has nothing else to do. Off: each one is looked at when you choose it, which takes a few seconds."},
+        {Toggle, "prepareWallpapers", "Prepare all wallpapers", "The Subject finder looks at all your wallpapers ahead, so that their transition can start at once, and the previews of the wallpaper picker are made. Slowly in the background, only with the charger and while the computer has nothing else to do. Off: each one is looked at when you choose it, which takes a few seconds."},
         {Action, "cutoutRemove", "Remove the Subject finder", "Deletes its download and what it found in your wallpapers. The transitions that need it then play another one.", {}, 0, 100, 1, "Remove"},
         {Choice, "pickerStyle", "Style", "How the wallpaper selector looks. The grid has everything (online wallpapers, sets, layouts); the others cover the screen, and their last button opens the grid.",
          {{"grid", "Grid"}, {"slices", "Slices"}, {"hexagons", "Hexagons"}, {"wall", "Wall"}, {"sandy", "Sandy"}}},
@@ -4331,6 +4336,8 @@ Elastic g_scrollEl, g_searchEl;  // the rubber band at the ends of a page / of t
 
 // A dropdown list with more than kSplitSearchMin options gets a search field at its top (M3: a text field inside the menu).
 constexpr size_t kSplitSearchMin = 20;
+bool splitSearchable(const Row& r) { return r.opts.size() > kSplitSearchMin || r.listed; }
+size_t splitListed(const Row& r) { return r.listed ? r.listed : r.opts.size(); }
 constexpr double kSplitSearchH = 56;
 std::string g_splitQuery;
 size_t g_splitCaret = 0, g_splitAnchor = 0;
@@ -4350,7 +4357,7 @@ std::string lowerAscii(std::string s) {
 std::vector<size_t> splitMatches(const Row& r) {
     std::vector<size_t> out;
     const std::string q = lowerAscii(g_splitQuery);
-    for (size_t i = 0; i < r.opts.size(); i++)
+    for (size_t i = 0; i < (q.empty() ? splitListed(r) : r.opts.size()); i++)
         if (q.empty() || lowerAscii(r.opts[i].second).find(q) != std::string::npos) out.push_back(i);
     return out;
 }
@@ -5201,13 +5208,13 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             }
             bt.w = std::min(maxWidth, std::max(bt.w, cached.labelWidth + labelInset + checkGutter));
             bt.x = g_link ? std::min(g_linkAt.x, cardW() - kPadX - bt.w) : right - bt.w;
-            const bool searchable = r.opts.size() > kSplitSearchMin;
+            const bool searchable = splitSearchable(r);
             const bool filtering = searchable && !g_splitQuery.empty();
             if (optionsChanged || cached.query != g_splitQuery) {
                 cached.query = g_splitQuery;
                 cached.matches = filtering ? splitMatches(r) : std::vector<size_t>{};
             }
-            const size_t nShown = filtering ? cached.matches.size() : r.opts.size();
+            const size_t nShown = filtering ? cached.matches.size() : splitListed(r);
             const double itemH = 48, headH = searchable ? kSplitSearchH : 0, fullH = headH + std::max<size_t>(nShown, searchable ? 1 : 0) * itemH + 16;
             const double below = cardH() - (bt.y + bt.h + 6) - 12, above = bt.y - 6 - 12;
             const bool down = below >= std::min(fullH, 180.0) || below >= above;
@@ -6641,7 +6648,7 @@ bool handleKey(uint32_t key) {
     if (!g_splitOpen.empty()) {  // an open dropdown: Esc closes it, and a long one has a search field that takes the typing
         if (sym == XKB_KEY_Escape) { g_splitOpen.clear(); g.dirty = true; return false; }
         const Row* sr = splitRowOpen();
-        if (sr && sr->opts.size() > kSplitSearchMin) return splitKey(*sr, sym, key, ctrl);
+        if (sr && splitSearchable(*sr)) return splitKey(*sr, sym, key, ctrl);
     }
     if (g.searchOpen) return searchKey(sym, key, ctrl);
     if (g.focusRow < 0) {  // typing, with nothing in focus, starts a search
