@@ -102,3 +102,14 @@ hl.timer(function()
     pcall(hl.dispatch, hl.dsp.focus({ direction = side }))
     hl.config({ cursor = { no_warps = false } })
 end, { timeout = EDGE_POLL, type = "repeat" })
+
+-- A closed special workspace (Super+S) opened by itself when a panel of the shell closed while the pointer was on the bar, the dock or a screen edge
+-- (2026-12-30). Hyprland 0.57.2 (CInputManager::refocusLastWindow) then focuses the last window without looking whether it is on the screen, and
+-- focusing opens its workspace. "layer.closed" comes just before that: until the next tick a window that is hidden like this takes no focus.
+hl.on("layer.closed", function()
+    local w, top = hl.get_active_window(), hl.get_active_special_workspace()
+    if not w or not w.workspace or not w.workspace.special or (top and top.name == w.workspace.name) then return end
+    local window = "address:" .. w.address
+    hl.dispatch(hl.dsp.window.set_prop({ prop = "no_focus", value = "1", window = window }))
+    hl.timer(function() pcall(hl.dispatch, hl.dsp.window.set_prop({ prop = "no_focus", value = "unset", window = window })) end, { timeout = 1, type = "oneshot" })
+end)
