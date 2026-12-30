@@ -49,6 +49,9 @@ local function media(keys, verb, what, opts)
     opts.description = what
     bind(keys, shell("media " .. ctl), ipc("mpris " .. verb), opts)
 end
+-- The brightness keys: through the shell, which then shows the value
+bind("XF86MonBrightnessUp", shell("brightness up"), ipc("brightness increment"), { locked = true, repeating = true })
+bind("XF86MonBrightnessDown", shell("brightness down"), ipc("brightness decrement"), { locked = true, repeating = true })
 bind("XF86AudioStop", shell("media stop"), "playerctl stop", { locked = true, description = "Media: Stop" })
 for _, k in ipairs({ "SUPER + SHIFT + P", "XF86AudioPlay", "XF86AudioPause" }) do media(k, "playPause", "Media: Play/pause", { locked = true }) end
 for _, k in ipairs({ "SUPER + SHIFT + N", "XF86AudioNext" }) do media(k, "next", "Media: Next track", { locked = true }) end
