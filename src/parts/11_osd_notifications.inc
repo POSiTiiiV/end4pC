@@ -234,10 +234,26 @@ void startBrightnessJob(App& app, const char* verb, int percent, const std::stri
 constexpr int kMinLaptopBrightness = 5;
 bool isLaptopOutput(const std::string& o) { return o.rfind("eDP", 0) == 0 || o.rfind("LVDS", 0) == 0 || o.rfind("DSI", 0) == 0; }
 
+// Other programs change the brightness of a laptop too (brightnessctl, the idle dimming): its value is read again each time, not remembered.
+void laptopBrightnessNow(App& app, const std::string& output) {
+    if (!isLaptopOutput(output) || app.brightDirty || app.brightFd >= 0) return;  // (what is on its way to the screen is newer than what the file says)
+    std::error_code ec;
+    for (const auto& dir : std::filesystem::directory_iterator("/sys/class/backlight", ec)) {
+        long now = -1, max = 0;
+        std::ifstream(dir.path() / "brightness") >> now;
+        std::ifstream(dir.path() / "max_brightness") >> max;
+        if (now < 0 || max <= 0) continue;
+        app.brightVal[output] = static_cast<int>(std::clamp((now * 100 + max / 2) / max, 0L, 100L));
+        app.brightFailed = false;
+        return;
+    }
+}
+
 // Changes the brightness of one monitor: `output` (the one under the pointer when it comes from a bar or a corner), or the focused one.
 void changeBrightness(App& app, int delta, int absolute, std::string output) {
     if (output.empty()) output = focusedOutputName();
     app.brightOut = output;
+    laptopBrightnessNow(app, output);
     const auto known = app.brightVal.find(output);
     if (known == app.brightVal.end()) {  // its value is not known yet: ask, and apply the change when it arrives
         auto& pend = app.brightPend.try_emplace(output, 0, -1).first->second;
@@ -269,6 +285,7 @@ void dispatchBrightnessWrite(App& app, std::chrono::steady_clock::time_point now
 void brightnessFollowFocus(App& app) {
     const std::string out = focusedOutputName();
     app.brightOut = out;
+    laptopBrightnessNow(app, out);
     const auto known = app.brightVal.find(out);
     app.brightness = known == app.brightVal.end() ? -1 : known->second;
     if (known == app.brightVal.end() && app.brightFd < 0) startBrightnessJob(app, "get", 0, out);
@@ -282,7 +299,7 @@ void brightnessJobDone(App& app) {
     if (std::sscanf(app.brightBuf.c_str(), "%d %d", &cur, &max) != 2 || max <= 0) { app.brightFailed = true; app.brightPend.erase(app.brightJobOut); return; }
     app.brightFailed = false;
     const std::string out = app.brightJobOut;
-    app.brightVal[out] = std::clamp(cur * 100 / max, 0, 100);
+    app.brightVal[out] = std::clamp((cur * 100 + max / 2) / max, 0, 100);
     if (app.brightOut == out) app.brightness = app.brightVal[out];
     const auto pend = app.brightPend.find(out);
     if (pend != app.brightPend.end()) {

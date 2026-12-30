@@ -457,7 +457,7 @@ void dashControlsShow(App& app, bool on) {
         S.order = ctOrder(text);
     }
     for (int i = 0; i < kCtCount; i++) { const CtState st = ctState(app, i); S.lit[static_cast<size_t>(i)] = st.on && st.here; }
-    if (app.brightness < 0) brightnessFollowFocus(app);
+    brightnessFollowFocus(app);
     S.profile = dashJob(readPerfProfile);
     startAudioDevicesJob(app);
 }
