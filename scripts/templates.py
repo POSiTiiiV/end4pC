@@ -560,10 +560,11 @@ def apply_kde(p, dark, theme=""):
         with open(CONFIG + "/kdeglobals", encoding="utf-8") as f:
             icons = re.search(r"(?ms)^\[Icons\]$[^\[]*?^Theme=(.+?)$", f.read())
     except OSError:
-        icons = None
+        return
+    icons = icons[1] if icons else "breeze"  # (KDE's own default is not written in the file)
     changer = "/usr/lib/plasma-changeicons"
-    if icons and other_mode(icons[1], dark, "icons") != icons[1] and os.access(changer, os.X_OK) and not os.environ.get("END4PC_NO_APPLY"):
-        subprocess.run([changer, other_mode(icons[1], dark, "icons")], capture_output=True)
+    if other_mode(icons, dark, "icons") != icons and os.access(changer, os.X_OK) and not os.environ.get("END4PC_NO_APPLY"):
+        subprocess.run([changer, other_mode(icons, dark, "icons")], capture_output=True)
 
 
 # ---------------------------------------------------------------- zen
