@@ -105,7 +105,7 @@ cutout.prepare(str(walls), str(videos))
 assert asked() == ["locked.jpg"]
 (walls / "locked.jpg").unlink()
 
-# one at a time; removed in Settings while it works: it ends
+# one at a time
 with open(cutout.DATA / "all.lock", "w") as other:
     fcntl.flock(other, fcntl.LOCK_EX)
     (walls / "fresh2.jpg").write_bytes(b"picture")
@@ -158,5 +158,10 @@ assert cutout.on_battery()
 assert not cutout.on_battery()
 cutout.POWER = root / "no power"
 assert not cutout.on_battery()
+
+# removed in Settings while it works: it ends without a word and makes nothing new
+(walls / "last.jpg").write_bytes(b"picture")
+cutout.why_wait = lambda running: cutout.remove() and "" or ""
+assert cutout.prepare(str(walls), str(videos)) == 0 and asked() == [] and not cutout.DATA.exists() and not cutout.CACHE.exists()
 
 print("names, order, waiting, resume and broken files are right")

@@ -229,6 +229,7 @@ void prepareWallpapersTick(const App& app, std::chrono::steady_clock::time_point
         } else if (running != want && pid > 0) {
             kill(pid, SIGTERM);
             pid = -1;
+            running = "-";  // stopped, not finished: the next one need not wait
         }
         return;
     }
