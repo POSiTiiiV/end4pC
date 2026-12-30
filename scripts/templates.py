@@ -611,13 +611,13 @@ SPICETIFY = CONFIG + "/spicetify"
 
 
 def apply_spotify(p, dark, theme=""):
-    """Spotify patched with spicetify: a colour scheme named end4pC in the theme it uses. Once that scheme is chosen (`spicetify config color_scheme end4pC
-    extensions end4pC.js`, then `spicetify apply`), Spotify has every new colour at once, also while it is open: the extension looks at its colours file."""
+    """Spotify patched with spicetify: a theme named end4pC that is only colours. Once it is chosen (`spicetify config current_theme end4pC color_scheme end4pC
+    inject_css 0 extensions end4pC.js`, then `spicetify apply`), Spotify has every new colour at once, also while it is open: the extension looks at its colours file."""
     ini = configparser.ConfigParser(interpolation=None, strict=False)
     try:
-        ini.read(SPICETIFY + "/config-xpui.ini", encoding="utf-8")
-        with open("%s/Themes/%s/color.ini" % (SPICETIFY, ini["Setting"]["current_theme"]), encoding="utf-8") as f:
-            old = f.read()
+        with open(SPICETIFY + "/config-xpui.ini", encoding="utf-8") as f:
+            ini.read_file(f)
+        chosen = ini["Setting"].get("current_theme") == "end4pC"
     except (OSError, KeyError, configparser.Error):
         return
     colours = {"text": "on_surface", "subtext": "on_surface_variant", "main": "background", "main-elevated": "surface_container", "sidebar": "background",
@@ -627,13 +627,13 @@ def apply_spotify(p, dark, theme=""):
                "banner": "primary", "border-active": "primary", "border-inactive": "outline_variant", "header": "outline", "notification": "primary",
                "notification-error": "error"}
     section = "[end4pC]\n" + "".join("%-18s = %s\n" % (k, p[v].lstrip("#")) for k, v in colours.items())
-    rest = re.sub(r"(?ms)^\[end4pC\]\n.*?(?=^\[|\Z)", "", old).rstrip("\n")
-    with open("%s/Themes/%s/color.ini" % (SPICETIFY, ini["Setting"]["current_theme"]), "w", encoding="utf-8") as f:
-        f.write(rest + "\n\n" + section)
+    os.makedirs(SPICETIFY + "/Themes/end4pC", exist_ok=True)
+    with open(SPICETIFY + "/Themes/end4pC/color.ini", "w", encoding="utf-8") as f:
+        f.write(section)
     os.makedirs(SPICETIFY + "/Extensions", exist_ok=True)
     shutil.copyfile(os.path.join(os.path.dirname(os.path.abspath(__file__)), "spotify", "end4pC.js"), SPICETIFY + "/Extensions/end4pC.js")
     program = shutil.which("spicetify") or HOME + "/.spicetify/spicetify"
-    if REAL and ini["Setting"].get("color_scheme") == "end4pC" and os.access(program, os.X_OK):
+    if REAL and chosen and os.access(program, os.X_OK):
         subprocess.run([program, "-n", "-q", "refresh"], capture_output=True)
 
 
@@ -644,7 +644,7 @@ MANIFEST = {
     "kde": {"switch": "templateKde", "writes": [KDE_SCHEME_DIR + "/" + KDE_NAME + ".colors", KDE_SCHEME_DIR + "/" + KDE_NAME + "2.colors (they alternate)"], "touches": ["plasma-apply-colorscheme " + KDE_NAME + " / " + KDE_NAME + "2"]},
     "zen": {"switch": "templateZen", "writes": ["<profile>/chrome/zen-themes/end4pc/", "<profile>/chrome/end4pC-web.css, end4pC-sites.css"], "touches": ["<profile>/zen-themes.json and chrome/zen-themes.css (one entry each, the other mods stay)"]},
     "discord": {"switch": "templateDiscord", "default": 1, "writes": [d + "/end4pC.css" for d in DISCORD_DIRS], "touches": []},
-    "spotify": {"switch": "templateSpotify", "default": 1, "writes": [SPICETIFY + "/Extensions/end4pC.js"], "touches": [SPICETIFY + "/Themes/<theme>/color.ini (one section)", "spicetify refresh, when its color_scheme is end4pC"]},
+    "spotify": {"switch": "templateSpotify", "default": 1, "writes": [SPICETIFY + "/Extensions/end4pC.js", SPICETIFY + "/Themes/end4pC/color.ini"], "touches": ["spicetify refresh, when its current_theme is end4pC"]},
 }
 TEMPLATES = {"kitty": apply_kitty, "foot": apply_foot, "gtk": apply_gtk, "kde": apply_kde, "zen": apply_zen, "discord": apply_discord, "spotify": apply_spotify}
 

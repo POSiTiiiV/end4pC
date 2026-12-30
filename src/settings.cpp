@@ -485,7 +485,7 @@ std::vector<Page> makePages() {
         {Toggle, "templateGtk", "GTK", "The shell's colors for GTK 3 and 4 apps (gtk.css). The old file is kept next to it as gtk.css.end4pC-backup. Some open apps need a restart.", {}},
         {Toggle, "templateZen", "Zen Browser", "The shell's colors for Zen, as a mod in Zen's settings, where it can be switched off per profile. A new window has them; for open windows and web pages to follow at once, run scripts/zen/install.sh with sudo once and restart Zen.", {}},
         {Toggle, "templateDiscord", "Discord", "A theme with the shell's colors for Vesktop and Vencord. Switch \"end4pC\" on once in Discord's settings, under Vencord > Themes.", {}},
-        {Toggle, "templateSpotify", "Spotify", "A color scheme named end4pC for Spotify with spicetify. Choose it once: spicetify config color_scheme end4pC extensions end4pC.js, then spicetify apply.", {}},
+        {Toggle, "templateSpotify", "Spotify", "A theme named end4pC for Spotify with spicetify: only colors, Spotify keeps its look. Choose it once: spicetify config current_theme end4pC color_scheme end4pC inject_css 0 extensions end4pC.js, then spicetify apply.", {}},
     }});
     p.push_back({"Bar", "slider-minimalistic-horizontal", {
         {Choice, "barPosition", "Position", "Which edge of the screen the bar sits on.", {{"top", "Top"}, {"bottom", "Bottom"}, {"left", "Left"}, {"right", "Right"}}},
