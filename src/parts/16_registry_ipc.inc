@@ -615,6 +615,13 @@ void handleClient(App& app, int listenFd) {
         reply = (P.mic.empty() ? "" : "mic: " + P.mic + "\n") + (P.cam.empty() ? "" : "cam: " + P.cam + "\n") + (P.screen.empty() ? "" : "screen: " + P.screen + "\n");
         if (reply.empty()) reply = "nothing in use";
     }
+    else if (cmd.starts_with("drives unmounted /")) {
+        const std::string mount = cmd.substr(sizeof("drives unmounted ") - 1);
+        for (const auto& drive : app.drives.list)
+            if (drive.mount == mount)
+                app.drives.reportedUnmounts[drive.parent] = {mount, std::chrono::steady_clock::now() + std::chrono::seconds(20)};
+        reply = "ok";
+    }
     else if (cmd == "drives") {  // opens the removable drives popup at its bar button (for a key bind or a test)
         Bar* bar = mainBar(app);
         if (bar && !sideBar(app) && hasSlot(*bar, "drives") && drivesVisible(app)) {

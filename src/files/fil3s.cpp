@@ -304,7 +304,9 @@ struct App {
     Clock::time_point toastAt{};
 
     udisks::Watch volumes;               // the removable drives, mounted or not (src/files/drives.h)
-    std::string openingDrive;            // the drive being mounted: its folder opens when it is ready
+    struct DriveOpen { int pane; std::string folder; bool unlock = false; };
+    std::map<std::string, DriveOpen> openingDrives;
+    int unlockPane = 0;
     bool unlocking = false;              // the passphrase was sent and the answer has not come yet
     std::vector<Place> places, drives;   // places: the ones the user can edit (add, remove, reorder with a long press)
     // A long press on a place picks it up: it follows the pointer and the others make room; letting go drops it there.

@@ -4,6 +4,11 @@
 #include <gio/gio.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+
+#include <cstdlib>
+#include <cstring>
 
 #include <algorithm>
 #include <cstdint>
@@ -177,11 +182,47 @@ inline EjectPlan ejectPlan(const Objects& objects, const std::string& volume) {
     return plan;
 }
 
+inline bool hasMountedSibling(const Objects& objects, const std::string& drive) {
+    const auto siblingId = objects.text(drive, kDrive, "SiblingId");
+    if (siblingId.empty()) return false;
+    for (const auto& path : objects.paths()) {
+        if (!objects.has(path, kFilesystem) || objects.mounts(path).empty()) continue;
+        const auto other = objects.link(objects.backing(path), kBlock, "Drive");
+        if (other != drive && objects.text(other, kDrive, "SiblingId") == siblingId) return true;
+    }
+    return false;
+}
+
+// Leave the bar a note before UDisks powers off the device. Its last lsblk
+// snapshot can still contain the mount even though UDisks finished unmounting.
+inline void reportUnmountToShell(const std::string& mount) {
+    if (mount.empty() || mount.front() != '/' || mount.find_first_of("\r\n") != std::string::npos) return;
+    const char* runtime = std::getenv("XDG_RUNTIME_DIR");
+    const std::string path = std::string(runtime ? runtime : "/tmp") + "/end4pC.sock";
+    sockaddr_un addr{};
+    if (path.size() >= sizeof(addr.sun_path)) return;
+    addr.sun_family = AF_UNIX;
+    std::memcpy(addr.sun_path, path.c_str(), path.size() + 1);
+    const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) return;
+    const timeval timeout{0, 250000};
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout);
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
+    if (connect(fd, reinterpret_cast<const sockaddr*>(&addr), sizeof addr) == 0) {
+        const std::string message = "drives unmounted " + mount + "\n";
+        if (send(fd, message.data(), message.size(), MSG_NOSIGNAL) == static_cast<ssize_t>(message.size())) {
+            char reply[16];
+            (void)recv(fd, reply, sizeof reply, 0);
+        }
+    }
+    close(fd);
+}
+
 // ---- the thread ------------------------------------------------------------------------------------------------------------------------
 struct Result {
     enum class Kind { Open, Eject } kind = Kind::Open;
     std::string object;
-    bool ok = false, stillLocked = false;
+    bool ok = false, stillLocked = false, siblingMounted = false;
     std::string mount, error;
     std::vector<std::string> unmounted;
 };
@@ -361,16 +402,23 @@ private:
         const Objects known{all};
         const EjectPlan plan = ejectPlan(known, object);
         const bool found = known.has(object, kBlock), powerOff = known.flag(plan.drive, kDrive, "CanPowerOff"), ejectable = known.flag(plan.drive, kDrive, "Ejectable");
+        r.siblingMounted = powerOff && hasMountedSibling(known, plan.drive);
         g_variant_unref(all);
-        if (!found) return r;
+        if (!found || r.siblingMounted) return r;
         for (const auto& [volume, mount] : plan.mounted) {
             if (!act(volume, kFilesystem, "Unmount", &r.error)) return r;
             r.unmounted.push_back(mount);
         }
         for (const std::string& volume : plan.unlocked) if (!act(volume, kEncrypted, "Lock", &r.error)) return r;
+        for (const auto& mount : r.unmounted) reportUnmountToShell(mount);
         // Everything is written and closed by now, so a reader that cannot be turned off is still safe to pull out.
-        if (powerOff) act(plan.drive, kDrive, "PowerOff");
-        else if (ejectable) act(plan.drive, kDrive, "Eject");
+        if (powerOff) {
+            GVariant* current = objects();
+            if (!current) return r;
+            r.siblingMounted = hasMountedSibling({current}, plan.drive);
+            g_variant_unref(current);
+            if (r.siblingMounted || !act(plan.drive, kDrive, "PowerOff", &r.error)) return r;
+        } else if (ejectable && !act(plan.drive, kDrive, "Eject", &r.error)) return r;
         r.ok = true;
         return r;
     }

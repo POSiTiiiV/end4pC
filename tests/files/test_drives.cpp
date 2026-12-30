@@ -73,6 +73,21 @@ int main() {
         CHECK(p.drive.empty() && p.mounted.size() == 1 && p.mounted[0].second == "/run/media/me/X");
         CHECK(udisks::ejectPlan(loops.objects(), DEV "gone").mounted.empty());
     }
+    {  // A multi-slot reader can lose power to every slot at once.
+        const auto slot = [](const char* name, const char* sibling) {
+            return "objectpath '" + std::string(DRV) + name + "': {'" IFACE "Drive': {'SiblingId': <'" + sibling + "'>}}";
+        };
+        const std::string drives = slot("a", "reader") + ", " + slot("b", "reader") + ", " + slot("c", "other");
+        const auto selected = block("sda1", DRV "a", "", false, filesystem("/mnt/a"));
+        const auto outside = block("sdc1", DRV "c", "", false, filesystem("/mnt/c"));
+        const Tree safe(drives + ", " + selected + ", " + outside + ", " + block("sdb1", DRV "b", "", false, filesystem()));
+        CHECK(!udisks::hasMountedSibling(safe.objects(), DRV "a"));
+        const auto encryptedSlot = block("sdb1", DRV "b", "", false, encrypted(DEV "dm_2d1"));
+        const auto mounted = block("dm_2d1", "/", "", false, filesystem("/mnt/b"), DEV "sdb1");
+        const Tree busy(drives + ", " + selected + ", " + outside + ", " + encryptedSlot + ", " + mounted);
+        CHECK(udisks::hasMountedSibling(busy.objects(), DRV "a"));
+        CHECK(!udisks::hasMountedSibling(busy.objects(), DRV "c"));
+    }
     if (!failures) std::printf("ok\n");
     return failures ? 1 : 0;
 }

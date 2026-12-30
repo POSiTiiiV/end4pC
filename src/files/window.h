@@ -603,10 +603,14 @@ void closeDialog() { if (g.dialog == Dlg::Unlock) udisks::wipe(g.dialogField.s);
 // A row of the sidebar: a folder opens, a drive that is not mounted is mounted first (a locked one asks for its passphrase).
 void openPlace(const Place& place) {
     if (!place.path.empty()) { navigate(place.path); return; }
-    if (place.volume.empty()) return;
-    if (place.locked) { openDialog(Dlg::Unlock, "", place.volume); return; }
-    if (g.openingDrive == place.volume) return;
-    g.openingDrive = place.volume;
+    if (place.volume.empty() || g.openingDrives.contains(place.volume)) return;
+    const int index = g.hitPane >= 0 ? g.hitPane : g.activePane;
+    if (place.locked) {
+        g.unlockPane = index;
+        openDialog(Dlg::Unlock, "", place.volume);
+        return;
+    }
+    g.openingDrives.emplace(place.volume, App::DriveOpen{index, g.panes[index].cwd});
     g.volumes.open(place.volume);
 }
 void refreshDrives() {
@@ -615,8 +619,9 @@ void refreshDrives() {
 }
 void driveOpened(const udisks::Result& r) {
     const bool asked = g.dialog == Dlg::Unlock && g.unlocking && g.dialogTarget == r.object;
-    const bool waiting = g.openingDrive == r.object;
-    if (waiting) g.openingDrive.clear();
+    auto pending = g.openingDrives.extract(r.object);
+    if (pending.empty()) return;
+    const auto& request = pending.mapped();
     if (asked && r.stillLocked) {  // a wrong passphrase, most of the time: the dialog stays to try again
         g.unlocking = false;
         udisks::wipe(g.dialogField.s);
@@ -625,8 +630,14 @@ void driveOpened(const udisks::Result& r) {
         return;
     }
     if (asked) { closeDialog(); g.toast.clear(); }  // (the complaint about an earlier try is over)
-    if (!r.ok) { if (asked || waiting) say(i18n::tr("Could not mount the drive") + (r.error.empty() ? "" : ": " + r.error)); return; }
-    if (asked || (waiting && g.dialog == Dlg::None)) navigate(r.mount);  // (a dialog opened meanwhile is not taken away)
+    if (!r.ok) { say(i18n::tr("Could not mount the drive") + (r.error.empty() ? "" : ": " + r.error)); return; }
+    if (g.dialog != Dlg::None || (!asked && request.unlock) || (!g.split && g.activePane != request.pane) || g.panes[request.pane].cwd != request.folder) return;
+    const int previousPane = g.hitPane;
+    const int previousFocus = g.focus;
+    g.hitPane = request.pane;
+    navigate(r.mount);
+    g.hitPane = previousPane;
+    if (request.pane != g.activePane) g.focus = previousFocus;
 }
 void driveEjected(const udisks::Result& r) {
     for (int index = 0; index < 2; ++index) {  // a pane that was looking at the drive goes home
@@ -636,6 +647,10 @@ void driveEjected(const udisks::Result& r) {
         g.hitPane = index;
         navigate(homeDir(), false);
         g.hitPane = -1;
+    }
+    if (r.siblingMounted) {
+        say(i18n::tr("Another drive in the same device is mounted. Eject it first."));
+        return;
     }
     say(r.ok ? i18n::tr("Safe to remove") : i18n::tr("Could not eject the drive") + (r.error.empty() ? "" : ": " + r.error));
 }
@@ -648,6 +663,7 @@ void commitDialog() {
         if (g.unlocking || g.dialogField.s.empty()) return;
         g.unlocking = true;
         g.dirty = true;
+        g.openingDrives.emplace(g.dialogTarget, App::DriveOpen{g.unlockPane, g.panes[g.unlockPane].cwd, true});
         g.volumes.open(g.dialogTarget, g.dialogField.s);
         return;
     }
@@ -1105,9 +1121,11 @@ void buildSideMenu(int side) {
         g.menu.push_back(item(i18n::tr("Reset Places"), "restart", Act::ResetPlaces));
         return;
     }
-    g.menu.push_back(item(i18n::tr("Open"), "folder-open", Act::OpenPlace, side));
     const Place& row = g_sideRows[static_cast<size_t>(side)];
-    g.menu.push_back(item(i18n::tr("Copy Full Path"), "link", Act::CopyPlacePath, side, !row.path.empty()));
+    g.menu.push_back(item(i18n::tr("Open"), "folder-open", Act::OpenPlace, !row.volume.empty()));
+    g.menu.back().target = row.volume.empty() ? row.path : row.volume;
+    g.menu.push_back(item(i18n::tr("Copy Full Path"), "link", Act::CopyPlacePath, 0, !row.path.empty()));
+    g.menu.back().target = row.path;
     if (!row.volume.empty()) {
         g.menu.push_back(item(i18n::tr("Eject"), "usb", Act::EjectDrive));
         g.menu.back().target = row.volume;  // (the rows can change while the menu is open)
@@ -1141,7 +1159,13 @@ void runAct(const MenuItem& m) {
         case Act::AddPlace: { const auto sel = selectedEntries(); addPlace(m.arg == 1 || sel.empty() ? pane().cwd : sel[0]->path); break; }
         case Act::RemovePlace: removePlace(m.arg); break;
         case Act::ResetPlaces: resetPlaces(); g.places = loadPlaces(); g.dirty = true; break;
-        case Act::OpenPlace: if (m.arg >= 0 && m.arg < static_cast<int>(g_sideRows.size())) openPlace(Place(g_sideRows[static_cast<size_t>(m.arg)])); break;
+        case Act::OpenPlace: {
+            if (!m.arg) { navigate(m.target); break; }
+            const auto drive = std::find_if(g.drives.begin(), g.drives.end(), [&](const Place& place) { return place.volume == m.target; });
+            if (drive != g.drives.end()) openPlace(*drive);
+            else say(i18n::tr("The drive is no longer available."));
+            break;
+        }
         case Act::EjectDrive: g.volumes.eject(m.target); break;
         case Act::Open: { const auto sel = selectedEntries(); if (sel.size() == 1) for (size_t i = 0; i < pane().view.size(); i++) if (entryAt(static_cast<int>(i)).path == sel[0]->path) { openEntry(static_cast<int>(i)); break; } break; }
         case Act::OpenWith:
@@ -1222,8 +1246,7 @@ void runAct(const MenuItem& m) {
         case Act::EditLocation: openAddress(); break;
         case Act::CopyFolderPath: copyText({pane().cwd}); break;
         case Act::CopyPlacePath:
-            if (m.arg >= 0 && m.arg < static_cast<int>(g_sideRows.size()))
-                copyText({g_sideRows[static_cast<size_t>(m.arg)].path});
+            if (!m.target.empty()) copyText({m.target});
             break;
         case Act::CopyNames: {
             std::vector<std::string> names;
