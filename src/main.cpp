@@ -89,6 +89,7 @@
 #include <cstring>
 #include <deque>
 #include <linux/input-event-codes.h>
+#include <regex>
 #include <set>
 #include <unordered_set>
 #include <string>

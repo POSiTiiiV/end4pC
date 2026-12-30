@@ -47,7 +47,7 @@ It started as a C++ port of my Quickshell config and keeps its Material 3 look.
 ## What is in it
 
 - **Bar, panels and launcher:** the bar in six styles, launcher with clipboard history and emoji, control center, notifications, media card with lyrics, Alt+Tab switcher with live previews, power menu.
-- **Wallpaper and themes:** local, Wallhaven, Unsplash and Pexels wallpapers, palettes generated from the wallpaper (matugen) or ready-made themes.
+- **Wallpaper and themes:** local, Wallhaven, UHDPaper, Unsplash and Pexels wallpapers, palettes generated from the wallpaper (matugen) or ready-made themes.
 - **Capture and tools:** screenshots and recording with annotations, OCR, Google Lens and QR; Tools with a translator, notes, converters, timers, a key bind editor and more.
 - **Desktop and system:** widgets, lock screen, game overlay, hot corners, Task Manager, accessibility, and a Settings app that configures almost everything.
 - **Ten small programs of their own**, in the same Material look: [**Player**](docs/play3r.md), a music player with synced lyrics; [**Files**](docs/fil3s.md), a file manager with one-click conversions and archives; [**Text**](docs/t3xt.md), a text editor with syntax highlighting in the colours of the shell; [**Images**](docs/imag3s.md), an image viewer where you can also draw on the picture; [**Calculator**](docs/calculat3.md), a calculator with scientific, programming and unit modes; [**Viewer**](docs/view3r.md), a PDF viewer; [**Disk Manager**](docs/part3d.md), a disk manager that makes bootable USB drives from an ISO; [**Videos**](docs/vid3os.md), a video player; [**Software**](docs/softwar3.md), a software store for Flatpak, pacman and the AUR; and [**Terminal**](docs/t3rminal.md), a terminal with tabs and split panes.

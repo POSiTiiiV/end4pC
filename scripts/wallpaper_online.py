@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""end4pC online wallpapers: Wallhaven, Unsplash and Pexels.
+"""end4pC online wallpapers: Wallhaven, UHDPaper, Unsplash and Pexels.
 
 API keys live in the system keyring (libsecret: GNOME Keyring, KWallet, KeePassXC...) through `secret-tool`, one entry per
 provider (attributes application=end4pC provider=<name>). They are never written to a file, never put in a command line
@@ -19,8 +19,10 @@ Usage:
         prints the path of the saved file
 """
 import concurrent.futures
+import html
 import json
 import os
+import re
 import subprocess
 import sys
 import urllib.error
@@ -28,7 +30,7 @@ import urllib.parse
 import urllib.request
 
 APP = "end4pC"
-NEEDS_KEY = {"wallhaven": False, "unsplash": True, "pexels": True}
+NEEDS_KEY = {"wallhaven": False, "uhdpaper": False, "unsplash": True, "pexels": True}
 UA = "end4pC-wallpapers/1.0"
 PER_PAGE = 24
 
@@ -77,9 +79,9 @@ def http_get(url, headers=None, binary=False):
     try:
         with urllib.request.urlopen(req, timeout=25) as r:
             data = r.read()
-            return (data, r.headers.get("Content-Type", "")) if binary else json.loads(data.decode("utf-8", "replace"))
+            return (data, r.headers.get("Content-Type", ""), r.geturl()) if binary else json.loads(data.decode("utf-8", "replace"))
     except urllib.error.HTTPError as e:
-        if e.code in (401, 403):
+        if e.code in (401, 403) and "Authorization" in (headers or {}):
             raise ApiError("The service rejected the key.", auth=True)
         if e.code == 429:
             raise ApiError("Too many requests: the free limit was reached. Try again in a while.")
@@ -141,13 +143,72 @@ def search_pexels(query, page, width, sort="", seed=""):
     return items, pages, ""
 
 
-SEARCH = {"wallhaven": search_wallhaven, "unsplash": search_unsplash, "pexels": search_pexels}
+UHD = "https://www.uhdpaper.com/feeds/posts/default?"  # the site's own feed: newest first, and with q the posts that match
+UHD_IMG = "https://img.uhdpaper.com/wallpaper/"
+
+
+def uhd_pictures(post, query, res):
+    """The pictures of one post: a picture, an album (then only those that match the words, when some do) or, before 2021, a file name of the old kind."""
+    if "NSFW" in {c.get("term") for c in post.get("category", [])}:
+        return []
+    text = post.get("content", {}).get("$t", "")
+    page = next((l["href"] for l in post.get("link", []) if l.get("rel") == "alternate"), "")
+    name = re.sub(r"\s*(#\S+|\bWallpaper\b|\b[48]K\b)[\s,]*", " ", post.get("title", {}).get("$t", "")).strip(" ,")
+    found = re.findall(r'src="' + re.escape(UHD_IMG) + r'([\w.()-]+)-(\d+@\d+@\w+)(?:-\dk-thumb\.jpg)?"[^>]*>(?:<b>([^<]*)</b>)?', text)
+    if not found:
+        old = re.search(r'src="(https://[^"]+)".*<i>([\w.()-]*uhdpaper\.com-[\w.-]+)\.jpg</i>', text, re.S)
+        return [item(old[2], old[1].replace("/s320/", "/s640/"), res, name, dl=page)] if old else []
+    if len(found) > 1:
+        plain = lambda s: re.sub(r"[^\w]", "", s.lower())
+        words = [plain(w) for w in query.split()]
+        found = [f for f in found if all(w in plain(f[0] + f[2]) for w in words)] or found
+    return [item(f"{slug}-4k-wallpaper-uhdpaper.com-{n}", f"{UHD_IMG}{slug}-{n}-preview.jpg", f"{UHD_IMG}{slug}-{n}-pc-{res}.jpg",
+                 html.unescape(title).strip(" ,") if title and len(found) > 1 else name, dl=page) for slug, n, title in found]
+
+
+def search_uhdpaper(query, page, width, sort="", seed=""):
+    """An album can hold a hundred pictures, so a page is PER_PAGE pictures and `seed` says where the next one starts: post, picture in it."""
+    start, skip = (int(n) for n in seed.split(":")) if page > 1 and re.fullmatch(r"\d+:\d+", seed) else (1, 0)
+    res = "hd" if width <= 1920 else "2k" if width <= 2560 else "4k"
+    items = []
+    for _ in range(3):
+        q = {"alt": "json", "orderby": "published", "max-results": PER_PAGE, "start-index": start}
+        posts = http_get(UHD + urllib.parse.urlencode({**q, "q": query} if query else q)).get("feed", {}).get("entry", [])
+        for post in posts:
+            pics = uhd_pictures(post, query, res)
+            items += pics[skip:]
+            if len(items) >= PER_PAGE:
+                left = len(items) - PER_PAGE
+                return items[:PER_PAGE], page + 1, f"{start}:{len(pics) - left}" if left else f"{start + 1}:0"
+            start, skip = start + 1, 0
+        if len(posts) < PER_PAGE:
+            return items, page, ""
+    return items, page + 1, f"{start}:0"
+
+
+def uhd_file(url, page):
+    """The site gives a file only to who comes from its page: open that, as a browser does, and take the file from there."""
+    text = http_get(page, binary=True)[0].decode("utf-8", "replace")
+    if not url.startswith(UHD_IMG):  # an old post: its links are only on the page
+        kind = "wallpaper-hd" if url == "hd" else "wallpaper"
+        link = re.search(r"href='(?:https?:)?(//img\.uhdpaper\.com/image/\d+/" + kind + r"\.jpg\?[^' ]+)'", text)
+        if not link:
+            raise ApiError("The file is not there any more.")
+        url = "https:" + html.unescape(link[1])
+    data, ctype, final = http_get(url, {"Referer": page}, binary=True)
+    name = urllib.parse.unquote(urllib.parse.urlsplit(final).path).rsplit("/", 1)[-1].rsplit(".", 1)[0]
+    if not ctype.startswith("image/") or not re.fullmatch(r"\w[\w.()@-]*", name):
+        raise ApiError("The site did not give the file.")
+    return data, ctype, name
+
+
+SEARCH = {"wallhaven": search_wallhaven, "uhdpaper": search_uhdpaper, "unsplash": search_unsplash, "pexels": search_pexels}
 
 
 def fetch_thumb(provider, it, thumbdir):
     path = os.path.join(thumbdir, f"{provider}_{it['id']}.jpg")
     if not os.path.exists(path):
-        data, _ = http_get(it["thumb"], binary=True)
+        data, _, _ = http_get(it["thumb"], binary=True)
         with open(path + ".part", "wb") as f:
             f.write(data)
         os.replace(path + ".part", path)
@@ -199,7 +260,11 @@ def download(provider, pid, url, dl, dest):
                 http_get(dl, {"Authorization": "Client-ID " + key_get("unsplash")})
             except ApiError:
                 pass
-        data, ctype = http_get(url, binary=True)
+        if provider == "uhdpaper":  # its files keep the names the site gives them
+            data, ctype, name = uhd_file(url, dl)
+            dest = os.path.join(os.path.dirname(dest), name)
+        else:
+            data, ctype, _ = http_get(url, binary=True)
         ext = ".png" if "png" in ctype else ".webp" if "webp" in ctype else ".jpg"
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         path = dest + ext

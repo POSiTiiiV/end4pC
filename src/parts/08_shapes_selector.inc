@@ -59,7 +59,7 @@ std::string schemeLabel(const std::string& id) {
     return out;
 }
 
-const std::vector<std::pair<std::string, std::string>> kOnlineProviders = {{"kpopping", "Kpopping"}, {"youtube", "YouTube"}, {"wallhaven", "Wallhaven"}, {"unsplash", "Unsplash"}, {"pexels", "Pexels"}};
+const std::vector<std::pair<std::string, std::string>> kOnlineProviders = {{"kpopping", "Kpopping"}, {"youtube", "YouTube"}, {"wallhaven", "Wallhaven"}, {"uhdpaper", "UHDPaper"}, {"unsplash", "Unsplash"}, {"pexels", "Pexels"}};
 bool providerNeedsKey(const std::string& p) { return p == "unsplash" || p == "pexels"; }
 std::string providerLabel(const std::string& p) {
     for (const auto& [id, name] : kOnlineProviders) if (id == p) return name;
@@ -540,7 +540,7 @@ void onlineFetch(App& app, int page, bool append) {
         return;
     }
     const int width = kOnlineResWidths[std::clamp(sel.onlineRes, 0, 2)];
-    const std::string provider = sel.onlineProvider, query = sel.query, dir = onlineThumbDir(), script = onlineScript();
+    const std::string provider = sel.onlineProvider, query = append ? sel.onlineQuery : sel.query, dir = onlineThumbDir(), script = onlineScript();
     const std::string sort = provider == "wallhaven" ? sel.onlineSort : "", seed = page > 1 ? sel.onlineSeed : "";
     sel.onlineQuery = query;
     std::thread([=] {
@@ -727,6 +727,18 @@ void onlineSaveKey(App& app) {
     }).detach();
 }
 
+// A picture of uhdpaper.com that is in one of the folders already, in any resolution: the files keep the names of the site.
+std::string uhdSaved(const Selector& sel, const std::string& id) {
+    if (id.size() < 8) return "";
+    static const std::regex res("-(8k|4k|2k|hd)(?=-)", std::regex::icase);
+    const std::string end = id.substr(id.size() - 8), want = std::regex_replace(id, res, "");
+    for (const auto& path : sel.allFiles) {
+        const std::string name = baseName(path, true);
+        if (name.ends_with(end) && std::regex_replace(name, res, "") == want) return path;
+    }
+    return "";
+}
+
 void onlineDownload(App& app, const OnlineItem& it, bool apply, WallpaperDestination destination = {}) {
     Selector& sel = app.sel;
     const std::string tag = sel.onlineProvider + ":" + it.id;
@@ -735,8 +747,7 @@ void onlineDownload(App& app, const OnlineItem& it, bool apply, WallpaperDestina
     sel.onlineNote.clear();
     const std::string provider = sel.onlineProvider, script = onlineScript(), dest = expandHome(app.cfg.wallpaperDir) + "/" + provider + "_" + it.id;
     // Already downloaded (the script saves it as dest + .png, .webp or .jpg): use that file, do not fetch it again.
-    for (const char* ext : {".png", ".webp", ".jpg"}) {
-        const std::string have = dest + ext;
+    for (const std::string& have : {provider == "uhdpaper" ? uhdSaved(sel, it.id) : dest + ".png", dest + ".webp", dest + ".jpg"}) {
         if (access(have.c_str(), R_OK) != 0) continue;
         sel.downloading.erase(tag);
         if (std::find(sel.allFiles.begin(), sel.allFiles.end(), have) == sel.allFiles.end()) sel.allFiles.insert(sel.allFiles.begin(), have);
@@ -794,6 +805,8 @@ void onlineDrain(App& app) {
             if (ev.text.empty() || ev.text.rfind("error", 0) == 0) { sel.onlineError = ev.text.empty() ? "The download failed." : ev.text.substr(ev.text.find(' ') == std::string::npos ? 0 : ev.text.find(' ') + 1); }
             else {
                 sel.allFiles.insert(sel.allFiles.begin(), ev.text);
+                if (ev.provider == "uhdpaper" && ev.provider == sel.onlineProvider)
+                    for (auto& it : sel.onlineItems) if (it.id == ev.id) { it.file = ev.text; it.badges = "Saved"; }
                 if (ev.apply) applyWallpaperDestination(app, ev.text, ev.destination);
                 else sel.onlineNote = "Saved " + baseName(ev.text, false);
             }
@@ -838,7 +851,7 @@ void onlineDrain(App& app) {
                     const auto f = splitTabs(lines[i]);
                     if (f.size() >= 1 && f[0] == "pages" && f.size() > 1) {
                         sel.onlinePages = std::atoi(f[1].c_str());
-                        if (!ev.append && f.size() > 2) sel.onlineSeed = f[2];
+                        if (f.size() > 2 && (!ev.append || !f[2].empty())) sel.onlineSeed = f[2];
                         continue;
                     }
                     if (f.size() < 3) continue;
@@ -849,6 +862,7 @@ void onlineDrain(App& app) {
                     it.h = f.size() > 5 ? std::atoi(f[5].c_str()) : 0;
                     it.author = f.size() > 6 ? f[6] : "";
                     it.title = f.size() > 7 ? f[7] : "";
+                    if (ev.provider == "uhdpaper" && !(it.file = uhdSaved(sel, it.id)).empty()) it.badges = "Saved";
                     sel.onlineItems.push_back(it);
                 }
                 sel.onlinePage = ev.append ? sel.onlinePage + 1 : 1;
