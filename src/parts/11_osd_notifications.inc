@@ -176,9 +176,14 @@ void tickOsd(App& app, std::chrono::steady_clock::time_point now) {
 }
 
 bool islandLiveOsd(App& app, int kind, int brightnessPercent, const std::string& customLabel);
+void drawIslandCard(App& app);
 void islandLiveDnd(App& app, bool on);
 void showOsdLabel(App& app, int kind, const std::string& customLabel, int brightnessPercent = -1) {
     if (kind == OsdBrightness && brightnessPercent < 0) brightnessPercent = std::clamp(app.brightness, 0, 100);
+    if (kind != OsdMic && customLabel.empty() && g_dash.on && app.ic.open() && !popIsOut(app.ic.anim) && (g_dash.tab == "home" || g_dash.tab == "controls")) {
+        drawIslandCard(app);  // (these tabs have the sliders: that is enough)
+        return;
+    }
     if (!hasVolumeOsdPosition(app, kind) && islandLiveOsd(app, kind, brightnessPercent, customLabel)) return;
     Osd& o = app.osd;
     if (o.open() && osdPosition(app, o.kind) != osdPosition(app, kind)) closeOsd(app);
