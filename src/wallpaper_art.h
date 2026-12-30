@@ -1,4 +1,4 @@
-// The cut-out file and the drawn name of a wallpaper, for the transitions of wallpaper_subject.h: used by the shell and by the preview in Settings.
+// The cut-out file, the depth file and the drawn name of a wallpaper, for the transitions of wallpaper_subject.h: used by the shell and by the preview in Settings.
 #pragma once
 
 #include <cstdlib>
@@ -18,6 +18,9 @@ inline std::string cutoutFile(const std::string& path, const struct stat& st) {
     const char *cache = std::getenv("XDG_CACHE_HOME"), *home = std::getenv("HOME");
     return (cache && *cache ? std::string(cache) : std::string(home ? home : "") + "/.cache") + "/end4pC/cutouts/" + wallpaper::cutoutName(path, st.st_mtime, st.st_size);
 }
+
+// How near everything is in that picture; made before the cut-out.
+inline std::string depthFile(const std::string& cutout) { return cutout.substr(0, cutout.rfind('.')) + "-depth.png"; }
 
 // The name of the picture in heavy letters, white on nothing, as large as the screen lets it be; `box`: where it is (middle, size; 0..1).
 inline cairo_surface_t* renderPictureTitle(std::string title, int w, int h, double scale, float box[4]) {

@@ -4,7 +4,7 @@ constexpr int kTransW = 480, kTransH = 270;
 struct PreviewPic { cairo_surface_t* pic = nullptr; wallpaper::SubjectArt art; };  // art: its cut-out, if the Subject finder has made one, and its name
 using PicturePair = std::array<PreviewPic, 2>;
 void freePic(PreviewPic& p) {
-    for (cairo_surface_t* s : {p.pic, p.art.mask, p.art.title}) if (s) cairo_surface_destroy(s);
+    for (cairo_surface_t* s : {p.pic, p.art.mask, p.art.title, p.art.depth}) if (s) cairo_surface_destroy(s);
     p = {};
 }
 struct Preview {
@@ -46,7 +46,10 @@ PicturePair previewPictures() {
             p.pic = s;
             struct stat st{};
             if (stat(paths[i].c_str(), &st) == 0)
-                if (const std::string cut = cutoutFile(paths[i], st); fileHasContent(cut)) p.art.mask = coverSurface(cut, kTransW, kTransH);
+                if (const std::string cut = cutoutFile(paths[i], st), depth = depthFile(cut); true) {
+                    if (fileHasContent(cut)) p.art.mask = coverSurface(cut, kTransW, kTransH);
+                    if (fileHasContent(depth)) p.art.depth = coverSurface(depth, kTransW, kTransH);
+                }
             if (const std::string name = wallpaper::pictureTitle(paths[i]); !name.empty()) p.art.title = renderPictureTitle(name, kTransW, kTransH, 1, p.art.titleBox);
         }
     return out;

@@ -1,9 +1,11 @@
 // "Subject first" wallpaper transitions: the person or the object of the new picture arrives before its background. They need its cut-out
-// (scripts/cutout.py makes it, once per picture); without one `fallback` plays. Tested by tests/wallpaper/test_effects.cpp and test_subject.cpp.
+// (scripts/cutout.py makes it, once per picture); without one `fallback` plays. Some also use how near everything is: its depth picture, from the
+// same script; without one the shaders guess. Lengths and movements follow a preview of skwd-wall (no code of it). Tested by tests/wallpaper/test_effects.cpp and test_subject.cpp.
 #pragma once
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -16,7 +18,7 @@ struct _cairo_surface;
 namespace wallpaper {
 
 // What a transition below needs besides the two pictures; both of their size, either may be null.
-struct SubjectArt { _cairo_surface* mask = nullptr; _cairo_surface* title = nullptr; float titleBox[4]{}; };
+struct SubjectArt { _cairo_surface* mask = nullptr; _cairo_surface* title = nullptr; _cairo_surface* depth = nullptr; float titleBox[4]{}; };  // depth: white is near
 
 // The name of a picture as a title of at most five words, from its file name; empty when the name says nothing (a number, a code, a date).
 inline std::string pictureTitle(std::string_view path) {
@@ -62,9 +64,32 @@ inline std::string cutoutName(std::string_view path, int64_t mtime, int64_t size
     return out + ".png";
 }
 
+// Where the subject is (its middle, 0..1), how near on average, and how much to stretch its depth so that every picture gets the same relief.
+// Pictures of 4 bytes a pixel; either may be null.
+inline void subjectPlace(const unsigned char* mask, const unsigned char* depth, int w, int h, int stride, float out[4]) {
+    double n = 0, sx = 0, sy = 0, sd = 0, sq = 0;
+    for (int pass = 0; pass < 2 && n < 20; pass++, mask = nullptr) {  // (an empty cut-out: the whole picture)
+        n = sx = sy = sd = sq = 0;
+        for (int y = h / 270; y < h; y += std::max(1, h / 135)) for (int x = w / 480; x < w; x += std::max(1, w / 240)) {
+            const size_t at = static_cast<size_t>(y) * stride + x * 4;
+            if (mask && mask[at] < 128) continue;
+            const double d = depth ? depth[at] / 255.0 : 0.5;
+            n++; sx += x; sy += y; sd += d; sq += d * d;
+        }
+    }
+    n = std::max(n, 1.0);
+    const double mean = sd / n, spread = std::sqrt(std::max(0.0, sq / n - mean * mean));
+    out[0] = static_cast<float>(sx / n / w);
+    out[1] = static_cast<float>(sy / n / h);
+    out[2] = static_cast<float>(depth ? mean : 0.45 + 0.35 * out[1]);  // (the guess of depthAt below)
+    out[3] = static_cast<float>(depth ? std::clamp(0.45 / std::max(spread, 0.01), 1.5, 5.0) : 2.5);
+}
+
 inline constexpr const char* kSubjectPrelude = R"glsl(uniform sampler2D u_mask;   // the cut-out of the new picture
 uniform sampler2D u_title;  // its name in white on black
+uniform sampler2D u_depth;  // how near everything is in it (one pixel: not known)
 uniform vec4 u_titleBox;    // where the letters are: middle, size (0: no title)
+uniform vec4 u_subject;     // subjectPlace()
 const float PI = 3.14159265;
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 float span(float t, float a, float b) { return clamp((t - a) / (b - a), 0.0, 1.0); }
@@ -82,7 +107,12 @@ bool outside(vec2 p) { return any(lessThan(p, vec2(0.0))) || any(greaterThan(p, 
 vec3 oldAt(vec2 p) { return textureLod(u_tex_old, p, 0.0).rgb; }
 vec3 newAt(vec2 p) { return textureLod(u_tex_new, p, 0.0).rgb; }
 float cut(vec2 p) { return outside(p) ? 0.0 : smoothstep(0.25, 0.75, textureLod(u_mask, p, 0.0).r); }
-// How near the subject is, softly (the cut-out has smaller copies of itself: mipmaps).
+// How near this place of the picture is, 0..1. Without a depth picture: what is low is near, and the subject is a cushion in front.
+float depthAt(vec2 p, float level) {
+    if (textureSize(u_depth, 0).x > 1) return textureLod(u_depth, p, level).r;
+    return p.y * 0.5 + textureLod(u_mask, p, 5.5).r * 0.45;
+}
+// Whether the subject is close by, softly (the cut-out has smaller copies of itself: mipmaps).
 float near(vec2 p) {
     float sum = 0.0;
     for (int i = 0; i < 12; i++) {
@@ -109,127 +139,214 @@ vec3 stage(float isNew) {
 vec3 titleColour() { return mix(u_accent, vec3(1.0), 0.12); }
 )glsl";
 
-// The grains: one for each cell of 1920x1080, first those of the old picture, then those of the new one (as in kSandVertex). Both shaders below
-// share these times, so that the picture appears exactly where a grain has landed.
-inline constexpr const char* kSubjectTimes = R"glsl(const ivec2 GRID = ivec2(1920, 1080);
-float leaves(vec2 p, float h) {
-    if (u_style == 1) return 0.02 + p.x * 0.27 + h * 0.05;
-    vec2 d = abs(p - 0.5) * 2.0;
-    return (1.0 - clamp(length(d) * 0.7071, 0.0, 1.0)) * 0.15 + h * 0.06;
+// The new picture as a relief, seen by a camera that starts beside the place the photo was taken from and moves to it: there every point lies
+// exactly where it is in the flat picture. Shared by the relief, the grains that build it and the screen behind.
+// Styles: 0 sand-sculpt, 1 spelled-out, 2 relief.
+inline constexpr const char* kSubjectTimes = R"glsl(const ivec2 GRID = ivec2(960, 540);  // the grains
+const float FOCUS = 1.7, HEIGHT = 0.34;  // of the camera and of the relief, in heights of the screen
+// How far the camera still is from its place, 1..0.
+float away(float t) { return 1.0 - (u_style == 0 ? ease(span(t, 0.36, 0.92)) : u_style == 1 ? ease(span(t, 0.16, 0.80)) : ease(span(t, -0.22, 0.97))); }
+// How high a point stands out. Each layer (the subject, what is behind it) keeps to its own depth at their border, so nothing is stretched there.
+float heightOf(vec2 p, bool subject, int taps) {
+    float sum = 0.0, all = subject ? 0.0001 : 0.0004;  // (nothing of the background close by: far away)
+    for (int i = 0; i < taps; i++) {
+        float a = float(i) * PI / 3.0;
+        vec2 q = clamp(p + (i == 0 ? vec2(0.0) : vec2(cos(a) * u_res.y / u_res.x, sin(a)) * (i < 7 ? 0.014 : 0.04)), 0.0, 1.0);
+        float m = textureLod(u_mask, q, 2.5).r;
+        m = subject ? m : 1.0 - m;
+        m *= m * m * m * (i < 7 ? 1.0 : 0.02);
+        float d = depthAt(q, 1.5);
+        if (subject) m *= 0.03 + d * d;  // the near side wins at an edge, so the edge does not fray
+        sum += m * d;
+        all += m;
+    }
+    float z = (sum / all - u_subject.z) * u_subject.w;
+    return z / (1.0 + abs(z)) * HEIGHT;
 }
-vec2 lands(vec2 p, float h, bool subject) {  // from, to
-    if (u_style == 1) return subject ? vec2(0.14 + p.x * 0.18 + h * 0.08, 0.24 + p.x * 0.2 + h * 0.08) : vec2(0.68 + p.x * 0.14 + h * 0.05, 0.78 + p.x * 0.14 + h * 0.05);
-    return subject ? vec2(0.36 + h * 0.12, 0.54 + h * 0.1) : vec2(0.68 + h * 0.12, 0.82 + h * 0.13);
+vec2 mirrored(vec2 p) { return 1.0 - abs(1.0 - abs(p)); }  // the picture goes on beyond its edges, for a camera that looks past them
+// Where a point of the picture is seen: x, y (0..1), how far (0..1), how large (1: as in the photo).
+vec4 seen(vec2 p, float z, float t) {
+    vec2 wide = vec2(u_res.x / u_res.y, 1.0);
+    float a = away(t), side = u_subject.x < 0.5 ? 1.0 : -1.0;
+    float yaw = side * a * (u_style == 0 ? 0.42 : u_style == 1 ? 0.3 : 0.6), pitch = a * (u_style == 2 ? -0.16 : 0.12);
+    vec3 pivot = vec3((u_subject.xy - 0.5) * wide, 0.0), w = vec3((p - 0.5) * wide * (FOCUS - z) / FOCUS, z) - pivot;
+    w.xz = vec2(w.x * cos(yaw) + w.z * sin(yaw), w.z * cos(yaw) - w.x * sin(yaw));
+    w.yz = vec2(w.y * cos(pitch) + w.z * sin(pitch), w.z * cos(pitch) - w.y * sin(pitch));
+    w += pivot * vec3(1.0 - 0.35 * a, 1.0, 1.0);
+    w.z += a * (u_style == 2 ? 0.2 : 0.27);
+    float k = FOCUS / max(FOCUS - w.z, 0.2);
+    return vec4(w.xy * k / wide + 0.5, clamp(0.5 - w.z * 0.3, 0.0, 1.0), k);
+}
+float leaves(vec2 p, float h) {
+    if (u_style == 1) return p.x * 0.17 + h * 0.05;
+    vec2 d = abs(p - 0.5) * 2.0;
+    return (1.0 - clamp(length(d) * 0.7071, 0.0, 1.0)) * 0.13 + h * 0.05;
+}
+// From, to. What is near is built first.
+vec2 lands(vec2 p, float h, bool subject) {
+    float far = 1.0 - depthAt(p, 3.0), from;
+    if (u_style == 2) { from = far * 0.5 - 0.03 + h * 0.1 + noise(vec2(p.x * 9.0 + p.y * 5.0, p.y * 8.0 - p.x * 5.0)) * 0.05; return vec2(from, from + 0.17); }
+    if (u_style == 1) from = subject ? 0.14 + p.x * 0.12 + h * 0.08 : 0.60 + abs(p.x - 0.5) * 0.1 + far * 0.04 + h * 0.07;
+    else from = subject ? 0.28 + p.x * 0.05 + far * 0.05 + h * 0.07 : 0.62 + length(p - 0.5) * 0.15 + far * 0.05 + h * 0.05;
+    return vec2(from, from + (subject ? 0.12 : 0.13) + h * 0.03);
+}
+uint grainAt(ivec2 cell) { return uint(cell.y * GRID.x + cell.x); }
+)glsl";
+
+// Behind the relief: the old picture where it has not left yet, else a dark stage, with the letters.
+inline constexpr const char* kSubjectGrainBase = R"glsl(void main() {
+    float t = u_progress;
+    if (t >= 0.99) { frag = vec4(newAt(v_uv), 1.0); return; }
+    ivec2 cell = ivec2(clamp(v_uv, 0.0, 0.99999) * vec2(GRID));
+    if (u_style == 2) { frag = vec4(oldAt(v_uv) * (1.0 - 0.75 * ease(span(t, 0.0, 0.5))), 1.0); return; }
+    if (t <= leaves((vec2(cell) + 0.5) / vec2(GRID), rnd(grainAt(cell), 1u))) { frag = vec4(oldAt(v_uv), 1.0); return; }
+    vec3 colour = stage(ease(span(t, 0.2, 0.5))) * (1.0 - 0.5 * length(v_uv - 0.5));
+    if (u_style == 1) {
+        float shown = step(0.13 + v_uv.x * 0.2 + rnd(grainAt(cell), 5u) * 0.03, t) * step(t, 0.60 + abs(v_uv.x - 0.5) * 0.1 + rnd(grainAt(cell), 4u) * 0.08);
+        float shine = 0.35 * exp(-pow((t - 0.16 - v_uv.x * 0.22) * 16.0, 2.0));
+        colour = mix(colour, titleColour() + shine, letters(v_uv, u_titleBox.xy, 1.0) * shown);
+    }
+    frag = vec4(colour, 1.0);
 }
 )glsl";
 
-inline constexpr const char* kSubjectGrainBase = R"glsl(void main() {
-    float t = u_progress;
-    ivec2 cell = ivec2(clamp(v_uv, 0.0, 0.99999) * vec2(GRID));
-    uint id = uint(cell.y * GRID.x + cell.x);
-    vec2 p = (vec2(cell) + 0.5) / vec2(GRID);
-    if (t <= leaves(p, rnd(id, 1u))) { frag = vec4(oldAt(v_uv), 1.0); return; }
-    bool subject = cut(p) > 0.5;
-    vec2 at = lands(p, rnd(id + 7919u, 1u), subject);
-    if (!subject && t >= at.y) { frag = vec4(newAt(v_uv), 1.0); return; }
-    vec3 colour = stage(ease(span(t, 0.2, 0.5))) * (1.0 - 0.5 * length(v_uv - 0.5));
-    if (u_style == 1) {
-        float shown = step(0.18 + v_uv.x * 0.32, t) * (1.0 - step(0.66 + v_uv.x * 0.14 + rnd(id, 4u) * 0.04, t));
-        float shine = 0.35 * exp(-pow((t - 0.2 - v_uv.x * 0.32) * 16.0, 2.0));
-        colour = mix(colour, titleColour() + shine, letters(v_uv, u_titleBox.xy, 1.0) * shown);
+// The relief: a grid of kReliefVertices without a buffer, once for what is behind the subject and once for the subject.
+inline constexpr const char* kReliefVertex = R"glsl(flat out int v_layer;
+const ivec2 PATCHES = ivec2(192, 108);
+void main() {
+    int patch_ = gl_VertexID / 6, k = gl_VertexID % 6;
+    v_uv = vec2(ivec2(patch_ % PATCHES.x, patch_ / PATCHES.x) + ivec2(k == 1 || k == 2 || k == 4, k == 2 || k == 4 || k == 5)) / vec2(PATCHES) * 1.24 - 0.12;
+    v_layer = gl_InstanceID;
+    vec4 s = seen(v_uv, heightOf(mirrored(v_uv), v_layer == 1, 13), u_progress);
+    if (v_layer == 0) s.z = min(s.z + 0.25 * textureLod(u_mask, mirrored(v_uv), 3.0).r, 0.999);  // never before the subject
+    gl_Position = vec4(s.x * 2.0 - 1.0, 1.0 - s.y * 2.0, s.z * 2.0 - 1.0, 1.0) / s.w;
+}
+)glsl";
+inline constexpr const char* kReliefFragment = R"glsl(flat in int v_layer;
+void main() {
+    vec2 p = mirrored(v_uv);
+    float t = u_progress, c = cut(p), a = away(t);
+    bool subject = v_layer == 1;
+    vec2 tx = dFdx(v_uv) * u_res, ty = dFdy(v_uv) * u_res;
+    if (subject ? c < 0.02 || outside(v_uv) : c > 0.6 && a < 0.01) discard;
+    ivec2 cell = ivec2(clamp(p, 0.0, 0.99999) * vec2(GRID));
+    uint id = grainAt(cell) + 7919u;
+    vec3 colour = newAt(p);
+    if (!subject && c > 0.6) {  // the camera sees a little behind the subject: there goes what is beside it
+        vec2 e = vec2(0.012, 0.0), out_ = vec2(textureLod(u_mask, p - e.xy, 4.0).r - textureLod(u_mask, p + e.xy, 4.0).r, textureLod(u_mask, p - e.yx, 4.0).r - textureLod(u_mask, p + e.yx, 4.0).r);
+        out_ = normalize(out_ + 0.00001) * 0.009 * (0.8 + 0.4 * rnd(id, 8u));
+        for (int i = 0; i < 6 && cut(p) > 0.05; i++) p += out_;
+        p = clamp(p + out_, 0.0, 1.0);
+        colour = newAt(p) * 0.8;
     }
-    if (t >= at.y) colour = mix(colour, newAt(v_uv), cut(v_uv));
-    frag = vec4(mix(colour, newAt(v_uv), ease(span(t, 0.95, 0.995))), 1.0);
+    float landed = t - lands(c > 0.6 ? p : (vec2(cell) + 0.5) / vec2(GRID), rnd(id, 1u), subject).y;
+    if (!subject && c > 0.6) landed += 0.15 * rnd(id, 6u);  // (no grain flies to what the photo does not show)
+    float steep = smoothstep(0.5, 0.2, abs(tx.x * ty.y - tx.y * ty.x));  // seen from the side: in its own shade, and dusty
+    if (landed < 0.0) {
+        float dawn = subject || u_style == 2 ? 0.0 : ease(span(t, 0.64, 0.88));  // the background is there faintly before its sand
+        if (dawn <= 0.0) discard;
+        frag = vec4(colour * 0.5, dawn);
+        return;
+    }
+    float loose = u_style != 0 || !subject ? 0.0 : 0.3 * smoothstep(0.02, 0.3, a) * smoothstep(0.65, 0.35, a);  // the sand gives way while the camera moves
+    if (rnd(id, 9u) < max(loose, steep * (subject ? 0.12 : 0.35))) discard;
+    frag = vec4(colour * (1.0 - 0.4 * steep) * (1.0 + 0.5 * exp(-landed * 30.0) * step(0.001, a)), subject ? c : 1.0);
 }
 )glsl";
 
 inline constexpr const char* kSubjectGrainVertex = R"glsl(
-// A leaning cloud with waves at its edge, that drifts.
-vec2 cloud(vec2 p, uint id, float t) {
+// A leaning cloud, a sheet with folds that drifts.
+vec3 cloud(vec2 p, uint id, float t) {  // x, y, light
     float r = sqrt(rnd(id, 11u)), a = rnd(id, 12u) * 2.0 * PI;
-    vec2 d = mix((p - 0.5) * 2.0, vec2(cos(a), sin(a)) * r, 0.75) * vec2(0.42, 0.24);
-    d.y += d.x * 0.34 + sin(d.x * 11.0 + t * 5.0) * 0.035 + sin(d.x * 23.0 - t * 4.0) * 0.012;
-    d += (vec2(rnd(id, 13u), rnd(id, 14u)) - 0.5) * 0.05;
-    return (vec2(0.5) + d * (1.0 + 0.06 * sin(t * 6.0))) * u_res;
+    vec2 q = mix((p - 0.5) * 2.0, vec2(cos(a), sin(a)) * r, 0.7);
+    float fold = sin(q.x * 5.2 + q.y * 1.7 + t * 3.0), fine = sin(q.x * 12.0 - q.y * 5.0 - t * 5.0);
+    vec2 d = vec2(q.x * 0.45 + 0.03 * sin(q.y * 4.0 + t * 2.0), q.y * (0.29 + 0.06 * fold) + q.x * 0.17 + 0.05 * fold + 0.015 * fine);
+    d += (vec2(rnd(id, 13u), rnd(id, 14u)) - 0.5) * 0.05 * (1.0 + 2.0 * step(0.93, rnd(id, 15u)));
+    return vec3(0.5 + d, 1.0 + 0.4 * fold * q.y + 0.15 * fine);
+}
+vec2 inLetters(vec2 near, uint id, out float hit) {  // the first of a few random places that is on a letter
+    vec2 to = u_titleBox.xy;
+    hit = 0.0;
+    for (uint i = 0u; i < 6u && hit < 0.5; i++) {
+        to = u_titleBox.xy + (vec2(clamp(near.x + (rnd(id, 20u + i) - 0.5) * 0.12, 0.0, 1.0), rnd(id, 30u + i)) - 0.5) * u_titleBox.zw;
+        hit = textureLod(u_title, to, 0.0).r;
+    }
+    return to;
 }
 void hide() { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); }
 void main() {
     gl_PointSize = 1.0;  // before any return: an off-screen grain without a size can be drawn at any size, which hung an AMD card
-    v_alpha = 0.0; v_bright = 1.0; v_mix = 0.0; v_uv = vec2(0.0); v_tint = 0.0;
-    float t = u_progress;
-    bool fresh = gl_VertexID >= GRID.x * GRID.y;
-    int cell = gl_VertexID % (GRID.x * GRID.y);
-    uint id = uint(cell) + (fresh ? 7919u : 0u);
-    vec2 p = (vec2(float(cell % GRID.x), float(cell / GRID.x)) + 0.5) / vec2(GRID), home = p * u_res, from, to, at;
-    float h = rnd(id, 1u), h2 = rnd(id, 2u), h3 = rnd(id, 3u), k;
-    v_uv = p;
+    v_uv = vec2(0.0);
+    v_colour = vec4(0.0);
+    float t = u_progress, light = 1.0, alpha = 1.0, tint = 0.0, size = 1.0, k;
+    int count = GRID.x * GRID.y, i = gl_VertexID % count;
+    bool fresh = gl_VertexID >= count;
+    ivec2 cell = ivec2(i % GRID.x, i / GRID.x);
+    uint id = grainAt(cell) + (fresh ? 7919u : 0u);
+    vec2 p = (vec2(cell) + 0.5) / vec2(GRID), at;
+    float h = rnd(id, 1u), h2 = rnd(id, 2u), h3 = rnd(id, 3u);
     if (!fresh) {
         float start = leaves(p, h);
         if (t <= start) { hide(); return; }
-        if (u_style == 1) {  // into the letters: the first of a few random places that is one
-            k = (t - start) / 0.17;
+        if (u_style == 1) {
+            k = (t - start) / 0.13;
             if (k >= 1.0) { hide(); return; }
-            to = vec2(p.x, u_titleBox.y);
-            float hit = 0.0;
-            for (uint i = 0u; i < 6u && hit < 0.5; i++) {
-                to = u_titleBox.xy + (vec2(clamp(p.x + (rnd(id, 20u + i) - 0.5) * 0.12, 0.0, 1.0), rnd(id, 30u + i)) - 0.5) * u_titleBox.zw;
-                hit = textureLod(u_title, to, 0.0).r;
-            }
-            v_tint = smoothstep(0.35, 0.9, k) * step(0.5, hit);
-            v_alpha = hit > 0.5 ? 1.0 - smoothstep(0.75, 1.0, k) * cut(to) : 1.0 - smoothstep(0.5, 0.9, k);
-            at = mix(home, to * u_res, ease(k));
-            at += vec2(sin(k * 6.0 + h2 * 6.3) * 0.5 - 0.5, sin(k * 5.0 + h * 6.3)) * u_res.y * 0.06 * sin(PI * k);
+            float hit;
+            vec2 to = inLetters(p, id, hit);
+            tint = smoothstep(0.35, 0.9, k) * step(0.5, hit);
+            alpha = hit > 0.5 ? 1.0 : 1.0 - smoothstep(0.5, 0.9, k);
+            at = mix(p, to, ease(k)) + vec2(sin(k * 6.0 + h2 * 6.3) * 0.5 - 0.5, sin(k * 5.0 + h * 6.3)) * vec2(u_res.y / u_res.x, 1.0) * 0.06 * sin(PI * k);
         } else {
             k = ease((t - start) / 0.2);
-            at = mix(home, cloud(p, id, t), k);
-            v_bright = mix(1.0, 0.55 + 0.6 * h2, k);
-            v_alpha = 1.0 - smoothstep(0.42 + h3 * 0.16, 0.5 + h3 * 0.16, t);
-            if (v_alpha < 0.004) { hide(); return; }
+            if (h3 > 1.15 - 0.75 * k) { hide(); return; }  // where they crowd, fewer and larger ones look the same and cost half
+            size = 1.0 + 0.4 * k;
+            vec3 c = cloud(p, id, t);
+            at = mix(p, c.xy, k);
+            light = mix(1.0, c.z * (0.6 + 0.6 * h2), k);
+            alpha = 1.0 - smoothstep(0.32 + h3 * 0.16, 0.38 + h3 * 0.16, t);
         }
+        if (alpha < 0.004) { hide(); return; }
     } else {
         bool subject = cut(p) > 0.5;
         vec2 when = lands(p, h, subject);
         if (t <= when.x || t >= when.y) { hide(); return; }
         k = (t - when.x) / (when.y - when.x);
-        if (u_style == 1) from = subject ? vec2(home.x + (h2 - 0.3) * u_res.x * 0.12, mix(home.y, u_titleBox.y * u_res.y, 0.35) + (h3 - 0.5) * u_res.y * 0.25)
-                                         : vec2(home.x - (0.05 + h2 * 0.14) * u_res.x, mix(home.y, u_titleBox.y * u_res.y, 0.8) + (h3 - 0.5) * u_res.y * 0.12);
-        else if (subject) from = cloud(p, id, t);
-        else from = home + (home - u_res * 0.5) * 0.18 + vec2(cos(h2 * 6.3), sin(h2 * 6.3)) * u_res.y * (0.04 + h3 * 0.1);
-        at = mix(from, home, easeOut(k));
-        at += vec2(sin(k * 7.0 + h * 6.3), cos(k * 6.0 + h2 * 6.3)) * u_res.y * 0.025 * sin(PI * k);
-        v_mix = 1.0;
-        v_alpha = smoothstep(0.0, 0.25, k);
-        v_bright = 1.0 + 0.35 * sin(PI * k);
+        vec4 home = seen(p, heightOf(p, subject, 7), t);
+        vec2 from, round_ = vec2(u_res.y / u_res.x, 1.0), any_ = vec2(cos(h2 * 6.3), sin(h2 * 6.3)) * round_;
+        if (u_style == 2) from = home.xy + (home.xy - 0.5) * (0.25 + 0.5 * h3) + any_ * 0.05;  // from the side of the viewer
+        else if (u_style == 1 && subject) from = home.xy + vec2((h2 - 0.7) * 0.14, (0.5 - p.y) * 0.4 + (h3 - 0.5) * 0.25);
+        else if (u_style == 1) {
+            float hit;
+            from = inLetters(p, id, hit);
+            tint = 1.0 - smoothstep(0.05, 0.55, k);
+        } else if (subject) { vec3 c = cloud(p, id, t); from = c.xy; light = mix(c.z, 1.0, k); }
+        else from = home.xy + (home.xy - 0.5) * 0.22 + any_ * (0.03 + h3 * 0.09);
+        at = mix(from, home.xy, easeOut(k)) + vec2(sin(k * 7.0 + h * 6.3), cos(k * 6.0 + h2 * 6.3)) * round_ * 0.025 * sin(PI * k);
+        alpha = smoothstep(0.0, 0.25, k);
+        light *= 1.0 + 0.4 * sin(PI * k);
+        size = mix(1.0, home.w, k);
     }
-    vec2 size = u_res / vec2(GRID) * 1.15;
-    gl_PointSize = min(max(size.x, size.y), 16.0);
-    gl_Position = vec4(at.x / u_res.x * 2.0 - 1.0, 1.0 - at.y / u_res.y * 2.0, 0.0, 1.0);
+    v_colour = vec4(mix(fresh ? newAt(p) : oldAt(p), titleColour(), tint) * light, alpha);
+    gl_PointSize = clamp(max(u_res.x / float(GRID.x), u_res.y / float(GRID.y)) * size, 1.0, 16.0);
+    gl_Position = vec4(at.x * 2.0 - 1.0, 1.0 - at.y * 2.0, 0.0, 1.0);
 }
 )glsl";
+inline constexpr const char* kSubjectGrainFragment = "in vec4 v_colour;\nvoid main() { frag = v_colour; }\n";
 
-inline constexpr const char* kSubjectGrainFragment = R"glsl(in float v_alpha;
-in float v_bright;
-in float v_mix;
-in float v_tint;
-void main() {
-    if (v_alpha < 0.004) discard;
-    vec2 p = clamp(v_uv + (gl_PointCoord - 0.5) * 1.15 / vec2(1920.0, 1080.0), 0.0, 1.0);
-    frag = vec4(mix(v_mix > 0.5 ? newAt(p) : oldAt(p), titleColour(), v_tint) * v_bright, v_alpha);
-}
-)glsl";
-
-// kGrain: drawn with the grains above (style 0, 1), otherwise a shader for the whole screen.
-struct Subject { const char* name; int minMs; const char* fallback; bool mask, title; int style; const char* source; };
+// mask, title: it cannot play without. depth: it is nicer with. No source: the relief and the grains above, in that style; otherwise a shader for the whole screen.
+struct Subject { const char* name; int minMs; const char* fallback; bool mask, title, depth; int style; const char* source; };
 inline constexpr Subject kSubjects[] = {
-    {"sand-sculpt", 4500, "sand-bloom", true, false, 0, nullptr},
-    {"spelled-out", 5000, "sand-sculpt", true, true, 1, nullptr},
-    {"papercut", 3200, "photo-cutout", true, false, -1, R"glsl(
+    {"sand-sculpt", 2800, "sand-bloom", true, false, true, 0, nullptr},
+    {"spelled-out", 3400, "sand-sculpt", true, true, true, 1, nullptr},
+    {"papercut", 2700, "photo-cutout", true, false, false, -1, R"glsl(
 // The new subject is stuck on with a white paper edge, the old picture is torn into strips that are pulled away, then the paper is gone.
 float grown(vec2 p, float px) {  // the cut-out, `px` larger all round
     float m = cut(p);
-    for (int i = 0; i < 20; i++) {
-        float a = float(i) * 2.0 * PI / 20.0;
-        m = max(m, max(cut(p + vec2(cos(a), sin(a)) * px / u_res), cut(p + vec2(cos(a), sin(a)) * px * 0.55 / u_res)));
+    float soft = textureLod(u_mask, clamp(p, 0.0, 1.0), 5.0).r;  // (far from any edge there is nothing to look for)
+    if (m > 0.99 || soft < 0.004) return m;
+    for (int i = 0; i < 14; i++) {
+        float a = float(i) * 2.0 * PI / 14.0;
+        m = max(m, cut(p + vec2(cos(a), sin(a)) * px * (i % 2 == 0 ? 1.0 : 0.96) / u_res));
     }
     return m;
 }
@@ -261,7 +378,7 @@ void main() {
     frag = vec4(mix(colour, newAt(v_uv), ease(span(t, 0.95, 0.995))), 1.0);
 }
 )glsl"},
-    {"cover", 3400, "crop-relay", true, false, -1, R"glsl(
+    {"cover", 2900, "crop-relay", true, false, false, -1, R"glsl(
 // A magazine: the page comes up over the old picture, its subject in two colours with the name behind the head, then the photo takes the page.
 void main() {
     float t = u_progress, up = ease(span(t, 0.02, 0.24)), full = ease(span(t, 0.66, 0.92)), colourIn = ease(span(t, 0.56, 0.76));
@@ -290,7 +407,7 @@ void main() {
     frag = vec4(mix(t <= 0.0 ? oldAt(v_uv) : colour, newAt(v_uv), ease(span(t, 0.93, 0.99))), 1.0);
 }
 )glsl"},
-    {"topo-lines", 3200, "ripple", true, false, -1, R"glsl(
+    {"topo-lines", 2700, "ripple", true, false, false, -1, R"glsl(
 // A map: height lines grow outwards from the subject, and the picture fills in between them.
 float height(vec2 p) {
     vec2 q = p * vec2(u_res.x / u_res.y, 1.0);
@@ -314,19 +431,11 @@ void main() {
     frag = vec4(mix(t <= 0.0 ? oldAt(v_uv) : colour, newAt(v_uv), ease(span(t, 0.9, 0.99))), 1.0);
 }
 )glsl"},
-    {"orbit", 3600, "circle", true, false, -1, R"glsl(
+    {"orbit", 3000, "circle", true, false, false, -1, R"glsl(
 // The old picture shrinks to a disc that goes round the new subject, behind it and before it; the background opens where it ends.
-vec2 middle() {  // of the subject, from a coarse look at the cut-out
-    vec3 sum = vec3(0.0001 * 0.5, 0.0001 * 0.5, 0.0001);
-    for (int y = 0; y < 7; y++) for (int x = 0; x < 11; x++) {
-        vec2 p = (vec2(float(x), float(y)) + 0.5) / vec2(11.0, 7.0);
-        sum += vec3(p, 1.0) * cut(p);
-    }
-    return sum.xy / sum.z;
-}
 void main() {
     float t = u_progress, aspect = u_res.x / u_res.y;
-    vec2 m = middle(), p = vec2(v_uv.x * aspect, v_uv.y), c = vec2(m.x * aspect, m.y);
+    vec2 m = u_subject.xy, p = vec2(v_uv.x * aspect, v_uv.y), c = vec2(m.x * aspect, m.y);
     vec3 colour = stage(1.0) * 1.3;
     vec2 star = floor(v_uv * u_res / u_res.y * 90.0);
     colour += step(0.988, hash(star)) * smoothstep(0.4, 0.0, length(fract(v_uv * u_res / u_res.y * 90.0) - 0.5)) * 0.5 * hash(star + 9.0);
@@ -354,7 +463,7 @@ void main() {
     frag = vec4(mix(t <= 0.0 ? oldAt(v_uv) : colour, newAt(v_uv), ease(span(t, 0.95, 0.995))), 1.0);
 }
 )glsl"},
-    {"outline-type", 3800, "topo-lines", true, true, -1, R"glsl(
+    {"outline-type", 3100, "topo-lines", true, true, false, -1, R"glsl(
 // Rows of the name in outline run past behind the subject; row by row the letters fill with the picture and grow until it is whole.
 void main() {
     float t = u_progress, dark = ease(span(t, 0.0, 0.16));
@@ -379,25 +488,40 @@ void main() {
     frag = vec4(mix(colour, newAt(v_uv), ease(span(t, 0.95, 0.995))), 1.0);
 }
 )glsl"},
-    {"sand-wave", 3400, "sand-wave", false, false, -1, R"glsl(
-// A wave of sand goes up the screen; it follows the shapes of the new picture, and is ahead where the subject is.
+    {"relief", 2200, "relief", false, false, true, 2, nullptr},
+    {"sand-wave", 2500, "sand-wave", false, false, true, -1, R"glsl(
+// A wave of sand goes up the screen and leaves the new picture behind. What is near in it is reached first, so the crest follows its shapes.
+float reached(vec2 p) {  // when, 0..1
+    float x = p.x * u_res.x / u_res.y, d = mix(depthAt(p, 2.0), depthAt(p, 6.0), 0.35);
+    float swell = noise(vec2(x * 1.4 + 3.0, p.y * 1.2)) * 0.10 + noise(vec2(x * 5.0, p.y * 4.0 + 9.0)) * 0.03;
+    return (1.0 - p.y) * 0.54 + (1.0 - d) * 0.33 + swell - 0.04;
+}
 void main() {
-    float t = u_progress, aspect = u_res.x / u_res.y;
-    float swell = (noise(vec2(v_uv.x * aspect * 1.3 + 3.0, t * 1.5)) - 0.5) * 0.3 + (noise(vec2(v_uv.x * aspect * 4.0, t * 3.0 + 9.0)) - 0.5) * 0.07;
-    float edge = 1.28 - t * 1.62 + swell - near(v_uv) * 0.12, d = v_uv.y - edge, thick = 0.13;
-    if (d <= 0.0) { frag = vec4(oldAt(v_uv) * (1.0 - 0.45 * smoothstep(-0.05, 0.0, d) * step(0.001, t)), 1.0); return; }
-    vec3 colour = newAt(v_uv);
-    float k = d / thick;
-    if (k < 1.0) {
-        vec2 cell = floor(v_uv * u_res / max(u_res.y / 720.0, 1.0));
-        cell.y += floor(t * 260.0 * (0.5 + hash(vec2(cell.x, 3.0))));  // the grains run down the back of the wave
-        float a = hash(cell), b = hash(cell + 77.0);
-        vec3 grain = mix(oldAt(vec2(v_uv.x + (a - 0.5) * 0.02, clamp(edge - b * 0.09, 0.0, 1.0))), newAt(clamp(v_uv + (vec2(a, b) - 0.5) * vec2(0.02, 0.06), 0.0, 1.0)), step(1.0 - k, b));
-        grain *= (0.62 + 0.75 * a) * (0.8 + 0.45 * sin(k * 9.0 + swell * 30.0) * (1.0 - k)) + 0.05;
-        grain += 0.22 * exp(-k * 14.0);
-        colour = mix(grain, colour, step(0.55 + 0.45 * a, k) * smoothstep(0.4, 1.0, k));
-        colour *= 1.0 - 0.75 * step(0.86, b) * (1.0 - k);
-    } else colour *= 1.0 - 0.3 * smoothstep(1.35, 1.0, k) * (1.0 - span(t, 0.85, 1.0));
+    float t = u_progress, front = mix(t, ease(t), 0.3) * 1.07, THICK = 0.13;
+    vec2 cell = floor(v_uv * u_res / max(u_res.y / 540.0, 1.0));
+    float a = hash(cell), b = hash(cell + 77.0), c = hash(cell + 191.0), d = front - reached(v_uv);
+    if (t <= 0.0) { frag = vec4(oldAt(v_uv), 1.0); return; }
+    vec3 colour = d < 0.0 ? oldAt(v_uv) : newAt(v_uv);
+    vec2 stray = (vec2(a, b) - 0.5) * vec2(0.03, 0.05);
+    vec3 tone = mix(oldAt(clamp(v_uv + stray, 0.0, 1.0)), newAt(clamp(v_uv + stray, 0.0, 1.0)), 0.35 + 0.5 * step(c, d / THICK));
+    float lum = dot(tone, LUMA);
+    vec3 sand = mix(vec3(lum), tone, 0.6) * 0.8 + 0.2 + 0.18 * a;
+    if (d < 0.0) {
+        colour *= 1.0 - 0.5 * exp(d * 45.0);  // the shadow before the wave
+        // loose grains fly off the crest: two sheets of them that move at their own pace
+        for (int i = 0; i < 2; i++) {
+            vec2 q = v_uv * u_res / max(u_res.y / 540.0, 1.0) + vec2(sin(t * 9.0 + v_uv.x * 20.0) * 4.0 + float(i) * 13.0, t * (170.0 + 120.0 * float(i)));
+            float e = front - reached(v_uv + vec2(0.0, 0.004)), chance = 0.55 * exp(e * 70.0) * smoothstep(0.35, 0.8, noise(vec2(v_uv.x * 14.0 + float(i) * 7.0, t * 7.0)));
+            if (hash(floor(q)) < chance) colour = sand * 1.1;
+        }
+    } else if (d < THICK) {
+        float k = d / THICK;
+        sand *= mix(0.35, 1.0, smoothstep(0.0, 0.22, k));                                   // the crest is round: dark, then in the light
+        sand *= 1.0 - 0.45 * smoothstep(0.3, 0.42, k + (a - 0.5) * 0.16) * smoothstep(0.75, 0.6, k);  // a fold in its shade
+        float hole = 0.32 * smoothstep(0.08, 0.5, k);
+        colour = mix(sand, colour * (1.0 - 0.3 * (1.0 - k)), step(b * 0.62 + 0.36, k));
+        if (hash(cell + vec2(0.0, floor(t * 60.0)) + 401.0) < hole * (1.0 - smoothstep(0.6, 1.0, k))) colour *= 0.22;
+    }
     frag = vec4(colour, 1.0);
 }
 )glsl"},
@@ -424,17 +548,20 @@ inline std::string_view playable(std::string_view kind, bool mask, bool title) {
 inline std::string subjectFragment(const Subject& s) {
     return s.source ? effectFragment(kSubjectPrelude, s.source) : effectFragment((std::string(kSubjectPrelude) + kSubjectTimes).c_str(), kSubjectGrainBase);
 }
-inline std::string subjectGrainFragment() { return effectFragment(kSubjectPrelude, kSubjectGrainFragment, true); }
-inline std::string subjectGrainVertex() {
+inline std::string subjectVertex(const char* extra, const char* source) {
     return std::string("#version 300 es\nprecision highp float;\nprecision highp int;\nuniform sampler2D u_tex_old;\nuniform sampler2D u_tex_new;\nuniform float u_progress;\n"
-                       "uniform vec2 u_res;\nuniform int u_style;\nuniform vec3 u_accent;\nout vec2 v_uv;\nout float v_alpha;\nout float v_bright;\nout float v_mix;\nout float v_tint;\n") +
-           kSubjectPrelude + kSubjectTimes + kSubjectGrainVertex;
+                       "uniform vec2 u_res;\nuniform int u_style;\nuniform vec3 u_accent;\nout vec2 v_uv;\n") + extra + kSubjectPrelude + kSubjectTimes + source;
 }
-// The grains to draw: first the old picture's, then the new one's.
-struct GrainRange { int first, count; };
-inline GrainRange subjectGrains(const Subject& s, float t) {
-    const bool old = s.style == 1 ? t < 0.55f : t < 0.7f, fresh = s.style == 1 ? t > 0.13f : t > 0.35f;
-    return {old ? 0 : kGrains, (old + fresh) * kGrains};
+inline std::string subjectGrainVertex() { return subjectVertex("out vec4 v_colour;\n", kSubjectGrainVertex); }
+inline std::string subjectGrainFragment() { return effectFragment("", kSubjectGrainFragment, true); }
+inline std::string reliefVertex() { return subjectVertex("", kReliefVertex); }
+inline std::string reliefFragment() { return effectFragment((std::string(kSubjectPrelude) + kSubjectTimes).c_str(), kReliefFragment, true); }
+// What to draw at a moment, in this order: the old picture's grains, the relief (kReliefVertices, two layers), the new picture's grains.
+inline constexpr int kSubjectGrains = 960 * 540, kReliefVertices = 192 * 108 * 6;
+struct SubjectParts { bool old, fresh; };
+inline SubjectParts subjectParts(const Subject& s, float t) {
+    constexpr float gone[] = {0.54f, 0.36f, 0.f}, from[] = {0.28f, 0.14f, 0.f};
+    return {t > 0 && t < gone[s.style], t > from[s.style] && t < 0.99f};
 }
 
 }  // namespace wallpaper
