@@ -164,10 +164,8 @@ void openTranslate(App& app) {
     zwlr_layer_surface_v1_add_listener(S.layer, &kTransListener, &app);
     wl_surface_commit(S.surface);
 
-    std::string python = homeDir() + "/.local/state/quickshell/.venv/bin/python";  // (it has Google's sign-in and OpenCV, as end4-pC uses them)
-    if (access(python.c_str(), X_OK) != 0) python = "python3";
     const char* locale = std::getenv("LANG");
-    const std::vector<std::string> args = {python, "-I", scriptPath("screen_translate.py"), file, app.cfg.language.empty() ? locale ? locale : "en" : app.cfg.language};
+    const std::vector<std::string> args = {"python3", "-I", scriptPath("screen_translate.py"), file, app.cfg.language.empty() ? locale ? locale : "en" : app.cfg.language};
     const int gen = S.gen;
     std::thread([args, gen] {
         const std::string all = captureArgv(args, "", [gen](const std::string& line) { if (line.rfind("stage\t", 0) == 0) onlinePost({"translate", "", line, "", gen}); });

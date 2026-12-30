@@ -54,6 +54,43 @@ def say(text):
 
 # ---- the models
 
+def runtime(say):
+    """The Python with ONNX Runtime; the screen translator (screen_translate.py) uses the same one."""
+    works = [str(PYTHON), "-I", "-c", "import onnxruntime, numpy, PIL"]
+    if PYTHON.exists() and not subprocess.run(works, capture_output=True).returncode:
+        return
+    say("Getting the runtime...")
+    shutil.rmtree(DATA / "venv", ignore_errors=True)
+    packages = ["onnxruntime>=1.20", "numpy", "pillow"]
+    if uv := shutil.which("uv"):
+        steps = [[uv, "venv", "-q", "--python", sys.executable, str(DATA / "venv")], [uv, "pip", "install", "-q", "--only-binary", ":all:", "--python", str(PYTHON), *packages]]
+    else:
+        steps = [[sys.executable, "-m", "venv", str(DATA / "venv")], [str(PYTHON), "-m", "pip", "install", "-q", "--only-binary", ":all:", *packages]]
+    for step in steps:
+        done = subprocess.run(step, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        if done.returncode:
+            raise RuntimeError((done.stderr.strip().splitlines() or ["the runtime could not be installed"])[-1])
+    subprocess.run(works, check=True, capture_output=True)
+
+
+def download(wanted, say):
+    total, got, shown = sum(d[3] for d in wanted), 0, -1
+    for file, address, sha256, _ in wanted:
+        part, digest = file.with_suffix(".part"), hashlib.sha256()
+        with urllib.request.urlopen(address, timeout=30) as answer, open(part, "wb") as out:
+            while block := answer.read(1 << 18):
+                out.write(block)
+                digest.update(block)
+                got += len(block)
+                if (percent := min(100, got * 100 // total)) != shown:
+                    shown = percent
+                    say(f"Downloading the models... {percent}%")
+        if digest.hexdigest() != sha256:
+            part.unlink()
+            raise RuntimeError("the downloaded model is not the expected file")
+        part.rename(file)
+
+
 def setup():
     DATA.mkdir(parents=True, exist_ok=True)
     held = open(DATA / "setup.lock", "w")
@@ -62,37 +99,9 @@ def setup():
     except BlockingIOError:
         return 0  # one is at work
     try:
-        say("Getting the runtime...")
-        works = [str(PYTHON), "-I", "-c", "import onnxruntime, numpy, PIL"]
-        if not PYTHON.exists() or subprocess.run(works, capture_output=True).returncode:
-            shutil.rmtree(DATA / "venv", ignore_errors=True)
-            packages = ["onnxruntime>=1.20", "numpy", "pillow"]
-            if uv := shutil.which("uv"):
-                steps = [[uv, "venv", "-q", "--python", sys.executable, str(DATA / "venv")], [uv, "pip", "install", "-q", "--only-binary", ":all:", "--python", str(PYTHON), *packages]]
-            else:
-                steps = [[sys.executable, "-m", "venv", str(DATA / "venv")], [str(PYTHON), "-m", "pip", "install", "-q", "--only-binary", ":all:", *packages]]
-            for step in steps:
-                done = subprocess.run(step, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-                if done.returncode:
-                    raise RuntimeError((done.stderr.strip().splitlines() or ["the runtime could not be installed"])[-1])
-            subprocess.run(works, check=True, capture_output=True)
-        wanted = [d for d in DOWNLOADS if not d[0].exists()]
-        total, got, shown = sum(d[3] for d in wanted), 0, -1
-        for file, address, sha256, _ in wanted:
-            part, digest = file.with_suffix(".part"), hashlib.sha256()
-            with urllib.request.urlopen(address, timeout=30) as answer, open(part, "wb") as out:
-                while block := answer.read(1 << 18):
-                    out.write(block)
-                    digest.update(block)
-                    got += len(block)
-                    if (percent := min(100, got * 100 // total)) != shown:
-                        shown = percent
-                        say(f"Downloading the models... {percent}%")
-            if digest.hexdigest() != sha256:
-                part.unlink()
-                raise RuntimeError("the downloaded model is not the expected file")
-            part.rename(file)
-        STATUS.unlink()
+        runtime(say)
+        download([d for d in DOWNLOADS if not d[0].exists()], say)
+        STATUS.unlink(missing_ok=True)
         return 0
     except Exception as error:
         say(f"It did not work: {str(error)[:160]}")
