@@ -211,17 +211,22 @@ std::string requestCutout(const std::string& path) {
 }
 
 // On its own thread. A cut-out that is still being made gets a few seconds; then something else plays, and it is there the next time.
-void loadSubjectArt(WpJob& job, bool title) {
+void loadSubjectArt(WpJob& job, bool title, bool depth) {
     if (const std::string name = title ? wallpaper::pictureTitle(job.toPath) : ""; !name.empty())
         job.art.title = renderPictureTitle(name, job.w, job.h, job.scale, job.art.titleBox);
     if (job.cutout.empty()) return;
     for (int i = 0; i < 100 && access(job.cutout.c_str(), F_OK) != 0; i++) std::this_thread::sleep_for(std::chrono::milliseconds(40));
-    if (!fileHasContent(job.cutout)) return;
-    job.art.mask = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, hidpi::bufferExtent(job.w, job.scale), hidpi::bufferExtent(job.h, job.scale));
-    cairo_surface_set_device_scale(job.art.mask, job.scale, job.scale);
-    cairo_t* cr = mkcr(job.art.mask);
-    paintWallpaperCover(cr, job.toPath, job.w, job.h, job.cutout);
-    cairo_destroy(cr);
+    const auto load = [&](const std::string& file) -> cairo_surface_t* {
+        if (!fileHasContent(file)) return nullptr;
+        cairo_surface_t* s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, hidpi::bufferExtent(job.w, job.scale), hidpi::bufferExtent(job.h, job.scale));
+        cairo_surface_set_device_scale(s, job.scale, job.scale);
+        cairo_t* cr = mkcr(s);
+        paintWallpaperCover(cr, job.toPath, job.w, job.h, file);
+        cairo_destroy(cr);
+        return s;
+    };
+    job.art.mask = load(job.cutout);
+    if (depth) job.art.depth = load(depthFile(job.cutout));
 }
 
 std::string wallpaperTransitionKind(const App& app, const std::string& path) {
@@ -259,10 +264,9 @@ void transitionWallpaperOnBar(App& app, Bar& bar, const std::string& fromPath, c
     job->ms = app.cfg.wallpaperTransitionMs;
     if (const wallpaper::Subject* s = wallpaper::subjectEffect(kind)) {
         if (!job->toCollage.on && !job->cwp.on) job->cutout = requestCutout(toPath);
-        if (!s->mask && access(job->cutout.c_str(), F_OK) != 0) job->cutout.clear();  // (it is nicer with one, but does not wait for it)
         job->pending = 3;
-        std::thread([job, title = s->title || s->name == std::string_view("cover")] {
-            loadSubjectArt(*job, title);
+        std::thread([job, title = s->title || s->name == std::string_view("cover"), depth = s->depth] {
+            loadSubjectArt(*job, title, depth);
             job->pending--;
             (void)!write(g_wpWakeWrite, "x", 1);
         }).detach();
