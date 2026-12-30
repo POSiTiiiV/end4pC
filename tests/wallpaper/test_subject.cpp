@@ -23,7 +23,8 @@ int main() {
     for (const char* none : {"/w/wallhaven-jekg6w.png", "/w/f790646328.jpg", "/w/ed54c6dcaaa0bf1681a35652bea0c3f2.jpg", "/w/IMG_0231.jpg", "/w/2026-12-06.png", "/w/.png", ""}) title(none, "");
 
     const std::string a = cutoutName("/w/a.jpg", 100, 5);
-    if (a != cutoutName("/w/a.jpg", 100, 5) || a.size() != 20 || std::set{a, cutoutName("/w/a.jpg", 101, 5), cutoutName("/w/a.jpg", 100, 6), cutoutName("/w/b.jpg", 100, 5)}.size() != 4) {
+    if (a != cutoutName("/w/a.jpg", 100, 5) || a.size() != 20 || std::set{a, cutoutName("/w/a.jpg", 101, 5), cutoutName("/w/a.jpg", 100, 6), cutoutName("/w/b.jpg", 100, 5)}.size() != 4 ||
+        a != "6c1507d782954b02.png" || cutoutName("/w/😀/lia@5@g é.jpg", 1766900000, 1234567) != "0e2c56879f80cb6c.png") {  // (tests/test_cutout.py expects the same)
         std::fprintf(stderr, "cut-out names\n");
         bad++;
     }

@@ -12,7 +12,7 @@ ConfirmGeom confirmGeom(int bodyLines) {
     return g;
 }
 
-std::vector<std::string> cacheDirsToClear() { return {"thumbs", "online-thumbs", "preset-thumbs", "lyrics", "clip", "tools", "art", "cutouts"}; }
+std::vector<std::string> cacheDirsToClear() { return {"thumbs", "online-thumbs", "preset-thumbs", "lyrics", "clip", "tools", "art"}; }  // (the cut-outs of all wallpapers take hours: Settings > Desktop > Subject finder removes them)
 std::vector<std::string> cacheFilesToClear() { return {"capture-copy.png", "weather.json"}; }
 
 uintmax_t cacheClearableBytes() {

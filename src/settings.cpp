@@ -714,8 +714,10 @@ std::vector<Page> makePages() {
         {Split, "wallpaperTransition", "Wallpaper transition", "How a new wallpaper replaces the old one. Those after Glitch need a graphics card, and fade without one. Sand sculpt to Outline type show the person or the object first: they need the Subject finder below.", wallpaperTransitions()},
         {Slider, "wallpaperTransitionMs", "Transition length", "How long the transition lasts. The sand ones take at least 4 seconds, the cutouts 2.5, those with the subject first 3 to 5.", {}, 100, 5000, 50, "ms"},
         {WallPreview, "wallpaperPreview", "Preview", "The transition with your last two wallpapers. Click it to play it again."},
-        {Action, "cutoutSetup", "Subject finder", "Finds the person or the object in a wallpaper for Sand sculpt, Spelled out, Papercut, Cover, Topo lines, Orbit and Outline type. Downloads 230 MB (330 MB on the disk); your pictures stay on this computer. A new wallpaper then takes about 2 seconds longer, once.", {}, 0, 100, 1, "Download"},
-        {Action, "cutoutRemove", "Subject finder", "Ready. It looks at each new wallpaper once, for about 2 seconds. Remove deletes it and what it found (330 MB); the transitions that need it then play another one.", {}, 0, 100, 1, "Remove"},
+        {Action, "cutoutSetup", "Subject finder", "Finds the person or the object in a wallpaper, and what is near and what is far, for the transitions that show the subject first. Downloads 330 MB (430 MB on the disk); your pictures stay on this computer.", {}, 0, 100, 1, "Download"},
+        {Action, "cutoutDepth", "Subject finder: depth", "New: the 3D transitions also need to know what is near and what is far. Downloads the missing part, 99 MB. Without it they play flat.", {}, 0, 100, 1, "Download"},
+        {Toggle, "prepareWallpapers", "Prepare all wallpapers", "The Subject finder looks at all your wallpapers ahead, so that their transition can start at once. Slowly in the background, only with the charger and while the computer has nothing else to do. Off: each one is looked at when you choose it, which takes a few seconds."},
+        {Action, "cutoutRemove", "Remove the Subject finder", "Deletes its download and what it found in your wallpapers. The transitions that need it then play another one.", {}, 0, 100, 1, "Remove"},
         {Choice, "pickerStyle", "Style", "How the wallpaper selector looks. The grid has everything (online wallpapers, sets, layouts); the others cover the screen, and their last button opens the grid.",
          {{"grid", "Grid"}, {"slices", "Slices"}, {"hexagons", "Hexagons"}, {"wall", "Wall"}, {"sandy", "Sandy"}}},
         {Slider, "pickerSize", "Size", "How large the pictures are.", {}, 50, 150, 5, "%"},
@@ -1145,6 +1147,7 @@ void loadConfig() {
     g.val.insert({"wallpaperAuto", "0"});
     g.val.insert({"wallpaperAutoMin", "30"});
     g.val.insert({"wallpaperAutoFavs", "0"});
+    g.val.insert({"prepareWallpapers", "1"});
     g.val.insert({"dockRounding", "40"});
     g.val.insert({"dockSpacing", "6"});
     g.val.insert({"dockBorder", "0"});
@@ -2852,25 +2855,29 @@ std::string ago(time_t then) {
     return std::to_string(m / 1440) + " d ago";
 }
 
-// The subject finder of the wallpaper transitions (scripts/cutout.py): what it is doing, from its status file.
-std::string g_cutoutNote;
-bool g_cutoutReady = false;
-std::filesystem::file_time_type g_cutoutStamp{};
+// The subject finder of the wallpaper transitions (scripts/cutout.py): what it is doing, from its files `status` (the download) and `progress` (all wallpapers).
+std::string g_cutoutNote, g_cutoutProgress;
+bool g_cutoutReady = false, g_cutoutDepth = false;
 void cutoutPoll() {
     const std::string dir = configDir() + "/cutout";
-    std::error_code ec;
-    const bool ready = access((dir + "/model.onnx").c_str(), F_OK) == 0;
-    const auto stamp = std::filesystem::last_write_time(dir + "/status", ec);
-    if (ready == g_cutoutReady && (ec ? g_cutoutNote.empty() : stamp == g_cutoutStamp)) return;
+    const auto line = [&](const char* name) {
+        std::string s = readFile(dir + name);
+        while (!s.empty() && s.back() == '\n') s.pop_back();
+        return s;
+    };
+    const bool ready = access((dir + "/model.onnx").c_str(), F_OK) == 0, depth = access((dir + "/depth.onnx").c_str(), F_OK) == 0;
+    std::string note = line("/status"), progress = line("/progress");
+    if (ready == g_cutoutReady && depth == g_cutoutDepth && note == g_cutoutNote && progress == g_cutoutProgress) return;
     g_cutoutReady = ready;
-    g_cutoutStamp = ec ? std::filesystem::file_time_type{} : stamp;
-    g_cutoutNote = ec ? "" : readFile(dir + "/status");
-    while (!g_cutoutNote.empty() && g_cutoutNote.back() == '\n') g_cutoutNote.pop_back();
+    g_cutoutDepth = depth;
+    g_cutoutNote = std::move(note);
+    g_cutoutProgress = std::move(progress);
     g.dirty = true;
 }
 
 std::string descOf(const Row& r) {
-    if (r.key == "cutoutSetup" && !g_cutoutNote.empty()) return g_cutoutNote;
+    if ((r.key == "cutoutSetup" || r.key == "cutoutDepth") && !g_cutoutNote.empty()) return g_cutoutNote;
+    if (r.key == "prepareWallpapers" && g.val[r.key] == "1" && !g_cutoutProgress.empty()) return g_cutoutProgress;
     if (r.key == "communityLoad" && !g_communityNote.empty()) return g_communityNote;
     if (r.key == "webappAdd" && g.createPid > 0) return "Creating the webapp, getting its icon…";
     if (r.key == "updSummary") {
@@ -3558,7 +3565,8 @@ bool rowAvailable(const Row& r) {
     if (r.key == "presetWindows") return compositorName() == "Hyprland";
     if (r.key == "communityLoad") return !g_communityReady;
     if (r.key == "cutoutSetup") return !g_cutoutReady;
-    if (r.key == "cutoutRemove") return g_cutoutReady;
+    if (r.key == "cutoutDepth") return g_cutoutReady && !g_cutoutDepth;
+    if (r.key == "cutoutRemove" || r.key == "prepareWallpapers") return g_cutoutReady;
     if (r.key == "communitySearch" || r.key == "community") return g_communityReady;
     if (r.key == "sys:chargeLimit") return !g.val["sys:chargeLimit"].empty();
     if (r.key == "sys:chargeStatus") return !g.val["sys:chargeLimit"].empty() && !g.val["sys:chargeStatus"].empty();
@@ -6390,7 +6398,7 @@ void click() {
         if (r.key == "groupLooksReset") sendSet("groupLooks", "-");
         if (r.key == "fontWeightReset") { sendSet("fontWeightText", "450"); sendSet("fontWeightTitle", "550"); }
         else if (r.key == "langTemplate") openTranslation();
-        else if (r.key == "cutoutSetup") spawn({"python3", scriptPath("cutout.py"), "setup"});
+        else if (r.key == "cutoutSetup" || r.key == "cutoutDepth") spawn({"python3", scriptPath("cutout.py"), "setup"});
         else if (r.key == "cutoutRemove" && g_armed != r.key) { g_armed = r.key; g.dirty = true; }
         else if (r.key == "cutoutRemove") { g_armed.clear(); spawn({"python3", scriptPath("cutout.py"), "remove"}); }
         else if (r.key == "collageReset") resetCollage();

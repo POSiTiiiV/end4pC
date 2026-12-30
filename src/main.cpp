@@ -603,6 +603,7 @@ int main(int argc, char** argv) {
 
         const auto before = std::chrono::steady_clock::now();
         privacyTick(app, before);
+        prepareWallpapersTick(app, before);
         driveEvents.sync(app, fds[28], fds[29]);
         if (app.osd.open() && before >= app.osd.hideAt) retractOsd(app);
         int timeoutMs = -1;

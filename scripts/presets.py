@@ -59,7 +59,7 @@ EXCLUDE = {
     "lyricsProvider", "aiClaude", "aiCodex", "aiCodexResetFormat", "avatarPath", "avatarPicture", "dockPinned",
     "trayExceptions", "barScreens", "widgetScreen",
     "displayName", "scoreSite", "scoreOdds",
-    "dashTabs", "hiddenToolsTabs", "toolsTabOrder", "launcherGrid", "launcherFiles", "islandClick", "islandLyrics", "wallpaperDir", "videoDir",
+    "dashTabs", "hiddenToolsTabs", "toolsTabOrder", "launcherGrid", "launcherFiles", "islandClick", "islandLyrics", "wallpaperDir", "videoDir", "prepareWallpapers",
 }
 
 # The "_hypr" part of a preset: Hyprland's option, and the range of the number (none: a color, #rrggbb or #rrggbbaa).
