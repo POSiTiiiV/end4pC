@@ -948,11 +948,72 @@ std::string videoStill(const std::string& video) {
     quoted += "'";
     return cmdFirstLine("'" + assetsDir() + "/../scripts/video_wallpaper.sh' still " + quoted + " 2>/dev/null");
 }
-// action: "start" (play `video`), "stop" (a picture was chosen), "restore" (play what was playing before).
+// action: "prepare" (a player that waits for `video`, see videoPlay), "stop" (forget it), "hide" (stop but remember it), "restore" (play what was playing before).
 void videoWallpaper(const char* action, const std::string& video = "") {
     const std::string script = assetsDir() + "/../scripts/video_wallpaper.sh";
     if (video.empty()) runDetached({script.c_str(), action});
     else runDetached({script.c_str(), action, video.c_str()});
+}
+std::string videoRememberedPath() { return stateDir() + "/video-wallpaper.txt"; }
+
+// A connection to the player of the video wallpaper (mpv's IPC socket) and its process, or -1.
+int videoPlayer(pid_t& pid) {
+    sockaddr_un a;
+    if (unixAddr(a, runtimeDir() + "/end4pC-video.sock") < 0) return -1;
+    const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    ucred peer{};
+    socklen_t size = sizeof peer;
+    if (fd >= 0 && connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0 && getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer, &size) == 0 && peer.pid > 0) {
+        pid = peer.pid;
+        return fd;
+    }
+    if (fd >= 0) close(fd);
+    return -1;
+}
+// Sends the player commands, the last one with request_id 7, and gives the answer to that. "" when none comes in time.
+std::string videoAsk(const std::string& commands, int ms, bool wake = false) {
+    pid_t pid = 0;
+    const int fd = videoPlayer(pid);
+    if (fd < 0) return "";
+    (void)!write(fd, commands.data(), commands.size());
+    if (wake) kill(pid, SIGCONT);  // (videoPauseSync may have stopped it)
+    const timeval patience{0, ms * 1000};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &patience, sizeof patience);
+    std::string answer, line;
+    char buf[512];
+    for (ssize_t n; answer.size() < 65536 && line.empty() && (n = read(fd, buf, sizeof buf)) > 0;) {
+        answer.append(buf, n);
+        const size_t at = answer.find("\"request_id\":7"), end = at == std::string::npos ? at : answer.find('\n', at);
+        if (end != std::string::npos) line = answer.substr(answer.rfind('\n', at) + 1, end - answer.rfind('\n', at) - 1);
+    }
+    close(fd);
+    return line;
+}
+// Stops the video where it is and saves what the screen shows of it: the first picture of a transition. "" when there is no answer. On a worker thread.
+std::string videoFrame() {
+    const char* cache = std::getenv("XDG_CACHE_HOME");
+    const std::string out = (cache && *cache ? std::string(cache) : homeDir() + "/.cache") + "/end4pC/video-stills/screen.jpg";
+    return videoAsk("{\"command\":[\"set_property\",\"pause\",true]}\n{\"command\":[\"screenshot-to-file\",\"" + jsonEscape(out) + "\",\"window\"],\"request_id\":7}\n", 500, true)
+        .find("\"success\"") != std::string::npos ? out : "";
+}
+// The waiting player loads the video, which is on the screen about a tenth of a second later. false: it is not ready yet (its first file has not come up:
+// without that its picture has nowhere to go).
+bool videoPlay(const std::string& video) {
+    if (videoAsk("{\"command\":[\"get_property\",\"playlist-count\"],\"request_id\":7}\n", 100).find("\"data\":1,") == std::string::npos) return false;
+    return !videoAsk("{\"command\":[\"set_property\",\"vid\",\"auto\"]}\n{\"command\":[\"loadfile\",\"" + jsonEscape(video) + "\"],\"request_id\":7}\n", 100).empty();
+}
+
+// The wallpaper changes while a video plays: call it before changeWallpaper. The transition starts from what the video shows, and the player goes when
+// the first picture of the transition is on the screen (videoStep). forget: the video does not come back at the next login.
+void videoLeave(App& app, bool forget) {
+    app.videoNext.clear();
+    app.videoWaits = false;
+    app.videoOld = 0;
+    if (const int fd = videoPlayer(app.videoOld); fd >= 0) {
+        close(fd);
+        app.videoShot = std::make_shared<VideoShot>();
+        if (forget) std::remove(videoRememberedPath().c_str());
+    } else videoWallpaper(forget ? "stop" : "hide");  // (one that is just starting)
 }
 
 // Window borders from the palette: written to Hyprland's overrides file (scripts/hyprconf.py), niri's (scripts/niriconf.py) or

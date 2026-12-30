@@ -466,7 +466,7 @@ Config sanitized(Config c) {
     if (std::find(kSchemes.begin(), kSchemes.end(), c.colorScheme) == kSchemes.end()) c.colorScheme = "scheme-neutral";
     if (c.wallpaperDir.empty()) c.wallpaperDir = "~/Pictures/Wallpapers";
     if (c.videoDir.empty()) c.videoDir = "~/Pictures/Videos";
-    if (!validWallpaperTransition(c.wallpaperTransition)) c.wallpaperTransition = "fade";
+    if (!wallpaper::validTransition(c.wallpaperTransition)) c.wallpaperTransition = "fade";
     if (c.selectorFolders != "first" && c.selectorFolders != "last") c.selectorFolders = "sidebar";
     c.wallpaperTransitionMs = std::clamp(c.wallpaperTransitionMs, 100, 5000);
     for (const auto& o : kPickerNumbers) c.*o.value = std::clamp(c.*o.value, o.min, o.max);
@@ -474,6 +474,7 @@ Config sanitized(Config c) {
     c.perMonitorWallpapers = c.perMonitorWallpapers ? 1 : 0;
     c.wallpaperAuto = c.wallpaperAuto ? 1 : 0;
     c.wallpaperAutoFavs = c.wallpaperAutoFavs ? 1 : 0;
+    c.prepareWallpapers = c.prepareWallpapers ? 1 : 0;
     c.wallpaperAutoMin = std::clamp(c.wallpaperAutoMin, 1, 1440);
     c.dock = c.dock ? 1 : 0;
     c.dockIconSize = std::clamp(c.dockIconSize, 28, 72);
@@ -614,6 +615,7 @@ bool loadConfig(App& app) {
         readIntKey(t, "wallpaperAuto", next.wallpaperAuto);
         readIntKey(t, "wallpaperAutoFavs", next.wallpaperAutoFavs);
         readIntKey(t, "wallpaperAutoMin", next.wallpaperAutoMin);
+        readIntKey(t, "prepareWallpapers", next.prepareWallpapers);
         readStringKey(t, "selectorShape", next.selectorShape);
         readStringKey(t, "notificationShape", next.notificationShape);
         readStringKey(t, "preferredPlayer", next.preferredPlayer);
@@ -787,7 +789,7 @@ bool loadConfig(App& app) {
                          std::any_of(std::begin(kPickerChoices), std::end(kPickerChoices), [&](const auto& o) { return next.*o.value != app.cfg.*o.value; }) || next.resCards != app.cfg.resCards || next.widgetPlaces != app.cfg.widgetPlaces || next.widgetAlways != app.cfg.widgetAlways || next.mediaMuteBadge != app.cfg.mediaMuteBadge || next.mediaAlways != app.cfg.mediaAlways || next.mediaHorizontalStyle != app.cfg.mediaHorizontalStyle ||
                          deskVizChanged(next, app.cfg) || hotCornerChanged(next, app.cfg) || deskTextChanged(next, app.cfg) || next.iconScale != app.cfg.iconScale || next.overviewLive != app.cfg.overviewLive || next.overviewLauncher != app.cfg.overviewLauncher || next.switcherStyle != app.cfg.switcherStyle || next.overviewIcon != app.cfg.overviewIcon || next.overviewPosition != app.cfg.overviewPosition || next.privacyAlways != app.cfg.privacyAlways || next.privacyMic != app.cfg.privacyMic || next.privacyCam != app.cfg.privacyCam || next.privacyScreen != app.cfg.privacyScreen || next.fontWeightText != app.cfg.fontWeightText || next.fontWeightTitle != app.cfg.fontWeightTitle || next.launcherFiles != app.cfg.launcherFiles || next.launcherGrid != app.cfg.launcherGrid || next.islandView != app.cfg.islandView || next.dynamicIsland != app.cfg.dynamicIsland || next.islandClick != app.cfg.islandClick || next.islandLyrics != app.cfg.islandLyrics || next.dashTabs != app.cfg.dashTabs || next.groupStyle != app.cfg.groupStyle || next.lockAnimation != app.cfg.lockAnimation || next.lockAnimationPace != app.cfg.lockAnimationPace || next.groupSpacing != app.cfg.groupSpacing || next.groupColor != app.cfg.groupColor || next.groupFree != app.cfg.groupFree || next.barShadow != app.cfg.barShadow || next.dividerSpacing != app.cfg.dividerSpacing || next.workspaceNumbers != app.cfg.workspaceNumbers || next.specialWorkspaceIndicator != app.cfg.specialWorkspaceIndicator || next.specialWorkspacePlacement != app.cfg.specialWorkspacePlacement || next.barSpacing != app.cfg.barSpacing || next.sideBarSpacing != app.cfg.sideBarSpacing || next.animEnabled != app.cfg.animEnabled || next.animSpeed != app.cfg.animSpeed || next.animStyle != app.cfg.animStyle || next.collageBlur != app.cfg.collageBlur || next.osdPosition != app.cfg.osdPosition || next.volumeOsdPosition != app.cfg.volumeOsdPosition || next.osdTimeout != app.cfg.osdTimeout || next.barScreens != app.cfg.barScreens || next.widgetScreen != app.cfg.widgetScreen || next.customImagePath != app.cfg.customImagePath || next.clockStyle != app.cfg.clockStyle || next.theme != app.cfg.theme || next.quickActions != app.cfg.quickActions || cookieChanged(next, app.cfg) || next.themePrimary != app.cfg.themePrimary || next.themeSecondary != app.cfg.themeSecondary || next.themeTertiary != app.cfg.themeTertiary || next.clockDaily != app.cfg.clockDaily || next.clockPixel != app.cfg.clockPixel || next.cornerTL != app.cfg.cornerTL || next.cornerTR != app.cfg.cornerTR || next.cornerBL != app.cfg.cornerBL || next.cornerBR != app.cfg.cornerBR || next.widgetsLocked != app.cfg.widgetsLocked || next.widgetsHidden != app.cfg.widgetsHidden || next.widgetShadow != app.cfg.widgetShadow || next.widgetGap != app.cfg.widgetGap || next.widgetGrid != app.cfg.widgetGrid || next.calendarMonday != app.cfg.calendarMonday || next.resCpu != app.cfg.resCpu || next.resRam != app.cfg.resRam || next.resTemp != app.cfg.resTemp || next.resDisk != app.cfg.resDisk || next.resSwap != app.cfg.resSwap || next.resValue != app.cfg.resValue || next.resInterval != app.cfg.resInterval || next.resWarnMem != app.cfg.resWarnMem || next.resWarnSwap != app.cfg.resWarnSwap || next.resWarnCpu != app.cfg.resWarnCpu || next.resStyle != app.cfg.resStyle || next.dividerStyle != app.cfg.dividerStyle || next.aiClaude != app.cfg.aiClaude || next.aiCodex != app.cfg.aiCodex || next.aiCodexResets != app.cfg.aiCodexResets || next.aiCodexPercent != app.cfg.aiCodexPercent || next.aiCodexWindow != app.cfg.aiCodexWindow || next.aiCodexResetFormat != app.cfg.aiCodexResetFormat || next.aiCodexDateFormat != app.cfg.aiCodexDateFormat || next.trayPinDefault != app.cfg.trayPinDefault || next.trayTint != app.cfg.trayTint || next.trayExceptions != app.cfg.trayExceptions || next.notificationPosition != app.cfg.notificationPosition || next.clock24 != app.cfg.clock24 || next.clockDate != app.cfg.clockDate || next.workspaceApps != app.cfg.workspaceApps || next.barClock != app.cfg.barClock || next.widgetStyles != app.cfg.widgetStyles || next.batteryPercent != app.cfg.batteryPercent || next.templateKitty != app.cfg.templateKitty || next.templateGtk != app.cfg.templateGtk || next.templateKde != app.cfg.templateKde || next.templateFoot != app.cfg.templateFoot || next.templateZen != app.cfg.templateZen || next.fontFamily != app.cfg.fontFamily || next.islandRounding != app.cfg.islandRounding || next.sideWidgetStyles != app.cfg.sideWidgetStyles || next.language != app.cfg.language || next.volumeMax != app.cfg.volumeMax || next.volumeStep != app.cfg.volumeStep || next.batteryLow != app.cfg.batteryLow || next.batteryCritical != app.cfg.batteryCritical || next.batteryNotify != app.cfg.batteryNotify || next.weatherInterval != app.cfg.weatherInterval || next.borderColor != app.cfg.borderColor || next.borderActive != app.cfg.borderActive || next.borderInactive != app.cfg.borderInactive || next.borderActiveOpacity != app.cfg.borderActiveOpacity || next.borderInactiveOpacity != app.cfg.borderInactiveOpacity || next.barBackground != app.cfg.barBackground || next.systray != app.cfg.systray || next.peripheralNotify != app.cfg.peripheralNotify || next.peripheralLow != app.cfg.peripheralLow || next.peripheralCritical != app.cfg.peripheralCritical || next.workspaces != app.cfg.workspaces || next.weatherTheme != app.cfg.weatherTheme || next.iconStyle != app.cfg.iconStyle || next.materialIcons != app.cfg.materialIcons || next.uiBackground != app.cfg.uiBackground || next.dock != app.cfg.dock || next.dockPinned != app.cfg.dockPinned || next.dockIconSize != app.cfg.dockIconSize || next.dockMagnify != app.cfg.dockMagnify || next.dockMagnification != app.cfg.dockMagnification || next.dockAutoHide != app.cfg.dockAutoHide || next.dockPin != app.cfg.dockPin || next.dockMedia != app.cfg.dockMedia || next.dockLauncher != app.cfg.dockLauncher || next.dockHug != app.cfg.dockHug || next.dockBackground != app.cfg.dockBackground || next.dockFollowsFrame != app.cfg.dockFollowsFrame || next.dockRounding != app.cfg.dockRounding || next.dockSpacing != app.cfg.dockSpacing || next.dockBorder != app.cfg.dockBorder || next.dockBorderColor != app.cfg.dockBorderColor || next.dockPosition != app.cfg.dockPosition || next.dockScreen != app.cfg.dockScreen || next.keepAwake != app.cfg.keepAwake || next.avatarPicture != app.cfg.avatarPicture || next.accent != app.cfg.accent || next.avatarPath != app.cfg.avatarPath || next.displayName != app.cfg.displayName || next.frame != app.cfg.frame || next.notificationTimeout != app.cfg.notificationTimeout || next.notificationAppIcons != app.cfg.notificationAppIcons || next.conflictCheck != app.cfg.conflictCheck || next.doNotDisturb != app.cfg.doNotDisturb || next.hotCorners != app.cfg.hotCorners || next.updatesEnable != app.cfg.updatesEnable || next.updatesAur != app.cfg.updatesAur || next.updatesFlatpak != app.cfg.updatesFlatpak || next.updatesInterval != app.cfg.updatesInterval || next.updatesMinShow != app.cfg.updatesMinShow || next.barOpacity != app.cfg.barOpacity || next.notchWidth != app.cfg.notchWidth || next.fakeRounding != app.cfg.fakeRounding || next.unlockKeyring != app.cfg.unlockKeyring || next.barFollowsFrame != app.cfg.barFollowsFrame || next.frameColor != app.cfg.frameColor || next.lockOnStart != app.cfg.lockOnStart || next.fakeRoundingSize != app.cfg.fakeRoundingSize || next.centeredWallpaper != app.cfg.centeredWallpaper || next.centeredWallpaperSize != app.cfg.centeredWallpaperSize || next.centeredWallpaperShape != app.cfg.centeredWallpaperShape || next.centeredWallpaperColor != app.cfg.centeredWallpaperColor || next.collage != app.cfg.collage || next.collageGap != app.cfg.collageGap || next.collageMargin != app.cfg.collageMargin || next.collageRadius != app.cfg.collageRadius || next.collagePrimary != app.cfg.collagePrimary || next.collageTree != app.cfg.collageTree || next.networkAlways != app.cfg.networkAlways || next.networkSpeed != app.cfg.networkSpeed || next.screenshotCopy != app.cfg.screenshotCopy || next.screenshotWindows != app.cfg.screenshotWindows || next.recordAudio != app.cfg.recordAudio || next.recordDesktop != app.cfg.recordDesktop || next.recordFps != app.cfg.recordFps || next.recordEditorCompatible != app.cfg.recordEditorCompatible || next.screenshotDir != app.cfg.screenshotDir || next.recordDir != app.cfg.recordDir || next.barPosition != app.cfg.barPosition || next.barStyle != app.cfg.barStyle || next.workspaceStyle != app.cfg.workspaceStyle || next.colorScheme != app.cfg.colorScheme ||
                          next.colorMode != app.cfg.colorMode || next.wallpaperDir != app.cfg.wallpaperDir || next.videoDir != app.cfg.videoDir || next.lockVideo != app.cfg.lockVideo || next.videoPauseFullscreen != app.cfg.videoPauseFullscreen || next.videoPauseBattery != app.cfg.videoPauseBattery || next.dividerLooks != app.cfg.dividerLooks || next.groupLooks != app.cfg.groupLooks || next.selectorFolders != app.cfg.selectorFolders || next.wallpaperTransition != app.cfg.wallpaperTransition ||
-                         next.wallpaperTransitionMs != app.cfg.wallpaperTransitionMs || next.renderOptimizations != app.cfg.renderOptimizations || next.perMonitorWallpapers != app.cfg.perMonitorWallpapers || next.wallpaperPrimaryMonitor != app.cfg.wallpaperPrimaryMonitor || next.wallpaperAuto != app.cfg.wallpaperAuto || next.wallpaperAutoFavs != app.cfg.wallpaperAutoFavs || next.wallpaperAutoMin != app.cfg.wallpaperAutoMin || next.selectorShape != app.cfg.selectorShape || next.notificationShape != app.cfg.notificationShape || next.preferredPlayer != app.cfg.preferredPlayer || next.terminal != app.cfg.terminal || next.worldClocks != app.cfg.worldClocks || next.searchEngine != app.cfg.searchEngine || next.weatherCity != app.cfg.weatherCity || next.weatherUnit != app.cfg.weatherUnit || next.lyricsProvider != app.cfg.lyricsProvider || !std::equal(next.prefixes, next.prefixes + kPrefixCount, app.cfg.prefixes) ||
+                         next.wallpaperTransitionMs != app.cfg.wallpaperTransitionMs || next.renderOptimizations != app.cfg.renderOptimizations || next.perMonitorWallpapers != app.cfg.perMonitorWallpapers || next.wallpaperPrimaryMonitor != app.cfg.wallpaperPrimaryMonitor || next.wallpaperAuto != app.cfg.wallpaperAuto || next.wallpaperAutoFavs != app.cfg.wallpaperAutoFavs || next.wallpaperAutoMin != app.cfg.wallpaperAutoMin || next.prepareWallpapers != app.cfg.prepareWallpapers || next.selectorShape != app.cfg.selectorShape || next.notificationShape != app.cfg.notificationShape || next.preferredPlayer != app.cfg.preferredPlayer || next.terminal != app.cfg.terminal || next.worldClocks != app.cfg.worldClocks || next.searchEngine != app.cfg.searchEngine || next.weatherCity != app.cfg.weatherCity || next.weatherUnit != app.cfg.weatherUnit || next.lyricsProvider != app.cfg.lyricsProvider || !std::equal(next.prefixes, next.prefixes + kPrefixCount, app.cfg.prefixes) ||
                          next.sideLeft != app.cfg.sideLeft || next.sideCenter != app.cfg.sideCenter || next.sideRight != app.cfg.sideRight || next.layoutLeft != app.cfg.layoutLeft || next.layoutCenter != app.cfg.layoutCenter || next.layoutRight != app.cfg.layoutRight;
     overviewConfigChanged(app, next);
     app.cfg = next;
@@ -933,6 +935,7 @@ void writeConfig(const App& app, std::ostream& f) {
           << "  \"wallpaperAuto\": " << app.cfg.wallpaperAuto << ",\n"
           << "  \"wallpaperAutoFavs\": " << app.cfg.wallpaperAutoFavs << ",\n"
           << "  \"wallpaperAutoMin\": " << app.cfg.wallpaperAutoMin << ",\n"
+          << "  \"prepareWallpapers\": " << app.cfg.prepareWallpapers << ",\n"
           << "  \"selectorShape\": \"" << app.cfg.selectorShape << "\",\n"
           << "  \"notificationShape\": \"" << app.cfg.notificationShape << "\",\n"
           << "  \"preferredPlayer\": \"" << app.cfg.preferredPlayer << "\",\n"
@@ -1257,9 +1260,9 @@ std::string setConfig(App& app, const std::string& key, const std::string& value
         if (output.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-.:+") != std::string::npos)
             return "Value must be a monitor name";
         next.wallpaperPrimaryMonitor = output;
-    } else if (key == "perMonitorWallpapers") {
+    } else if (key == "perMonitorWallpapers" || key == "prepareWallpapers") {
         if (value != "0" && value != "1") return "Value must be 0 or 1";
-        next.perMonitorWallpapers = value == "1";
+        (key == "prepareWallpapers" ? next.prepareWallpapers : next.perMonitorWallpapers) = value == "1";
     } else if (key == "wallpaperAuto" || key == "wallpaperAutoFavs" || key == "wallpaperAutoMin") {
         if (value.empty() || value.find_first_not_of("0123456789") != std::string::npos) return "Value must be a whole number";
         const int v = std::atoi(value.c_str());
@@ -1483,7 +1486,7 @@ std::string setConfig(App& app, const std::string& key, const std::string& value
         if (value.empty()) return "empty name";
         next.selectorShape = value;
     } else if (key == "wallpaperTransition") {
-        if (!validWallpaperTransition(value)) return "no such transition: Settings > Desktop > Wallpaper lists them";
+        if (!wallpaper::validTransition(value)) return "no such transition: Settings > Desktop > Wallpaper lists them";
         next.wallpaperTransition = value;
     } else if (key == "wallpaperDir") {
         if (value.empty()) return "empty path";
@@ -1729,6 +1732,7 @@ double shapeMinRadius(const std::string& name) {
 // screen the wallpaper keeps the screen's full resolution (src/hidpi.h).
 // The fit picked for this wallpaper (scripts/wallpaper_fit.py writes it), else "auto".
 std::string wallpaperFitOf(const std::string& path) {
+    if (path.find("/end4pC/video-stills/") != std::string::npos) return "fill";  // (as the player of the video does)
     const char* home = std::getenv("HOME");
     std::ifstream f(std::string(home ? home : "") + "/.config/illogical-impulse/wallpaper_fit.json");
     const std::string all{std::istreambuf_iterator<char>(f), {}};
@@ -1746,14 +1750,24 @@ std::string wallpaperFitOf(const std::string& path) {
 // With a cut-out: that picture instead, exactly where `path` is.
 void paintWallpaperCover(cairo_t* cr, const std::string& path, int w, int h, const std::string& cutout = "") {
     int iw = 0, ih = 0;
-    if (path.empty() || !gdk_pixbuf_get_file_info(path.c_str(), &iw, &ih) || iw <= 0 || ih <= 0) return;
+    if (path.empty()) return;
+    // The picture itself is decoded once, at its full size: asking gdk-pixbuf for the size first takes as long as decoding it.
+    std::unique_ptr<GdkPixbuf, void (*)(void*)> full(cutout.empty() ? gdk_pixbuf_new_from_file(path.c_str(), nullptr) : nullptr, g_object_unref);
+    if (full) { iw = gdk_pixbuf_get_width(full.get()); ih = gdk_pixbuf_get_height(full.get()); }
+    else if (cutout.empty() || !gdk_pixbuf_get_file_info(path.c_str(), &iw, &ih)) return;
+    if (iw <= 0 || ih <= 0) return;
+    const auto scaled = [&](int dw, int dh) {
+        dw = std::max(1, dw);
+        dh = std::max(1, dh);
+        return full ? gdk_pixbuf_scale_simple(full.get(), dw, dh, GDK_INTERP_BILINEAR) : gdk_pixbuf_new_from_file_at_scale(cutout.c_str(), dw, dh, FALSE, nullptr);
+    };
     const double ds = hidpi::scaleOf(cr);
     const int pw = hidpi::bufferExtent(w, ds), ph = hidpi::bufferExtent(h, ds);
     const double cover = std::max(double(pw) / iw, double(ph) / ih), contain = std::min(double(pw) / iw, double(ph) / ih);
     std::string mode = wallpaperFitOf(path);
     if (mode == "auto") mode = 1.0 - contain / cover > 0.2 ? "fit" : "fill";
     auto draw = [&](int dw, int dh) {  // the picture at dw x dh pixels, centred
-        GdkPixbuf* pb = gdk_pixbuf_new_from_file_at_scale((cutout.empty() ? path : cutout).c_str(), std::max(1, dw), std::max(1, dh), FALSE, nullptr);
+        GdkPixbuf* pb = scaled(dw, dh);
         if (!pb) return;
         cairo_surface_t* img = surfaceFromPixbuf(pb);
         cairo_surface_set_device_scale(img, ds, ds);
@@ -1765,7 +1779,7 @@ void paintWallpaperCover(cairo_t* cr, const std::string& path, int w, int h, con
     if (mode == "fill") { draw(std::max(pw, int(iw * cover + 0.5)), std::max(ph, int(ih * cover + 0.5))); return; }
     if (mode == "stretch") { draw(pw, ph); return; }
     // the blurred backdrop: a tiny cover-sized copy scaled back up
-    if (GdkPixbuf* tiny = !cutout.empty() ? nullptr : gdk_pixbuf_new_from_file_at_scale(path.c_str(), std::max(1, int(iw * cover / 24)), std::max(1, int(ih * cover / 24)), FALSE, nullptr)) {
+    if (GdkPixbuf* tiny = !cutout.empty() ? nullptr : scaled(int(iw * cover / 24), int(ih * cover / 24))) {
         cairo_surface_t* img = surfaceFromPixbuf(tiny);
         cairo_save(cr);
         cairo_translate(cr, w / 2.0, h / 2.0);
@@ -1829,13 +1843,12 @@ const std::string& wallpaperForOutput(const App& app, const std::string& connect
     return app.cfg.perMonitorWallpapers ? monitor_wallpapers::resolve(app.monitorWallpapers, connector, app.wallpaper) : app.wallpaper;
 }
 
+void endWallpaperAnim(Bar& bar);
 void drawWallpaper(Bar& bar, App& app) {
     if (!bar.wpSurface || bar.wpW == 0 || bar.wpH == 0) return;
     const CollageSpec collage = collageForOutput(app, bar.connector);
     if (collage.on && !collageReady(bar, app, collage)) return;
-#ifdef END4PC_HAVE_WALLPAPER_EGL
-    bar.wpTransition.reset();
-#endif
+    endWallpaperAnim(bar);
     const int w = bar.wpW, h = bar.wpH;
     hidpi::Frame hf;
     if (!hidpi::begin(hf, w, h, bar.wpScale.factor(), "end4pC-wallpaper")) return;

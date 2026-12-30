@@ -82,6 +82,8 @@ hl.layer_rule({match = {namespace = "end4pC-osd"}, no_anim = true})
 
 -- Desktop visualizer: a background layer under the widgets, drawn each frame, so no fade or slide when it appears.
 hl.layer_rule({match = {namespace = "end4pC-desk-viz"}, no_anim = true})
+-- A video wallpaper comes and goes under a wallpaper transition, which starts and ends with the same picture: no zoom of its own
+hl.layer_rule({match = {namespace = "mpvpaper"}, no_anim = true})
 
 -- The frame is solid black: nothing to blur. The wallpaper is a plain background layer.
 -- hl.layer_rule({match = {namespace = "end4pC-frame"}, blur = false})

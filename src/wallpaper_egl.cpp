@@ -1,15 +1,21 @@
 #include "wallpaper_egl.h"
-#include "wallpaper_subject.h"
+#include "wallpaper_kinds.h"
+#include "wallpaper_pace.h"
 
 #include <EGL/eglext.h>
 #include <algorithm>
 #include <bit>
+#include <chrono>
+#include <cmath>
 #include <iterator>
 #include <cairo/cairo.h>
 #include <cstdint>
 #include <cstdio>
+#include <mutex>
+#include <poll.h>
 #include <string_view>
 #include <vector>
+#include <wayland-client.h>
 #include <wayland-egl-core.h>
 
 namespace wallpaper {
@@ -150,6 +156,23 @@ GLuint compileShader(GLenum kind, const char* source) {
     return 0;
 }
 
+GLuint linkCompute(const char* source) {
+    GLint major = 0, minor = 0;
+    glGetIntegerv(GL_MAJOR_VERSION, &major);
+    glGetIntegerv(GL_MINOR_VERSION, &minor);
+    const GLuint shader = major * 10 + minor >= 31 ? compileShader(GL_COMPUTE_SHADER, source) : 0;
+    if (!shader) return 0;
+    GLuint program = glCreateProgram();
+    glAttachShader(program, shader);
+    glLinkProgram(program);
+    glDeleteShader(shader);
+    GLint linked = GL_FALSE;
+    glGetProgramiv(program, GL_LINK_STATUS, &linked);
+    if (linked) return program;
+    glDeleteProgram(program);
+    return 0;
+}
+
 GLuint linkProgram(const char* vertexSource, const char* fragmentSource) {
     const GLuint vertex = compileShader(GL_VERTEX_SHADER, vertexSource);
     const GLuint fragment = compileShader(GL_FRAGMENT_SHADER, fragmentSource);
@@ -179,15 +202,21 @@ bool compatibleImage(cairo_surface_t* surface, int w, int h) {
            cairo_image_surface_get_stride(surface) % 4 == 0;
 }
 
+// All renderers of a program share one EGL display: the last one closes it.
+std::mutex g_displayLock;
+int g_displayUsers = 0;
+
 }  // namespace
 
 EglRenderer::EglRenderer(wl_display* display) {
+    const std::lock_guard lock(g_displayLock);
     display_ = eglGetPlatformDisplay(EGL_PLATFORM_WAYLAND_KHR, display, nullptr);
     if (display_ == EGL_NO_DISPLAY || !eglInitialize(display_, nullptr, nullptr)) return;
     initialized_ = true;
+    g_displayUsers++;
     if (!eglBindAPI(EGL_OPENGL_ES_API)) return;
     constexpr EGLint attributes[]{EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
-                                  EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_NONE};
+                                  EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_DEPTH_SIZE, 16, EGL_NONE};  // (depth: for the reliefs of wallpaper_subject.h)
     EGLint count = 0;
     if (!eglChooseConfig(display_, attributes, &config_, 1, &count) || count == 0) return;
     constexpr EGLint version[]{EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
@@ -196,7 +225,8 @@ EglRenderer::EglRenderer(wl_display* display) {
 
 EglRenderer::~EglRenderer() {
     if (context_ != EGL_NO_CONTEXT) eglDestroyContext(display_, context_);
-    if (initialized_) eglTerminate(display_);
+    const std::lock_guard lock(g_displayLock);
+    if (initialized_ && --g_displayUsers == 0) eglTerminate(display_);
 }
 
 bool EglRenderer::initializeProgram() {
@@ -222,7 +252,7 @@ bool EglRenderer::initializeProgram() {
     return true;
 }
 
-bool EglRenderer::gpuOnly(std::string_view kind) { return kind == "ripple" || kind == "dissolve" || kind == "glitch" || transitionMinMs(kind) >= 0; }
+bool EglRenderer::gpuOnly(std::string_view kind) { const TransitionKind* k = transitionKindOf(kind); return k && k->id != "simple"; }
 
 std::unique_ptr<EglTransition> EglRenderer::begin(wl_surface* surface, cairo_surface_t* from, cairo_surface_t* to, std::string_view kind, int logicalWidth, int logicalHeight, const float accent[3], const SubjectArt& art) {
     if (context_ == EGL_NO_CONTEXT || (programTried_ && !program_) || std::endian::native != std::endian::little)
@@ -252,7 +282,10 @@ std::unique_ptr<EglTransition> EglRenderer::begin(wl_surface* surface, cairo_sur
             fade->style_ = s->style;
             std::copy(art.titleBox, art.titleBox + 4, fade->titleBox_);
             fade->effect_ = linkProgram(kEffectVertex, subjectFragment(*s).c_str());
-            if (!s->source && !(fade->grains_ = linkProgram(subjectGrainVertex().c_str(), subjectGrainFragment().c_str()))) return nullptr;
+            if (!s->source && (!(fade->grains_ = linkProgram(subjectGrainVertex().c_str(), subjectGrainFragment().c_str())) ||
+                               !(fade->relief_ = linkProgram(reliefVertex().c_str(), reliefFragment().c_str())))) return nullptr;
+            const auto pixels = [&](cairo_surface_t* p) { return p && compatibleImage(p, w, h) ? (cairo_surface_flush(p), cairo_image_surface_get_data(p)) : nullptr; };
+            subjectPlace(pixels(art.mask), pixels(art.depth), w, h, cairo_image_surface_get_stride(from), fade->place_);
         }
         for (const Effect& e : kEffects)
             if (kind == e.name) fade->effect_ = linkProgram(kEffectVertex, effectFragment(e.prelude, e.source).c_str());
@@ -260,15 +293,24 @@ std::unique_ptr<EglTransition> EglRenderer::begin(wl_surface* surface, cairo_sur
             if (kind == s.name) {
                 fade->style_ = s.style;
                 fade->effect_ = linkProgram(kEffectVertex, effectFragment("", kSandBase).c_str());
-                fade->grains_ = linkProgram(sandVertex().c_str(), effectFragment("", kSandFragment, true).c_str());
-                if (!fade->grains_) return nullptr;
+                fade->scatter_ = linkCompute(sandCompute().c_str());
+                if (!fade->scatter_ && !(fade->grains_ = linkProgram(sandVertex().c_str(), effectFragment("", kSandFragment, true).c_str()))) return nullptr;
             }
         if (!fade->effect_) return nullptr;
     }
-    // The shell's animation timer sets the cadence.
+    if (fade->scatter_) {
+        glGenTextures(1, &fade->canvas_);
+        glBindTexture(GL_TEXTURE_2D, fade->canvas_);
+        glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h);
+        glGenFramebuffers(1, &fade->canvasFrame_);
+        glBindFramebuffer(GL_FRAMEBUFFER, fade->canvasFrame_);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fade->canvas_, 0);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+    // Who paints sets the cadence (Player, or a timer).
     eglSwapInterval(display_, 0);
-    cairo_surface_t* sources[]{from, to, art.mask, art.title};
-    const int count = panel ? 1 : fade->subject_ ? 4 : 2;
+    cairo_surface_t* sources[]{from, to, art.mask, art.title, art.depth};
+    const int count = panel ? 1 : fade->subject_ ? 5 : 2;
     glGenTextures(count, fade->textures_);
     for (int i = 0; i < count; ++i) {
         const bool have = sources[i] && compatibleImage(sources[i], w, h);
@@ -283,7 +325,7 @@ std::unique_ptr<EglTransition> EglRenderer::begin(wl_surface* surface, cairo_sur
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_BLUE);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_RED);
         }
-        if (!have) {  // no cut-out or no title: a black pixel
+        if (!have) {  // no cut-out, title or depth: a black pixel
             constexpr unsigned char black[4]{};
             glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, black);
@@ -305,9 +347,13 @@ std::unique_ptr<EglTransition> EglRenderer::begin(wl_surface* surface, cairo_sur
 EglTransition::~EglTransition() {
     if (surface_ != EGL_NO_SURFACE) {
         if ((textures_[0] || textures_[1] || effect_ || grains_) && eglMakeCurrent(renderer_.display_, surface_, surface_, renderer_.context_)) {
-            glDeleteTextures(4, textures_);
+            glDeleteTextures(5, textures_);
             glDeleteProgram(effect_);
             glDeleteProgram(grains_);
+            glDeleteProgram(relief_);
+            glDeleteProgram(scatter_);
+            glDeleteTextures(1, &canvas_);
+            glDeleteFramebuffers(1, &canvasFrame_);
         }
         if (eglGetCurrentSurface(EGL_DRAW) == surface_)
             eglMakeCurrent(renderer_.display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
@@ -347,20 +393,51 @@ bool EglTransition::paintEffect(float progress) {
         if (!subject_) return;
         glUniform1i(glGetUniformLocation(program, "u_mask"), 2);
         glUniform1i(glGetUniformLocation(program, "u_title"), 3);
+        glUniform1i(glGetUniformLocation(program, "u_depth"), 4);
         glUniform4fv(glGetUniformLocation(program, "u_titleBox"), 1, titleBox_);
+        glUniform4fv(glGetUniformLocation(program, "u_subject"), 1, place_);
     };
+    glBindFramebuffer(GL_FRAMEBUFFER, canvasFrame_);
     glClearColor(0, 0, 0, 1);
-    glClear(GL_COLOR_BUFFER_BIT);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     use(effect_);
     glDrawArrays(GL_TRIANGLES, 0, 3);
-    if (grains_) {
+    // The grains of the old picture leave first; from style 8 on the same ones turn into the new picture.
+    const bool oldOnly = style_ >= 8 || progress < 0.37f, newOnly = !oldOnly && progress >= 0.54f;
+    if (scatter_) {
+        use(scatter_);
+        const GLint first = glGetUniformLocation(scatter_, "u_first");
+        glBindImageTexture(0, canvas_, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
+        for (const int from : {0, kGrains}) {
+            if (from ? oldOnly : newOnly) continue;
+            glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_FRAMEBUFFER_BARRIER_BIT);
+            glUniform1i(first, from);
+            glDispatchCompute(kGrains / 64, 1, 1);
+        }
+        glMemoryBarrier(GL_FRAMEBUFFER_BARRIER_BIT);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+        glBlitFramebuffer(0, 0, width_, height_, 0, 0, width_, height_, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+    if (relief_) {
+        const SubjectParts parts = subjectParts(*subject_, progress);
+        glEnable(GL_BLEND);
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+        if (parts.old) { use(grains_); glDrawArrays(GL_POINTS, 0, kSubjectGrains); }
+        if (parts.fresh) {
+            use(relief_);
+            glEnable(GL_DEPTH_TEST);
+            glDrawArraysInstanced(GL_TRIANGLES, 0, kReliefVertices, 2);
+            glDisable(GL_DEPTH_TEST);
+            use(grains_);
+            glDrawArrays(GL_POINTS, kSubjectGrains, kSubjectGrains);
+        }
+        glDisable(GL_BLEND);
+    } else if (grains_) {
         use(grains_);
         glEnable(GL_BLEND);
         glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
-        // The grains of the old picture leave first; from style 8 on the same ones turn into the new picture.
-        const bool oldOnly = style_ >= 8 || progress < 0.37f, newOnly = !oldOnly && progress >= 0.54f;
-        const GrainRange range = subject_ ? subjectGrains(*subject_, progress) : GrainRange{newOnly ? kGrains : 0, oldOnly || newOnly ? kGrains : 2 * kGrains};
-        glDrawArrays(GL_POINTS, range.first, range.count);
+        glDrawArrays(GL_POINTS, newOnly ? kGrains : 0, oldOnly || newOnly ? kGrains : 2 * kGrains);
         glDisable(GL_BLEND);
     }
     return glGetError() == GL_NO_ERROR;
@@ -384,21 +461,108 @@ bool EglTransition::finish(cairo_surface_t* into) {
     return glGetError() == GL_NO_ERROR;
 }
 
-bool EglTransition::paint(float progress, cairo_surface_t* into) {
+bool EglTransition::draw(float progress) {
     if (!eglMakeCurrent(renderer_.display_, surface_, surface_, renderer_.context_)) return false;
     glViewport(0, 0, width_, height_);
-    for (int i = 0; i < (subject_ ? 4 : 2); ++i) {
+    for (int i = 0; i < (subject_ ? 5 : 2); ++i) {
         glActiveTexture(GL_TEXTURE0 + i);
         glBindTexture(GL_TEXTURE_2D, textures_[i]);
     }
-    if (effect_) return paintEffect(progress) && finish(into);
+    if (effect_) return paintEffect(progress);
     glUseProgram(renderer_.program_);
     glUniform1f(renderer_.progress_, progress);
     glUniform1i(renderer_.mode_, mode_);
     glUniform2f(renderer_.logicalSize_, logicalWidth_, logicalHeight_);
     glUniform3f(renderer_.accent_, accent_[0], accent_[1], accent_[2]);
     glDrawArrays(GL_TRIANGLES, 0, 3);
-    return finish(into);
+    return glGetError() == GL_NO_ERROR;
+}
+
+void Player::stop(cairo_surface_t* into) {
+    if (!thread_.joinable()) return;
+    into_ = into;
+    stop_ = true;
+    stop_.notify_all();
+    ready_ = true;
+    ready_.notify_all();
+    thread_.join();
+}
+
+void Player::play(Film film) {
+    film_ = std::move(film);
+    ready_ = true;
+    ready_.notify_all();
+}
+
+void Player::run(wl_display* display) {
+    {
+        EglRenderer renderer(display);
+        ready_.wait(false);
+        const auto transition = stop_ ? nullptr : renderer.begin(film_.surface, film_.from, film_.to, film_.kind, film_.width, film_.height, film_.accent, *film_.art);
+        if (transition) show(*transition);
+        else if (!stop_) set(Failed);
+    }
+    eglReleaseThread();
+}
+
+void Player::show(EglTransition& transition) {
+    using Clock = std::chrono::steady_clock;
+    const auto since = [](Clock::time_point from) { return std::chrono::duration<double, std::milli>(Clock::now() - from).count(); };
+    const auto after = [](Clock::time_point from, double ms) { return from + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double, std::milli>(ms)); };
+    // (the ones with a minimum length are little films with their own pace)
+    const bool film = transitionMinMs(film_.kind) > 0;
+    const auto eased = [film](double t) { return static_cast<float>(film ? t : t < 0.5 ? 4 * t * t * t : 1 - std::pow(2 - 2 * t, 3) / 2); };
+    Pace pace{1e6 / std::max(film_.refreshMilliHz, 1000)};
+    if (film_.save) pace.step = pace.least = std::max(1, static_cast<int>(std::ceil(1000 / pace.period / 75 - 0.05)));
+
+    wl_event_queue* const queue = wl_display_create_queue(film_.display);
+    auto* const surface = static_cast<wl_surface*>(wl_proxy_create_wrapper(film_.surface));
+    wl_proxy_set_queue(reinterpret_cast<wl_proxy*>(surface), queue);
+    Clock::time_point seen;  // when the callback came
+    static constexpr wl_callback_listener kSeen = {[](void* data, wl_callback*, uint32_t) { *static_cast<Clock::time_point*>(data) = Clock::now(); }};
+    // Waits for the callback; a screen that is off or covered may not send one, then the time runs on without new pictures.
+    const auto wait = [&](Clock::time_point until) {
+        while (seen == Clock::time_point{} && !stop_ && Clock::now() < until) {
+            if (wl_display_prepare_read_queue(film_.display, queue) != 0) { wl_display_dispatch_queue_pending(film_.display, queue); continue; }
+            wl_display_flush(film_.display);
+            pollfd fd{wl_display_get_fd(film_.display), POLLIN, 0};
+            if (poll(&fd, 1, 10) > 0) wl_display_read_events(film_.display);
+            else wl_display_cancel_read(film_.display);
+            if (wl_display_dispatch_queue_pending(film_.display, queue) < 0) return;
+        }
+    };
+
+    Clock::time_point start, last = Clock::now();
+    bool ok = true;
+    for (double t = 0; !stop_;) {
+        const auto began = Clock::now();
+        ok = transition.draw(eased(t / film_.ms));
+        if (!ok) break;
+        glFinish();
+        pace.painted(since(began));
+        if (pace.step > 1) std::this_thread::sleep_until(after(last, (pace.step - 1) * pace.period + 1));
+        seen = {};
+        wl_callback* const callback = wl_surface_frame(surface);
+        wl_callback_add_listener(callback, &kSeen, &seen);
+        progress_ = eased(t / film_.ms);
+        ok = transition.finish();
+        if (!ok) { wl_callback_destroy(callback); break; }
+        const bool first = start == Clock::time_point{};
+        wait(after(first ? Clock::now() : start, film_.ms + 100));
+        wl_callback_destroy(callback);
+        last = Clock::now();
+        if (first) { start = last; set(Shown); }
+        if (t >= film_.ms) break;
+        if (seen == Clock::time_point{}) { t = film_.ms; continue; }
+        // Even steps, unless a picture came late.
+        const double next = t + pace.step * pace.period, real = since(start) + pace.step * pace.period;
+        t = std::min<double>(std::abs(next - real) < pace.period * 0.75 ? next : real, film_.ms);
+    }
+    if (!stop_) set(ok ? Over : Failed);
+    stop_.wait(false);
+    if (into_ && !(ok && transition.paint(progress_, into_))) cairo_surface_finish(into_);
+    wl_proxy_wrapper_destroy(surface);
+    wl_event_queue_destroy(queue);
 }
 
 }  // namespace wallpaper

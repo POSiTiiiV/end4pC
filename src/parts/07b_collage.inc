@@ -235,7 +235,7 @@ void collageSync(App& app) {
     if (now == before && !follow) return;
     if (follow || (now.on && !before.on)) {
         stopYoutube();
-        if (videoWallpaperOn()) videoWallpaper("stop", app.wallpaper);  // (it would cover the tiles)
+        if (videoWallpaperOn()) videoLeave(app, true);  // (it would cover the tiles)
     }
     if (follow) {
         changeWallpaper(app, main);

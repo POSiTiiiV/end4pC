@@ -4,7 +4,7 @@ constexpr int kTransW = 480, kTransH = 270;
 struct PreviewPic { cairo_surface_t* pic = nullptr; wallpaper::SubjectArt art; };  // art: its cut-out, if the Subject finder has made one, and its name
 using PicturePair = std::array<PreviewPic, 2>;
 void freePic(PreviewPic& p) {
-    for (cairo_surface_t* s : {p.pic, p.art.mask, p.art.title}) if (s) cairo_surface_destroy(s);
+    for (cairo_surface_t* s : {p.pic, p.art.mask, p.art.title, p.art.depth}) if (s) cairo_surface_destroy(s);
     p = {};
 }
 struct Preview {
@@ -24,7 +24,7 @@ struct Preview {
 
 bool previewBusy() { return g_preview.playing || g_preview.loading.valid(); }
 int previewWait(Clock::time_point now) {  // ms until its next frame; the 16 ms of the other animations would only spin
-    return g_preview.playing ? std::clamp<long>(std::chrono::ceil<std::chrono::milliseconds>(g_preview.next - now).count(), 0, 33) : 32;
+    return g_preview.playing ? std::clamp<long>(std::chrono::ceil<std::chrono::milliseconds>(g_preview.next - now).count(), 0, 16) : 32;
 }
 void previewStop() {
     g_preview.playing = false;
@@ -46,7 +46,10 @@ PicturePair previewPictures() {
             p.pic = s;
             struct stat st{};
             if (stat(paths[i].c_str(), &st) == 0)
-                if (const std::string cut = cutoutFile(paths[i], st); fileHasContent(cut)) p.art.mask = coverSurface(cut, kTransW, kTransH);
+                if (const std::string cut = cutoutFile(paths[i], st), depth = depthFile(cut); true) {
+                    if (fileHasContent(cut)) p.art.mask = coverSurface(cut, kTransW, kTransH);
+                    if (fileHasContent(depth)) p.art.depth = coverSurface(depth, kTransW, kTransH);
+                }
             if (const std::string name = wallpaper::pictureTitle(paths[i]); !name.empty()) p.art.title = renderPictureTitle(name, kTransW, kTransH, 1, p.art.titleBox);
         }
     return out;
@@ -55,11 +58,7 @@ void previewPlay() {
     previewStop();
     Preview& p = g_preview;
     std::swap(p.pics[0], p.pics[1]);
-    p.kind = g.val["wallpaperTransition"];
-    if (p.kind == "random") {
-        const Opts all = wallpaperTransitions();
-        p.kind = all[2 + std::rand() % (all.size() - 2)].first;  // (after None and Random)
-    }
+    p.kind = wallpaper::pickTransition(g.val["wallpaperTransition"], p.pics[1].art.mask, p.pics[1].art.title);
     if (p.kind == "none") return;
     p.kind = std::string(wallpaper::playable(p.kind, p.pics[1].art.mask, p.pics[1].art.title));  // (what the shell would play too)
     p.ms = std::max(std::atoi(g.val["wallpaperTransitionMs"].c_str()), wallpaper::transitionMinMs(p.kind));
@@ -104,7 +103,7 @@ void previewTick(Clock::time_point now) {
     if (g.dragHit >= 0 || g.animT < 1) return;
     if (const std::string want = g.val["wallpaperTransition"] + "|" + g.val["wallpaperTransitionMs"]; want != p.played) { p.played = want; previewPlay(); g.dirty = true; }
     if (!p.playing || now < p.next) return;
-    p.next = now + std::chrono::milliseconds(33);
+    p.next = now + std::chrono::milliseconds(16);
     g.dirty = true;
     double t = std::chrono::duration<double, std::milli>(now - p.start).count() / p.ms;
     if (t >= 1) { previewStop(); return; }

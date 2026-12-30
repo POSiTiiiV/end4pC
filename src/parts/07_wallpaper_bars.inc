@@ -126,13 +126,31 @@ void paintWallpaperFrame(Bar& bar, App& app, cairo_surface_t* from, cairo_surfac
     hidpi::present(bar.wpSurface, buffer, hf, bar.wpScale);
 }
 
+// Ends what is playing. A transition that waits to start from it (fromScreen) then starts from its new picture.
+void endWallpaperAnim(Bar& bar) {
+#ifdef END4PC_HAVE_WALLPAPER_EGL
+    bar.wpPlayer.reset();
+    bar.wpFilm.reset();
+#endif
+    if (bar.animTo && bar.wpJob && bar.wpJob->fromScreen && !bar.wpJob->from) std::swap(bar.wpJob->from, bar.animTo);
+    if (bar.animFrom) { cairo_surface_destroy(bar.animFrom); bar.animFrom = nullptr; }
+    if (bar.animTo) { cairo_surface_destroy(bar.animTo); bar.animTo = nullptr; }
+}
 void cancelWallpaperAnim(Bar& bar) {
     bar.wpJob.reset();
 #ifdef END4PC_HAVE_WALLPAPER_EGL
-    bar.wpTransition.reset();
+    bar.wpNext.reset();
 #endif
-    if (bar.animFrom) { cairo_surface_destroy(bar.animFrom); bar.animFrom = nullptr; }
-    if (bar.animTo) { cairo_surface_destroy(bar.animTo); bar.animTo = nullptr; }
+    endWallpaperAnim(bar);
+}
+
+// The graphics card plays the transition on a thread of its own (wallpaper::Player): the loop only waits for its end.
+bool playsItself([[maybe_unused]] const Bar& bar) {
+#ifdef END4PC_HAVE_WALLPAPER_EGL
+    return bar.wpPlayer != nullptr;
+#else
+    return false;
+#endif
 }
 
 void collectWallpaperJobs(App& app) {
@@ -142,58 +160,63 @@ void collectWallpaperJobs(App& app) {
     for (auto& b : app.bars) {
         Bar& bar = *b;
         if (!bar.wpJob || bar.wpJob->pending.load() != 0) continue;
+#ifdef END4PC_HAVE_WALLPAPER_EGL
+        if (bar.wpPlayer && bar.wpJob->fromScreen && bar.wpPlayer->state() != wallpaper::Player::Loading) {
+            cairo_surface_t* shown = cairo_surface_create_similar_image(bar.animTo, CAIRO_FORMAT_ARGB32, cairo_image_surface_get_width(bar.animTo), cairo_image_surface_get_height(bar.animTo));
+            bar.wpPlayer->stop(shown);
+            if (cairo_surface_status(shown) == CAIRO_STATUS_SUCCESS) bar.wpJob->from = shown;
+            else cairo_surface_destroy(shown);
+        }
+#endif
+        endWallpaperAnim(bar);
         std::shared_ptr<WpJob> job = std::move(bar.wpJob);
         bar.wpJob.reset();
-        if (job->serial != app.wpSerial || !job->from || !job->to) {
-            if (job->serial == app.wpSerial) drawWallpaper(bar, app);
-            continue;
-        }
-        cancelWallpaperAnim(bar);
+        if (!job->from || !job->to) { drawWallpaper(bar, app); continue; }
         bar.animFrom = job->from;
         bar.animTo = job->to;
         job->from = job->to = nullptr;
         bar.animKind = wallpaper::playable(job->kind, job->art.mask, job->art.title);
         bar.animMs = std::max(job->ms, wallpaper::transitionMinMs(bar.animKind));
-#ifdef END4PC_HAVE_WALLPAPER_EGL
-        // (ripple, dissolve and glitch only exist on the GPU, so they use it even with the rendering optimizations off)
-        if ((app.cfg.renderOptimizations || wallpaper::EglRenderer::gpuOnly(bar.animKind)) && !app.cwpA.active && std::cmp_equal(bar.wpW, job->w) &&
-            std::cmp_equal(bar.wpH, job->h) && bar.wpScale.factor() == job->scale) {
-            if (!app.wallpaperEgl) app.wallpaperEgl = std::make_unique<wallpaper::EglRenderer>(app.display);
-            const Color accent = app.color("primary");
-            const float accentRgb[3] = {static_cast<float>(accent.r), static_cast<float>(accent.g), static_cast<float>(accent.b)};
-            bar.wpTransition = app.wallpaperEgl->begin(bar.wpSurface, bar.animFrom, bar.animTo, bar.animKind, job->w, job->h, accentRgb, job->art);
-            if (bar.wpTransition && bar.wpScale.viewport) wp_viewport_set_destination(bar.wpScale.viewport, job->w, job->h);
-        }
-#endif
         bar.animStart = bar.animNext = std::chrono::steady_clock::now();
+#ifdef END4PC_HAVE_WALLPAPER_EGL
+        if (!app.cwpA.active && std::cmp_equal(bar.wpW, job->w) && std::cmp_equal(bar.wpH, job->h) && bar.wpScale.factor() == job->scale) {
+            const Color accent = app.color("primary");
+            int refresh = g_refreshMilliHz;
+            for (const auto& o : app.outputs) if (o->connector == bar.connector && o->refreshMilliHz > 0) refresh = o->refreshMilliHz;
+            if (bar.wpScale.viewport) wp_viewport_set_destination(bar.wpScale.viewport, job->w, job->h);
+            bar.wpFilm = job;
+            bar.wpPlayer = bar.wpNext ? std::move(bar.wpNext) : std::make_unique<wallpaper::Player>(app.display);
+            bar.wpPlayer->play({
+                app.display, bar.wpSurface, bar.animFrom, bar.animTo, &job->art, bar.animKind, job->w, job->h, bar.animMs,
+                {static_cast<float>(accent.r), static_cast<float>(accent.g), static_cast<float>(accent.b)}, refresh,
+                (app.batPresent && !app.batPlugged) || app.perfProfile == "power-saver", [] { (void)!write(g_wpWakeWrite, "x", 1); }});
+        }
+        bar.wpNext.reset();
+#endif
     }
 }
 
-bool stepWallpaperAnim(App& app, Bar& bar, std::chrono::steady_clock::time_point now) {
-    if (!bar.animTo || !bar.animFrom) return false;
+void stepWallpaperAnim(App& app, Bar& bar, std::chrono::steady_clock::time_point now) {
+    if (!bar.animTo || !bar.animFrom) return;
+#ifdef END4PC_HAVE_WALLPAPER_EGL
+    if (bar.wpPlayer) {
+        const auto state = bar.wpPlayer->state();
+        if (state == wallpaper::Player::Loading || state == wallpaper::Player::Shown) return;
+        bar.wpPlayer.reset();
+        bar.animStart = bar.animNext = state == wallpaper::Player::Over ? now - std::chrono::milliseconds(bar.animMs) : now;  // (no graphics card: from here, painted below)
+    }
+#endif
     const double t = std::chrono::duration<double, std::milli>(now - bar.animStart).count() / bar.animMs;
     if (t >= 1.0) {
-#ifdef END4PC_HAVE_WALLPAPER_EGL
-        bar.wpTransition.reset();
-#endif
         paintWallpaperFrame(bar, app, bar.animFrom, bar.animTo, bar.animKind, 1.0);
-        cancelWallpaperAnim(bar);
+        endWallpaperAnim(bar);
         malloc_trim(0);
-        return false;
+        return;
     }
     // Wayland can wake the loop between animation frames.
-    if (now < bar.animNext) return true;
+    if (now < bar.animNext) return;
     bar.animNext = now + std::chrono::microseconds(16667);
-    // (the ones with a minimum length are little films with their own pace)
-    const double progress = wallpaper::transitionMinMs(bar.animKind) > 0 ? std::max(0.0, t) : easeInOutCubic(std::max(0.0, t));
-#ifdef END4PC_HAVE_WALLPAPER_EGL
-    if (bar.wpTransition) {
-        if (bar.wpTransition->paint(static_cast<float>(progress))) return true;
-        bar.wpTransition.reset();
-    }
-#endif
-    paintWallpaperFrame(bar, app, bar.animFrom, bar.animTo, bar.animKind, progress);
-    return true;
+    paintWallpaperFrame(bar, app, bar.animFrom, bar.animTo, bar.animKind, wallpaper::transitionMinMs(bar.animKind) > 0 ? std::max(0.0, t) : easeInOutCubic(std::max(0.0, t)));
 }
 
 // ---- the subject of a wallpaper, for the transitions of wallpaper_subject.h (scripts/cutout.py finds it, when the user has downloaded the model)
@@ -204,42 +227,88 @@ std::string requestCutout(const std::string& path) {
     struct stat st{};
     if (path.empty() || stat(path.c_str(), &st) != 0) return "";
     const std::string out = cutoutFile(path, st);
-    if (access(out.c_str(), F_OK) == 0) return out;
-    if (access((data + "/model.onnx").c_str(), F_OK) != 0) return "";
+    const bool there = access(out.c_str(), F_OK) == 0;
+    const std::string depth = out.substr(0, out.size() - 4) + "-depth.png";
+    if (there && (access(depth.c_str(), F_OK) == 0 || access((data + "/depth.onnx").c_str(), F_OK) != 0)) return out;
+    if (access((data + "/model.onnx").c_str(), F_OK) != 0) return there ? out : "";
     runDetached({"nice", "-n", "10", python.c_str(), "-I", script.c_str(), "cut", path.c_str(), out.c_str()});
     return out;
 }
 
+// The cut-outs of all the other wallpapers are made ahead, by one process with the lowest priority (`cutout.py all`: it waits for the charger and a quiet
+// computer by itself). It ends when nothing is missing, and with the shell; new wallpapers are looked for every half hour.
+void prepareWallpapersTick(const App& app, std::chrono::steady_clock::time_point now) {
+    static int fd = -1;  // its output, never written to: closed when it has ended
+    static pid_t pid = -1;
+    static std::string running;
+    static auto next = now + std::chrono::seconds(60);  // not while the session starts
+    const std::string dir = expandHome(app.cfg.wallpaperDir), videos = expandHome(app.cfg.videoDir), want = app.cfg.prepareWallpapers ? dir + "\n" + videos : "";
+    if (fd >= 0) {
+        char c;
+        if (read(fd, &c, 1) == 0) {
+            close(fd);
+            fd = -1;
+            next = running == want ? now + std::chrono::minutes(30) : now;
+        } else if (running != want && pid > 0) {
+            kill(pid, SIGTERM);
+            pid = -1;
+            running = "-";  // stopped, not finished: the next one need not wait
+        }
+        return;
+    }
+    if (want.empty()) { next = now; return; }
+    if (now < next) return;
+    next = now + std::chrono::seconds(5);
+    const std::string data = configDir() + "/cutout", python = data + "/venv/bin/python", script = scriptPath("cutout.py");
+    int p[2];
+    if (access((data + "/model.onnx").c_str(), F_OK) != 0 || pipe2(p, O_CLOEXEC | O_NONBLOCK) < 0) return;
+    const pid_t parent = getpid();
+    pid = fork();
+    if (pid == 0) {
+        childSignalReset();
+        if (prctl(PR_SET_PDEATHSIG, SIGTERM) < 0 || getppid() != parent) _exit(1);
+        dup2(p[1], STDOUT_FILENO);
+        execl(python.c_str(), python.c_str(), "-I", script.c_str(), "all", dir.c_str(), videos.c_str(), nullptr);
+        _exit(127);
+    }
+    close(p[1]);
+    if (pid < 0) { close(p[0]); return; }
+    fd = p[0];
+    running = want;
+}
+
 // On its own thread. A cut-out that is still being made gets a few seconds; then something else plays, and it is there the next time.
-void loadSubjectArt(WpJob& job, bool title) {
+void loadSubjectArt(WpJob& job, bool title, bool depth) {
     if (const std::string name = title ? wallpaper::pictureTitle(job.toPath) : ""; !name.empty())
         job.art.title = renderPictureTitle(name, job.w, job.h, job.scale, job.art.titleBox);
     if (job.cutout.empty()) return;
-    for (int i = 0; i < 100 && access(job.cutout.c_str(), F_OK) != 0; i++) std::this_thread::sleep_for(std::chrono::milliseconds(40));
-    if (!fileHasContent(job.cutout)) return;
-    job.art.mask = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, hidpi::bufferExtent(job.w, job.scale), hidpi::bufferExtent(job.h, job.scale));
-    cairo_surface_set_device_scale(job.art.mask, job.scale, job.scale);
-    cairo_t* cr = mkcr(job.art.mask);
-    paintWallpaperCover(cr, job.toPath, job.w, job.h, job.cutout);
-    cairo_destroy(cr);
+    for (int i = 0; i < 200 && access(job.cutout.c_str(), F_OK) != 0; i++) std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    const auto load = [&](const std::string& file) -> cairo_surface_t* {
+        if (!fileHasContent(file)) return nullptr;
+        cairo_surface_t* s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, hidpi::bufferExtent(job.w, job.scale), hidpi::bufferExtent(job.h, job.scale));
+        cairo_surface_set_device_scale(s, job.scale, job.scale);
+        cairo_t* cr = mkcr(s);
+        paintWallpaperCover(cr, job.toPath, job.w, job.h, file);
+        cairo_destroy(cr);
+        return s;
+    };
+    job.art.mask = load(job.cutout);
+    if (depth) job.art.depth = load(depthFile(job.cutout));
 }
 
 std::string wallpaperTransitionKind(const App& app, const std::string& path) {
-    if (app.cfg.wallpaperTransition != "random") return app.cfg.wallpaperTransition;
-    std::vector<const char*> all(std::begin(kWallpaperTransitions) + 1, std::end(kWallpaperTransitions));
-    for (const auto& e : wallpaper::kEffects) all.push_back(e.name);
-    for (const auto& s : wallpaper::kSands) all.push_back(s.name);
-    const bool mask = fileHasContent(requestCutout(path)), title = !wallpaper::pictureTitle(path).empty();
-    for (const auto& s : wallpaper::kSubjects) if (wallpaper::playable(s.name, mask, title) == s.name) all.push_back(s.name);
-    return all[std::rand() % all.size()];
+    const std::string& set = app.cfg.wallpaperTransition;
+    if (!set.starts_with("random")) return set;
+    return wallpaper::pickTransition(set, fileHasContent(requestCutout(path)), !wallpaper::pictureTitle(path).empty());
 }
 
 void transitionWallpaperOnBar(App& app, Bar& bar, const std::string& fromPath, const std::string& toPath,
                               const CollageSpec& oldCollage, const CollageSpec& nowCollage, const std::string& kind) {
     if (!bar.wpSurface || bar.wpW == 0 || bar.wpH == 0) return;
-    cancelWallpaperAnim(bar);
+    bar.wpJob.reset();  // (what is playing goes on until the next pictures are there)
     if (fromPath != toPath && bar.cwpFull) { cairo_surface_destroy(bar.cwpFull); bar.cwpFull = nullptr; }
     if (kind == "none" || fromPath.empty() || (fromPath == toPath && oldCollage == nowCollage) || g_wpWakeWrite < 0) {
+        cancelWallpaperAnim(bar);
         drawWallpaper(bar, app);
         return;
     }
@@ -254,27 +323,39 @@ void transitionWallpaperOnBar(App& app, Bar& bar, const std::string& fromPath, c
     job->scale = bar.wpScale.factor();
     job->cwp = cwpParams(app);
     job->bgR = bg.r; job->bgG = bg.g; job->bgB = bg.b;
-    job->serial = app.wpSerial;
     job->kind = kind;
     job->ms = app.cfg.wallpaperTransitionMs;
+    job->fromScreen = bar.animTo != nullptr;
+    job->pending = job->fromScreen ? 1 : 2;
+    if (app.videoOld) job->video = app.videoShot;
+#ifdef END4PC_HAVE_WALLPAPER_EGL
+    if (!bar.wpNext) bar.wpNext = std::make_unique<wallpaper::Player>(app.display);
+#endif
     if (const wallpaper::Subject* s = wallpaper::subjectEffect(kind)) {
         if (!job->toCollage.on && !job->cwp.on) job->cutout = requestCutout(toPath);
         if (!s->mask && access(job->cutout.c_str(), F_OK) != 0) job->cutout.clear();  // (it is nicer with one, but does not wait for it)
-        job->pending = 3;
-        std::thread([job, title = s->title || s->name == std::string_view("cover")] {
-            loadSubjectArt(*job, title);
+        job->pending++;
+        std::thread([job, title = s->title || s->name == std::string_view("cover"), depth = s->depth] {
+            loadSubjectArt(*job, title, depth);
             job->pending--;
+            job->pending.notify_all();
             (void)!write(g_wpWakeWrite, "x", 1);
         }).detach();
     }
     bar.wpJob = job;
-    for (int which = 0; which < 2; which++)
+    for (int which = job->fromScreen ? 1 : 0; which < 2; which++)
         std::thread([job, which] {
             const bool isOld = which == 0;
+            if (isOld && job->video) {  // last of all: until then the video plays on
+                for (int n; (n = job->pending) > 1;) job->pending.wait(n);
+                std::call_once(job->video->once, [&] { job->video->file = videoFrame(); });
+                if (!job->video->file.empty()) { job->fromPath = job->video->file; job->cwp.on = false; job->fromCollage.on = false; }
+            }
             cairo_surface_t* surf = renderWallpaperSurface(isOld ? job->fromPath : job->toPath, job->w, job->h, job->scale, job->bgR, job->bgG, job->bgB,
                                                            job->cwp, isOld ? job->fromCollage : job->toCollage);
             (isOld ? job->from : job->to) = surf;
             job->pending--;
+            job->pending.notify_all();
             (void)!write(g_wpWakeWrite, "x", 1);
         }).detach();
 }
@@ -283,7 +364,6 @@ void transitionWallpaper(App& app, const std::string& oldPath, CollageSpec oldCo
     const CollageSpec nowCollage = collageNow(app);
     pruneCollageCache(app, oldPath, oldCollage);
     app.collageShown = nowCollage;
-    ++app.wpSerial;
     for (auto& bar : app.bars) {
         const auto& from = app.cfg.perMonitorWallpapers
             ? monitor_wallpapers::resolve(app.monitorWallpapers, bar->connector, oldPath) : oldPath;
@@ -879,7 +959,6 @@ void applyConfig(App& app) {
         app.cc.gpuFailed = false;
         if (!app.renderingOptimized) {
             app.cc.gpu.reset();
-            for (auto& bar : app.bars) bar->wpTransition.reset();
             app.wallpaperEgl.reset();
         }
 #endif

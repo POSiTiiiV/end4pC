@@ -1,5 +1,6 @@
 #include <cairo.h>
 #include "wallpaper_art.h"
+#include "wallpaper_kinds.h"
 #ifdef END4PC_HAVE_WALLPAPER_EGL
 #include "wallpaper_egl.h"
 #endif
@@ -222,19 +223,20 @@ void sections(Page& pg, const SectionStarts& starts) {
     }
 }
 
-Opts wallpaperTransitions() {
-    Opts out = {{"none", "None"}, {"random", "Random"}, {"fade", "Fade"}, {"wipe", "Wipe"}, {"circle", "Circle"}, {"slide", "Slide"}, {"blinds", "Blinds"}, {"diamond", "Diamond"}, {"split", "Split"},
-                {"ripple", "Ripple"}, {"dissolve", "Dissolve"}, {"glitch", "Glitch"}};
-    const auto add = [&](std::string name) {
-        std::string label = name;
-        label[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(label[0])));
-        std::replace(label.begin(), label.end(), '-', ' ');
-        out.push_back({std::move(name), std::move(label)});
-    };
-    for (const auto& s : wallpaper::kSubjects) add(s.name);
-    for (const auto& s : wallpaper::kSands) add(s.name);
-    for (const auto& e : wallpaper::kEffects) add(e.name);
+// Settings > Desktop > Wallpaper: first the kind of transition (the row "wallpaperTransition"), then the ones of that kind (a row "transition:<kind>"
+// for each, of which one shows). All of them read and write the one key of the config.
+Opts transitionKindOpts() {
+    Opts out = {{"none", "None"}};
+    for (const auto& k : wallpaper::transitionKinds()) out.push_back({k.id, k.label});
+    out.push_back({"random", "Random"});
     return out;
+}
+void addTransitionRows(std::vector<Row>& rows) {
+    for (const auto& k : wallpaper::transitionKinds()) {
+        Opts opts = {{"random-" + k.id, "Random"}};
+        for (const auto name : k.names) opts.push_back({std::string(name), wallpaper::transitionLabel(std::string(name))});
+        rows.push_back({Split, "transition:" + k.id, "Transition style", "Random plays a different one of this kind each time.", std::move(opts)});
+    }
 }
 
 std::string compositorName() {
@@ -669,7 +671,7 @@ std::vector<Page> makePages() {
         {Toggle, "recordEditorCompatible", "Editor-friendly recordings", "Fix MP4 timing after recording so video editors such as Kdenlive can import the clip directly. Requires FFmpeg and a fixed recording frame rate. Audio and video are copied without re-encoding."},
         {Text, "recordDir", "Recordings folder", "Where screen recordings are saved. Empty: Videos."},
         {Toggle, "recordDesktop", "Record the computer's sound", "Include what the speakers play (music, a video, a call) in screen recordings. It can also be switched before recording starts."},
-        {Toggle, "recordAudio", "Record the microphone", "Include your voice in screen recordings. With both on, the two are mixed."},
+        {Toggle, "recordAudio", "Record the microphone", "Include your voice in screen recordings. With both on, the two are mixed. It can also be switched before recording starts."},
         {Toggle, "doNotDisturb", "Do not disturb", "Keep notifications in the panel without showing popups."},
         {Slider, "notificationTimeout", "Popup time", "How long a popup stays on screen.", {}, 1000, 10000, 500, "ms"},
         {Choice, "notificationPosition", "Popup position", "Where the notification popups appear.",
@@ -711,11 +713,14 @@ std::vector<Page> makePages() {
         {Split, "sys:power", "Power profile", "Performance uses more energy, power saver stretches the battery.", {}},
     }});
     p.push_back({"Desktop", "monitor", {
-        {Split, "wallpaperTransition", "Wallpaper transition", "How a new wallpaper replaces the old one. Those after Glitch need a graphics card, and fade without one. Sand sculpt to Outline type show the person or the object first: they need the Subject finder below.", wallpaperTransitions()},
-        {Slider, "wallpaperTransitionMs", "Transition length", "How long the transition lasts. The sand ones take at least 4 seconds, the cutouts 2.5, those with the subject first 3 to 5.", {}, 100, 5000, 50, "ms"},
+        {Choice, "wallpaperTransition", "Wallpaper transition", "", transitionKindOpts()},  // (its text: descOf)
+        {Action, "cutoutSetup", "Subject finder", "Finds the person or the object in a wallpaper, and what is near and what is far, for the transitions that show the subject first. Downloads 330 MB (430 MB on the disk); your pictures stay on this computer.", {}, 0, 100, 1, "Download"},
+        {Action, "cutoutDepth", "Subject finder: depth", "New: the 3D transitions also need to know what is near and what is far. Downloads the missing part, 99 MB. Without it they play flat.", {}, 0, 100, 1, "Download"},
         {WallPreview, "wallpaperPreview", "Preview", "The transition with your last two wallpapers. Click it to play it again."},
-        {Action, "cutoutSetup", "Subject finder", "Finds the person or the object in a wallpaper for Sand sculpt, Spelled out, Papercut, Cover, Topo lines, Orbit and Outline type. Downloads 230 MB (330 MB on the disk); your pictures stay on this computer. A new wallpaper then takes about 2 seconds longer, once.", {}, 0, 100, 1, "Download"},
-        {Action, "cutoutRemove", "Subject finder", "Ready. It looks at each new wallpaper once, for about 2 seconds. Remove deletes it and what it found (330 MB); the transitions that need it then play another one.", {}, 0, 100, 1, "Remove"},
+        {Slider, "wallpaperTransitionMs", "Transition length", "How long the transition lasts.", {}, 100, 5000, 50, "ms"},
+        {Info, "transitionLength", "Transition length", ""},
+        {Toggle, "prepareWallpapers", "Prepare all wallpapers", "The Subject finder looks at all your wallpapers ahead, so that their transition can start at once. Slowly in the background, only with the charger and while the computer has nothing else to do. Off: each one is looked at when you choose it, which takes a few seconds."},
+        {Action, "cutoutRemove", "Remove the Subject finder", "Deletes its download and what it found in your wallpapers. The transitions that need it then play another one.", {}, 0, 100, 1, "Remove"},
         {Choice, "pickerStyle", "Style", "How the wallpaper selector looks. The grid has everything (online wallpapers, sets, layouts); the others cover the screen, and their last button opens the grid.",
          {{"grid", "Grid"}, {"slices", "Slices"}, {"hexagons", "Hexagons"}, {"wall", "Wall"}, {"sandy", "Sandy"}}},
         {Slider, "pickerSize", "Size", "How large the pictures are.", {}, 50, 150, 5, "%"},
@@ -823,13 +828,18 @@ std::vector<Page> makePages() {
         else if (pg.name == "Hyprland") sections(pg, {{"mon:map", "Displays"}, {"hypr:general:layout", "Layout"}, {"hypr:input:kb_layout", "Keyboard"}, {"hypr:input:sensitivity", "Mouse"}, {"hypr:input:touchpad:natural_scroll", "Touchpad"}, {"idle:lock", "Idle"}, {"hypr:decoration:rounding", "Look"}, {"hypr:general:col:active_border", "Borders"}, {"hypr:animations:enabled", "Animations"}, {"hypr:general:resize_on_border", "Windows"}, {"hypr:misc:focus_on_activate", "Misc"}, {"rule:add", "Rules"}});
         else if (pg.name == "Niri") sections(pg, {{"niri:gaps", "Layout"}, {"niri:radius", "Windows"}, {"niri:follow", "Behavior"}, {"niri:repeatDelay", "Input"}, {"niriReset", "Reset"}});
         else if (pg.name == "Mango") sections(pg, {{"mango:gapsIn", "Layout"}, {"mango:radius", "Windows"}, {"mango:follow", "Behavior"}, {"mango:anim", "Animations"}, {"mango:repeatDelay", "Input"}, {"mango:cursorSize", "Cursor"}, {"mangoReset", "Reset"}});
-        else if (pg.name == "Desktop") sections(pg, {{"wallpaperTransition", "Wallpaper"}, {"pickerStyle", "Wallpaper selector"}, {"wallpaperDir", "Wallpaper"}, {"centeredWallpaper", "Centered wallpaper"}, {"collageMonitor", "Multiple wallpapers"}, {"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}});
+        else if (pg.name == "Desktop") {
+            std::vector<Row> styles;
+            addTransitionRows(styles);
+            pg.rows.insert(pg.rows.begin() + 1, styles.begin(), styles.end());  // (under the kind)
+            sections(pg, {{"wallpaperTransition", "Wallpaper"}, {"pickerStyle", "Wallpaper selector"}, {"wallpaperDir", "Wallpaper"}, {"centeredWallpaper", "Centered wallpaper"}, {"collageMonitor", "Multiple wallpapers"}, {"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}});
+        }
         else if (pg.name == "System") sections(pg, {{"sys:cursor", "Cursor"}, {"sys:icons", "Icons"}, {"sys:font", "Fonts"}, {"sys:app:browser", "Default Apps"}, {"screenshotDir", "Capture"}, {"doNotDisturb", "Notifications"}, {"net:wifiAbsent", "Network"}, {"periphSummary", "Devices"}});
         else if (pg.name == "Interface") sections(pg, {{"animEnabled", "Animations"}, {"wallpaperGpuTransitions", "Rendering"}, {"hotCorners", "Hot Corners"}, {"controlCenterShortcutPosition", "Control center"}, {"lockOnStart", "Lock screen"}, {"sys:greeter", "Login screen"}, {"dock", "Dock"}, {"osdPosition", "OSD"}, {"overviewLive", "Overview"}, {"switcherStyle", "Window switcher"}, {"magnifier", "Accessibility"}});
         else if (pg.name == "Services") sections(pg, {{"weatherUnit", "Weather"}, {"updatesEnable", "Updates"}, {"lyricsProvider", "Lyrics"}, {"webappAdd", "Webapps"}, {"searchEngine", "Search"}, {"scoreOdds", "Score"}});
         // Every dropdown of System and the font of the shell has the same width: it must not depend on the options, which arrive later (the list of installed
         // fonts is read when the page opens), or the button grows when they do.
-        for (auto& r : pg.rows) if (r.kind == Split && (r.key.compare(0, 4, "sys:") == 0 || r.key == "fontFamily" || r.key == "terminal")) r.splitW = 280;
+        for (auto& r : pg.rows) if (r.kind == Split && (r.key.compare(0, 4, "sys:") == 0 || r.key == "fontFamily" || r.key == "terminal" || r.key.starts_with("transition:"))) r.splitW = 280;
     }
     if (compositorName() != "Hyprland" && compositorName() != "Niri" && compositorName() != "MangoWC")
         for (auto& pg : p) std::erase_if(pg.rows, [](const Row& r) { return r.key == "borderColor"; });
@@ -1071,6 +1081,7 @@ void loadConfig() {
     g.val.insert({"mediaMuteBadge", "1"});
     g.val.insert({"mediaHorizontalStyle", "classic"});
     g.val.insert({"wallpaperGpuTransitions", "0"});
+    g.val.insert({"wallpaperTransition", "slide"});
     g.val.insert({"mediaPopupPosition", "center"});
     g.val.insert({"mediaClickPopupPosition", "widget"});
     g.val.insert({"notificationPanelPosition", "widget"});
@@ -1145,6 +1156,7 @@ void loadConfig() {
     g.val.insert({"wallpaperAuto", "0"});
     g.val.insert({"wallpaperAutoMin", "30"});
     g.val.insert({"wallpaperAutoFavs", "0"});
+    g.val.insert({"prepareWallpapers", "1"});
     g.val.insert({"dockRounding", "40"});
     g.val.insert({"dockSpacing", "6"});
     g.val.insert({"dockBorder", "0"});
@@ -1192,6 +1204,7 @@ void loadConfig() {
             std::string v;
             if (jsonValue(t, r.key, v)) g.val[r.key] = v;
         }
+    if (auto& transition = g.val["wallpaperTransition"]; !wallpaper::validTransition(transition)) transition = "fade";  // (as the shell does)
     auto& specialIndicator = g.val["specialWorkspaceIndicator"];
     if (specialIndicator != "overlay" && specialIndicator != "compact" && specialIndicator != "off") specialIndicator = "focus";
     auto& specialPlacement = g.val["specialWorkspacePlacement"];
@@ -1977,6 +1990,44 @@ void refreshUpdSummary() {
     g.val["updSummary"] = s;
 }
 
+// The transition a click on a kind goes to: the one used last in that kind, or its first. The one in use is remembered for its own kind.
+std::string transitionOfKind(const std::string& kind) {
+    const std::string path = stateDir() + "/transition-last.txt";  // a line for each kind
+    const std::string& now = g.val["wallpaperTransition"];
+    const auto* from = wallpaper::transitionKindOf(now);
+    std::vector<std::string> used = linesOf(readFile(path));
+    if (from) {
+        std::erase_if(used, [&](const std::string& u) { return wallpaper::transitionKindOf(u) == from; });
+        used.push_back(now);
+        std::ofstream out(path);
+        for (const std::string& u : used) out << u << '\n';
+    }
+    for (const auto& k : wallpaper::transitionKinds()) {
+        if (k.id != kind) continue;
+        for (const std::string& u : used) if (wallpaper::transitionKindOf(u) == &k) return u;
+        return std::string(k.names.front());
+    }
+    return kind;  // none, random, or a transition itself
+}
+// The shortest length of their own that the chosen transitions have (0: some follow the slider), and the longest.
+std::pair<int, int> transitionOwnMs() {
+    int least = 1 << 30, most = 0;
+    for (const auto name : wallpaper::transitionChoices(g.val["wallpaperTransition"])) {
+        const int ms = std::max(0, wallpaper::transitionMinMs(name));
+        least = std::min(least, ms);
+        most = std::max(most, ms);
+    }
+    return {least, most};
+}
+std::string transitionSeconds() {  // "4 s", "3 to 5 s"
+    const auto [least, most] = transitionOwnMs();
+    const int set = std::atoi(g.val["wallpaperTransitionMs"].c_str());  // (a longer length of the user counts for them too)
+    char b[48];
+    if (std::max(set, least) == std::max(set, most)) std::snprintf(b, sizeof b, "%g s", std::max(set, least) / 1000.0);
+    else std::snprintf(b, sizeof b, "%g to %g s", std::max(set, least) / 1000.0, most / 1000.0);
+    return b;
+}
+
 extern std::unordered_map<std::string, std::pair<int, int>> g_measured;
 void sendSet(const std::string& key, const std::string& value) {
     if (key.compare(0, 6, "quick:") == 0) {
@@ -2010,6 +2061,9 @@ void sendSet(const std::string& key, const std::string& value) {
         return;
     }
     if (key == "layoutFor") { g.val[key] = value; loadConfig(); g.dirty = true; return; }
+    if (key.starts_with("transition:")) { sendSet("wallpaperTransition", value); return; }
+    if (key == "wallpaperTransition")
+        if (const std::string name = transitionOfKind(value); name != value) { sendSet(key, name); return; }
     if (key.starts_with("look:")) {  // (Separated keeps the looks picked for it apart, as the popups of the bar do)
         const bool side = g.val["barPosition"] == "left" || g.val["barPosition"] == "right";
         g.val[key] = value;
@@ -2852,26 +2906,46 @@ std::string ago(time_t then) {
     return std::to_string(m / 1440) + " d ago";
 }
 
-// The subject finder of the wallpaper transitions (scripts/cutout.py): what it is doing, from its status file.
-std::string g_cutoutNote;
-bool g_cutoutReady = false;
-std::filesystem::file_time_type g_cutoutStamp{};
+// The subject finder of the wallpaper transitions (scripts/cutout.py): what it is doing, from its files `status` (the download) and `progress` (all wallpapers).
+std::string g_cutoutNote, g_cutoutProgress;
+bool g_cutoutReady = false, g_cutoutDepth = false;
 void cutoutPoll() {
     const std::string dir = configDir() + "/cutout";
-    std::error_code ec;
-    const bool ready = access((dir + "/model.onnx").c_str(), F_OK) == 0;
-    const auto stamp = std::filesystem::last_write_time(dir + "/status", ec);
-    if (ready == g_cutoutReady && (ec ? g_cutoutNote.empty() : stamp == g_cutoutStamp)) return;
+    const auto line = [&](const char* name) {
+        std::string s = readFile(dir + name);
+        while (!s.empty() && s.back() == '\n') s.pop_back();
+        return s;
+    };
+    const bool ready = access((dir + "/model.onnx").c_str(), F_OK) == 0, depth = access((dir + "/depth.onnx").c_str(), F_OK) == 0;
+    std::string note = line("/status"), progress = line("/progress");
+    if (ready == g_cutoutReady && depth == g_cutoutDepth && note == g_cutoutNote && progress == g_cutoutProgress) return;
     g_cutoutReady = ready;
-    g_cutoutStamp = ec ? std::filesystem::file_time_type{} : stamp;
-    g_cutoutNote = ec ? "" : readFile(dir + "/status");
-    while (!g_cutoutNote.empty() && g_cutoutNote.back() == '\n') g_cutoutNote.pop_back();
+    g_cutoutDepth = depth;
+    g_cutoutNote = std::move(note);
+    g_cutoutProgress = std::move(progress);
     g.dirty = true;
 }
 
 std::string descOf(const Row& r) {
-    if (r.key == "cutoutSetup" && !g_cutoutNote.empty()) return g_cutoutNote;
+    if ((r.key == "cutoutSetup" || r.key == "cutoutDepth") && !g_cutoutNote.empty()) return g_cutoutNote;
+    if (r.key == "prepareWallpapers" && g.val[r.key] == "1" && !g_cutoutProgress.empty()) return g_cutoutProgress;
     if (r.key == "communityLoad" && !g_communityNote.empty()) return g_communityNote;
+    if (r.key == "wallpaperTransition") {
+        const std::string& set = g.val[r.key];
+        const auto* k = wallpaper::transitionKindOf(set);
+        const std::string kind = k ? k->id : set;
+        if (kind == "none") return "The new wallpaper is there at once.";
+        if (kind == "random") return "Any of them for each new wallpaper. Those with the subject first join in when the picture has a clear one.";
+        if (kind == "simple") return "Plain movements that work on every computer.";
+        if (kind == "effects") return "Ripples, smoke, glitches and more. Without a graphics card they fade.";
+        if (kind == "sand") return "The picture falls into grains of sand that build the new one. Without a graphics card it fades.";
+        if (kind == "scenes") return "Short 3D scenes with paper, light and shadow. Without a graphics card they fade.";
+        return g_cutoutReady ? "The person or the object comes first, then its background. Pictures without a clear subject get another transition."
+                             : "The person or the object comes first, then its background. Most of them need the Subject finder; without it another one plays.";
+    }
+    if (r.key == "transitionLength") return std::atoi(g.val["wallpaperTransitionMs"].c_str()) > transitionOwnMs().first
+        ? "It has a length of its own, but the one you set for Simple and Effects is longer and counts here too." : "It has a length of its own.";
+    if (r.key == "wallpaperTransitionMs" && g.val["wallpaperTransition"] == "random") return "Of Simple and Effects. The other kinds have a length of their own.";
     if (r.key == "webappAdd" && g.createPid > 0) return "Creating the webapp, getting its icon…";
     if (r.key == "updSummary") {
         if (g.updChecking) return "Checking…";
@@ -3509,6 +3583,13 @@ bool rowAvailable(const Row& r) {
         if (r.key == "pickerSand" || r.key == "pickerSandMs" || r.key == "pickerGrain") return s == "sandy";
         return s != "grid";
     }
+    if (r.key.starts_with("transition:")) {
+        const auto* k = wallpaper::transitionKindOf(g.val["wallpaperTransition"]);
+        return k && r.key.substr(11) == k->id;
+    }
+    if (r.key == "wallpaperPreview") return g.val["wallpaperTransition"] != "none";
+    if (r.key == "wallpaperTransitionMs") return g.val["wallpaperTransition"] != "none" && transitionOwnMs().first == 0;
+    if (r.key == "transitionLength") return transitionOwnMs().first > 0;
     if (r.key == "selectorShape" || r.key == "selectorFolders") return g.val["pickerStyle"] == "grid";
     if (r.key == "niri:borderWidth") return g.val["niri:border"] == "1";
     if (r.key == "niri:ringWidth") return g.val["niri:ring"] == "1";
@@ -3557,8 +3638,12 @@ bool rowAvailable(const Row& r) {
     if (r.key == "presetUndo") return access((stateDir() + "/preset-undo.json").c_str(), F_OK) == 0;
     if (r.key == "presetWindows") return compositorName() == "Hyprland";
     if (r.key == "communityLoad") return !g_communityReady;
-    if (r.key == "cutoutSetup") return !g_cutoutReady;
-    if (r.key == "cutoutRemove") return g_cutoutReady;
+    if (r.key == "cutoutSetup") {  // (right under the transitions that need it; and while it is being downloaded)
+        const auto* k = wallpaper::transitionKindOf(g.val["wallpaperTransition"]);
+        return !g_cutoutReady && ((k && k->id == "subject") || !g_cutoutNote.empty());
+    }
+    if (r.key == "cutoutDepth") return g_cutoutReady && !g_cutoutDepth;
+    if (r.key == "cutoutRemove" || r.key == "prepareWallpapers") return g_cutoutReady;
     if (r.key == "communitySearch" || r.key == "community") return g_communityReady;
     if (r.key == "sys:chargeLimit") return !g.val["sys:chargeLimit"].empty();
     if (r.key == "sys:chargeStatus") return !g.val["sys:chargeLimit"].empty() && !g.val["sys:chargeStatus"].empty();
@@ -3979,7 +4064,7 @@ cairo_surface_t* galThumb(const std::string& path) {
 std::string valStr(const Row& r);
 int valInt(const Row& r);
 Rect sliderTrack(const RowLayout& rl);
-void drawSlider(cairo_t* cr, const Row& r, const RowLayout& rl, double oy, bool hot, bool active, bool disabled);
+void drawSlider(cairo_t* cr, const Row& r, const RowLayout& rl, double oy, bool hot, bool active);
 void roundedRectCornersS(cairo_t* cr, double x, double y, double w, double h, double tl, double tr, double br, double bl);
 #include "settings_index.inc"
 #include "settings_preview.inc"
@@ -4219,7 +4304,10 @@ std::string maskedText(const std::string& t) {
     return out;
 }
 std::string valStr(const Row& r) {
+    if (r.key.starts_with("transition:")) return g.val["wallpaperTransition"];
+    if (r.key == "transitionLength") return transitionSeconds();
     const std::string v = g.val.count(r.key) ? g.val[r.key] : "";
+    if (r.key == "wallpaperTransition") { const auto* k = wallpaper::transitionKindOf(v); return k ? k->id : v; }
     if (std::find(hotcorners::keys.begin(), hotcorners::keys.end(), r.key) != hotcorners::keys.end() &&
         !g.val["hotCornerScreen"].empty()) {
         return std::string(hotcorners::overrideAction(g.val["hotCornerActions"], g.val["hotCornerScreen"], r.key));
@@ -4281,27 +4369,26 @@ void splitOpenReset() {
     g_splitKb = false;
 }
 
-void drawSlider(cairo_t* cr, const Row& r, const RowLayout& rl, double oy, bool hot, bool active, bool disabled) {
-    const Color onSurface = g.color("on_surface"), variant = g.color("on_surface_variant"), primary = g.color("primary");
-    const double opacity = disabled ? 0.38 : 1.0;
+void drawSlider(cairo_t* cr, const Row& r, const RowLayout& rl, double oy, bool hot, bool active) {
+    const Color variant = g.color("on_surface_variant"), primary = g.color("primary");
     const Rect tr = sliderTrack(rl);
     const int v = valInt(r);
     const double f = std::clamp(double(v - r.min) / std::max(1, r.max - r.min), 0.0, 1.0);
     const double mid = rl.ctrl.y + oy + 14, inner = tr.w - 8, hx = tr.x + 4 + f * inner;
     const double hw = active ? 3 : 4;
     rrect(cr, tr.x, mid - 3, std::max(0.0, hx - hw - 4 - tr.x), 6, 3);
-    src(cr, disabled ? onSurface : primary, opacity);
+    src(cr, primary);
     cairo_fill(cr);
     rrect(cr, hx + hw + 4, mid - 3, std::max(0.0, tr.x + tr.w - hx - hw - 4), 6, 3);
-    src(cr, g.color("secondary_container"), opacity);
+    src(cr, g.color("secondary_container"));
     cairo_fill(cr);
     rrect(cr, hx - hw / 2, mid - (hot || active ? 14 : 12), hw, hot || active ? 28 : 24, hw / 2);
-    src(cr, disabled ? onSurface : primary, opacity);
+    src(cr, primary);
     cairo_fill(cr);
     const std::string label = std::to_string(v) + (r.unit.empty() ? "" : (r.unit == "%" ? "%" : " " + r.unit));
     double lw = 0, lh = 0;
     measure(label, 14, false, 0, lw, lh);
-    text(cr, label, rl.ctrlX + rl.ctrlW - lw, mid - lh / 2, 14, false, variant, 0, opacity);
+    text(cr, label, rl.ctrlX + rl.ctrlW - lw, mid - lh / 2, 14, false, variant);
 }
 
 void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
@@ -4754,12 +4841,10 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             }
             continue;
         }
-        const bool disabled = r.key == "wallpaperTransitionMs" && g.val["wallpaperTransition"] == "none";
-        const double opacity = disabled ? 0.38 : 1.0;
         const double ty = rl.y + oy + (rl.h - rl.textH) / 2;
         const double tx0 = (r.kind == Webapp || r.kind == Rule || r.kind == Net) ? kPadX + 46 : kPadX;
-        const double th = text(cr, r.title, tx0, ty, 16, false, onSurface, std::floor((cardW() - 2 * kPadX) * 0.40), opacity);
-        text(cr, descOf(r), tx0, ty + th + 3, 12.5, false, variant, std::floor((cardW() - 2 * kPadX) * 0.40), opacity);
+        const double th = text(cr, r.title, tx0, ty, 16, false, onSurface, std::floor((cardW() - 2 * kPadX) * 0.40));
+        text(cr, descOf(r), tx0, ty + th + 3, 12.5, false, variant, std::floor((cardW() - 2 * kPadX) * 0.40));
 
         if (r.kind == WallPreview) drawPreview(cr, rl.chips[0], static_cast<int>(i), oy, live);
         else if (r.kind == Toggle) {
@@ -5046,13 +5131,8 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             icon(cr, open ? "alt-arrow-up" : "alt-arrow-down", b.x + mw + gap + (tw2 - 20) / 2, b.y + (b.h - 20) / 2, 20, open ? onPrimary : onTonal);
         } else if (r.kind == Slider) {
             const Rect tr = sliderTrack(rl);
-            const bool usable = live && !disabled;
-            drawSlider(cr, r, rl, oy, usable && hv.row == static_cast<int>(i), usable && dv.row == static_cast<int>(i), disabled);
-            if (live && disabled) {
-                if (hv.row == static_cast<int>(i)) g.hoverHit = -1;
-                if (dv.row == static_cast<int>(i)) g.dragHit = -1;
-            }
-            if (usable) g.hits.push_back({{tr.x - 6, rl.ctrl.y, tr.w + 12, rl.ctrl.h}, static_cast<int>(i), -1, Slider});
+            drawSlider(cr, r, rl, oy, live && hv.row == static_cast<int>(i), live && dv.row == static_cast<int>(i));
+            if (live) g.hits.push_back({{tr.x - 6, rl.ctrl.y, tr.w + 12, rl.ctrl.h}, static_cast<int>(i), -1, Slider});
         } else {
             const bool focus = live && g.focusRow == static_cast<int>(i);
             const Rect f = {rl.ctrlX, rl.ctrl.y + oy, rl.ctrlW, 38};
@@ -5409,6 +5489,10 @@ std::vector<std::pair<SearchHit, settingsearch::Entry>> searchRows() {
             std::string choices, choicesTr;
             if (r.opts.size() <= kSplitSearchMin)  // (not the long lists: fonts, languages)
                 for (const auto& o : r.opts) { choices += " " + o.second; choicesTr += std::string(" ") + i18n::tr(o.second.c_str()); }
+            if (r.key == "wallpaperTransition") {  // (its transitions and the finder are found from here, also while another kind is chosen)
+                choices += " Subject finder";
+                for (const auto& k : wallpaper::transitionKinds()) for (const auto name : k.names) choices += " " + wallpaper::transitionLabel(std::string(name));
+            }
             SearchHit h;
             h.page = static_cast<int>(pi);
             h.row = static_cast<int>(ri);
@@ -6390,7 +6474,7 @@ void click() {
         if (r.key == "groupLooksReset") sendSet("groupLooks", "-");
         if (r.key == "fontWeightReset") { sendSet("fontWeightText", "450"); sendSet("fontWeightTitle", "550"); }
         else if (r.key == "langTemplate") openTranslation();
-        else if (r.key == "cutoutSetup") spawn({"python3", scriptPath("cutout.py"), "setup"});
+        else if (r.key == "cutoutSetup" || r.key == "cutoutDepth") spawn({"python3", scriptPath("cutout.py"), "setup"});
         else if (r.key == "cutoutRemove" && g_armed != r.key) { g_armed = r.key; g.dirty = true; }
         else if (r.key == "cutoutRemove") { g_armed.clear(); spawn({"python3", scriptPath("cutout.py"), "remove"}); }
         else if (r.key == "collageReset") resetCollage();
@@ -6816,6 +6900,7 @@ int main(int argc, char** argv) {
     loadUpdates();
     loadPeripherals();
     loadWebapps();
+    cutoutPoll();
     if (indexOnly || !openRow.empty()) loadScreens();  // (some rows are there only with two monitors)
     if (indexOnly) { printIndex(); return 0; }
     std::optional<SearchHit> openAt;

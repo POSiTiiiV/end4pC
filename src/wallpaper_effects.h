@@ -1017,7 +1017,7 @@ void main() {
     frag = transition(v_uv);
 }
 )glsl"},
-{"photo-cutout", 2500, kStudioPrelude, R"glsl(const vec3 CUTOUT_BLUE = vec3(0.72549020, 0.78431373, 1.0);
+{"photo-cutout", 2400, kStudioPrelude, R"glsl(const vec3 CUTOUT_BLUE = vec3(0.72549020, 0.78431373, 1.0);
 const vec3 CUTOUT_ORANGE = vec3(1.0, 0.32941176, 0.18039216);
 const vec2 CUTOUT_ENTER = vec2(0.025, 0.17);
 const vec2 CUTOUT_SHIFT = vec2(0.32, 0.44);
@@ -1104,7 +1104,7 @@ void main() {
     frag = studio_over(result, texture(u_tex_new, v_uv), studio_ease(studio_span(t, CUTOUT_END)));
 }
 )glsl"},
-{"crop-relay", 2500, kStudioPrelude, R"glsl(const vec2 RELAY_ENTER = vec2(0.04, 0.27);
+{"crop-relay", 2400, kStudioPrelude, R"glsl(const vec2 RELAY_ENTER = vec2(0.04, 0.27);
 const vec2 RELAY_REFRAME = vec2(0.36, 0.5);
 const vec2 RELAY_BREATH = vec2(0.55, 0.68);
 const vec2 RELAY_RELEASE = vec2(0.73, 0.97);
@@ -1173,7 +1173,7 @@ void main() {
     frag = result;
 }
 )glsl"},
-{"paper-heart", 2500, kStudioPrelude, R"glsl(const vec2 HEART_RISE = vec2(0.02, 0.22);
+{"paper-heart", 2400, kStudioPrelude, R"glsl(const vec2 HEART_RISE = vec2(0.02, 0.22);
 const vec2 HEART_EXPAND = vec2(0.47, 0.94);
 const vec2 HEART_GROW = vec2(0.1, 0.48);
 const vec2 HEART_DRIFT = vec2(0.12, 0.48);
@@ -1331,7 +1331,7 @@ void main() {
     frag = studio_over(result, texture(u_tex_new, v_uv), studio_ease(studio_span(t, HEART_END)));
 }
 )glsl"},
-{"slat-turn", 3400, kWorldPrelude, R"glsl(const int SLAT_COUNT = 12;
+{"slat-turn", 2600, kWorldPrelude, R"glsl(const int SLAT_COUNT = 12;
 const float SLAT_DEPTH = 0.045;
 const float SLAT_FACE_GAP = 0.001;
 const float SLAT_FACE_OFFSET = SLAT_DEPTH * 0.5 + SLAT_FACE_GAP;
@@ -1419,7 +1419,7 @@ void main() {
     frag = vec4(color, 1.0);
 }
 )glsl"},
-{"sunlit-arcade", 3100, kWorldPrelude, R"glsl(const float ARCADE_GAP = 5.0;
+{"sunlit-arcade", 2600, kWorldPrelude, R"glsl(const float ARCADE_GAP = 5.0;
 const vec3 ARCADE_CAMERA_SWAY = vec3(0.25, 1.7, -0.035);
 const vec3 ARCADE_FLOOR_CENTER = vec3(0.0, -3.3, -10.0);
 const vec3 ARCADE_FLOOR_SIZE = vec3(50.0, 0.25, 60.0);
@@ -1527,7 +1527,7 @@ void main() {
 };
 
 struct Sand { const char* name; int style; };
-inline constexpr int kSandMinMs = 4000;
+inline constexpr int kSandMinMs = 2600;
 inline constexpr Sand kSands[] = {
     {"sand-bloom", 0},
     {"sand-maelstrom", 4},
@@ -1984,5 +1984,26 @@ inline std::string sandVertex() {
     return std::string("#version 300 es\nprecision highp float;\nprecision highp int;\nuniform float u_progress;\nuniform vec2 u_res;\nuniform int u_style;\n"
                        "out vec2 v_uv;\nout float v_alpha;\nout float v_bright;\nout float v_mix;\n") + kSandVertex;
 }
+
+// The same grains for a compute shader, which writes them as pixels: millions of tiny points keep a small graphics card (8 blending units, memory shared with
+// the processor) busy two to four times as long. `vertex` is their vertex shader, `colour` a vec4 made of what it puts out; alpha is the share of them that shows.
+inline std::string grainCompute(std::string vertex, const char* colour) {
+    const auto swap = [&](std::string_view from, std::string_view to) {
+        for (size_t at = vertex.find(from); at != std::string::npos; at = vertex.find(from, at + to.size())) vertex.replace(at, from.size(), to);
+    };
+    swap("#version 300 es\n", "#version 310 es\nlayout(local_size_x = 64) in;\nlayout(rgba8, binding = 0) writeonly uniform highp image2D u_canvas;\nuniform highp int u_first;\n");
+    swap("precision highp int;\n", "precision highp int;\nint grain_;\nvec4 place_;\nfloat size_;\n");
+    swap("\nout ", "\n");
+    swap("gl_VertexID", "grain_");
+    swap("gl_Position", "place_");
+    swap("gl_PointSize", "size_");
+    swap("void main()", "void grain()");
+    return vertex + "\nvoid main() {\n    grain_ = u_first + int(gl_GlobalInvocationID.x);\n    grain();\n    if (abs(place_.x) > 1.0 || abs(place_.y) > 1.0) return;\n"
+           "    vec4 colour = " + colour + ";\n    vec2 any = fract(vec2(grain_ & 4095, grain_ >> 12) * vec2(0.61803399, 0.75487767));\n"
+           "    if (colour.a <= any.x) return;\n    ivec2 at = ivec2((place_.xy * 0.5 + 0.5) * u_res);\n    int wide = int(max(size_, 1.0) + any.y * 0.65);\n"
+           "    for (int y = 0; y < wide; y++) for (int x = 0; x < wide; x++) imageStore(u_canvas, at + ivec2(x, y), vec4(colour.rgb, 1.0));\n}\n";
+}
+inline constexpr const char* kSandColour = "vec4(mix(textureLod(u_tex_old, v_uv, 0.0).rgb, textureLod(u_tex_new, v_uv, 0.0).rgb, clamp(v_mix, 0.0, 1.0)) * v_bright, v_alpha)";
+inline std::string sandCompute() { return grainCompute("#version 300 es\nuniform highp sampler2D u_tex_old;\nuniform highp sampler2D u_tex_new;\n" + sandVertex().substr(16), kSandColour); }
 
 }  // namespace wallpaper

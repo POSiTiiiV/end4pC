@@ -17,7 +17,7 @@ struct CapGeom {
 };
 
 Rect capSel(const Capture& c) { return {c.sx, c.sy, c.sw, c.sh}; }
-bool capBarsShown(const Capture& c) { return c.has && (c.mode == kCapIdle || c.mode == kCapDraw); }
+bool capBarsShown(const Capture& c) { return (c.has || c.record) && (c.mode == kCapIdle || c.mode == kCapDraw); }
 
 CapGeom capGeom(const Capture& c) {
     CapGeom g;
@@ -60,10 +60,11 @@ RecGeom capRecGeom(const Capture& c) {
     RecGeom g;
     const double pad = kCapBarPad, bh = 36, chipW = 44, chipH = 32, startW = 118, sep = 12, gap = 2;
     const double w = 2 * pad + 2 * bh + gap + sep + 4 * chipW + 3 * gap + sep + startW + gap + bh, h = bh + 2 * pad;
-    const double x = std::clamp(c.sx + c.sw / 2 - w / 2, 8.0, std::max(8.0, c.w - w - 8.0));
+    const double x = std::clamp((c.has ? c.sx + c.sw / 2 : c.w / 2.0) - w / 2, 8.0, std::max(8.0, c.w - w - 8.0));
     double y = c.sy + c.sh + 12;
     if (y + h > c.h - 8) y = c.sy - 12 - h;
     if (y < 8) y = std::max(8.0, c.sy + c.sh - h - 12);
+    if (!c.has) y = 92;  // under the hint: the whole screen can be recorded without drawing an area
     g.bar = {x, y, w, h};
     double bx = x + pad;
     g.btn[rDesktop] = {bx, y + pad, bh, bh};
@@ -465,6 +466,8 @@ void drawCapture(App& app) {
             cairo_fill(cr);
             text(label, "Sans Bold 10", bx + 11, by + 6, app.color("on_surface"));
         }
+    }
+    {
         if (c.record && capBarsShown(c)) {
             const RecGeom g = capRecGeom(c);
             roundedRect(cr, g.bar.x + 1, g.bar.y + 3, g.bar.w, g.bar.h, g.bar.h / 2);
