@@ -359,7 +359,7 @@ struct Config {
     std::string barClock = "outline";
     int clockDate = 1;
     int templateGtk = 1, templateKde = 1;
-    int templateKitty = 1, templateFoot = 0, templateZen = 0, templateDiscord = 1;
+    int templateKitty = 1, templateFoot = 0, templateZen = 0, templateDiscord = 1, templateSpotify = 1;
     int batteryPercent = 1;
     int workspaceApps = 0;
     int volumeMax = 100;

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Templates: the shell's palette written for other programs (kitty, foot, gtk, kde, zen, discord).
+"""Templates: the shell's palette written for other programs (kitty, foot, gtk, kde, zen, discord, spotify).
 
   templates.py            writes every template that is switched on in Settings -> Appearance -> Templates
-  templates.py kitty      writes that one (kitty, foot, gtk, kde, zen or discord), whatever the switch says
+  templates.py kitty      writes that one (kitty, foot, gtk, kde, zen, discord or spotify), whatever the switch says
   templates.py --all      writes all of them (a dots installer can call this once the palette exists)
   templates.py --manifest prints, as JSON, every template: its config switch, the files it writes and what else it touches
 
@@ -13,11 +13,13 @@ Each template is one function in TEMPLATES, switched on by a `template<Name>` ke
 TEMPLATES, and add its switch to the Templates chip of the Settings (src/settings.cpp). The palette comes from the colors.json the shell
 generates (~/.local/state/end4pC/generated/colors.json), so every template follows the wallpaper, the mode and the themes.
 """
+import configparser
 import json
 import math
 import os
 import pwd
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -603,6 +605,38 @@ def apply_discord(p, dark, theme=""):
             os.replace(d + "/end4pC.css.tmp", d + "/end4pC.css")
 
 
+# ---------------------------------------------------------------- spotify
+
+SPICETIFY = CONFIG + "/spicetify"
+
+
+def apply_spotify(p, dark, theme=""):
+    """Spotify patched with spicetify: a colour scheme named end4pC in the theme it uses. Once that scheme is chosen (`spicetify config color_scheme end4pC
+    extensions end4pC.js`, then `spicetify apply`), Spotify has every new colour at once, also while it is open: the extension looks at its colours file."""
+    ini = configparser.ConfigParser(interpolation=None, strict=False)
+    try:
+        ini.read(SPICETIFY + "/config-xpui.ini", encoding="utf-8")
+        with open("%s/Themes/%s/color.ini" % (SPICETIFY, ini["Setting"]["current_theme"]), encoding="utf-8") as f:
+            old = f.read()
+    except (OSError, KeyError, configparser.Error):
+        return
+    colours = {"text": "on_surface", "subtext": "on_surface_variant", "main": "background", "main-elevated": "surface_container", "sidebar": "background",
+               "player": "surface_container_low", "card": "surface_container", "highlight": "surface_container_high", "highlight-elevated": "surface_container_high",
+               "shadow": "surface_container_lowest", "selected-row": "on_surface", "button": "primary", "button-active": "primary", "button-disabled": "outline",
+               "tab-active": "surface_container_highest", "misc": "outline", "accent": "primary", "accent-active": "primary", "accent-inactive": "surface_container",
+               "banner": "primary", "border-active": "primary", "border-inactive": "outline_variant", "header": "outline", "notification": "primary",
+               "notification-error": "error"}
+    section = "[end4pC]\n" + "".join("%-18s = %s\n" % (k, p[v].lstrip("#")) for k, v in colours.items())
+    rest = re.sub(r"(?ms)^\[end4pC\]\n.*?(?=^\[|\Z)", "", old).rstrip("\n")
+    with open("%s/Themes/%s/color.ini" % (SPICETIFY, ini["Setting"]["current_theme"]), "w", encoding="utf-8") as f:
+        f.write(rest + "\n\n" + section)
+    os.makedirs(SPICETIFY + "/Extensions", exist_ok=True)
+    shutil.copyfile(os.path.join(os.path.dirname(os.path.abspath(__file__)), "spotify", "end4pC.js"), SPICETIFY + "/Extensions/end4pC.js")
+    program = shutil.which("spicetify") or HOME + "/.spicetify/spicetify"
+    if REAL and ini["Setting"].get("color_scheme") == "end4pC" and os.access(program, os.X_OK):
+        subprocess.run([program, "-n", "-q", "refresh"], capture_output=True)
+
+
 MANIFEST = {
     "kitty": {"switch": "templateKitty", "writes": [KITTY_THEME, KITTY_SEQUENCES], "touches": [KITTY_CONF + " (one include line, if missing)", "running kitty windows"]},
     "foot": {"switch": "templateFoot", "writes": [FOOT_CONF], "touches": ["its include= line pointed at foot's shipped theme for the shell's theme (in " + FOOT_THEMES + "; the old file kept once as .end4pC-backup)", "running foot windows"]},
@@ -610,8 +644,9 @@ MANIFEST = {
     "kde": {"switch": "templateKde", "writes": [KDE_SCHEME_DIR + "/" + KDE_NAME + ".colors", KDE_SCHEME_DIR + "/" + KDE_NAME + "2.colors (they alternate)"], "touches": ["plasma-apply-colorscheme " + KDE_NAME + " / " + KDE_NAME + "2"]},
     "zen": {"switch": "templateZen", "writes": ["<profile>/chrome/zen-themes/end4pc/", "<profile>/chrome/end4pC-web.css, end4pC-sites.css"], "touches": ["<profile>/zen-themes.json and chrome/zen-themes.css (one entry each, the other mods stay)"]},
     "discord": {"switch": "templateDiscord", "default": 1, "writes": [d + "/end4pC.css" for d in DISCORD_DIRS], "touches": []},
+    "spotify": {"switch": "templateSpotify", "default": 1, "writes": [SPICETIFY + "/Extensions/end4pC.js"], "touches": [SPICETIFY + "/Themes/<theme>/color.ini (one section)", "spicetify refresh, when its color_scheme is end4pC"]},
 }
-TEMPLATES = {"kitty": apply_kitty, "foot": apply_foot, "gtk": apply_gtk, "kde": apply_kde, "zen": apply_zen, "discord": apply_discord}
+TEMPLATES = {"kitty": apply_kitty, "foot": apply_foot, "gtk": apply_gtk, "kde": apply_kde, "zen": apply_zen, "discord": apply_discord, "spotify": apply_spotify}
 
 
 

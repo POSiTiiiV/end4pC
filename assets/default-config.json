@@ -157,6 +157,7 @@
   "templateFoot": 1,
   "templateZen": 1,
   "templateDiscord": 1,
+  "templateSpotify": 1,
   "barClock": "m3",
   "fontFamily": "Google Sans Flex",
   "widgetStyles": "activewindow=m3,keyboard=m3,network=m3,settings=m3,aiusage=m3,quickactions=m3,power=m3,tools=m3,launcher=m3,weather=m3,updates=m3,volume=m3,bluetooth=m3,drives=m3,privacy=m3,avatar=m3,battery=m3,notifications=m3,media=m3,visualizer=m3",
