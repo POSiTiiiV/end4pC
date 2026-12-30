@@ -493,13 +493,10 @@ std::vector<Page> makePages() {
         {Choice, "barStyle", "Style", "Shape of the bar.", {{"panel", "Panel"}, {"float", "Float"}, {"island", "Island"}, {"hug", "Hug"}, {"notch", "Notch"}, {"split", "Split hug"}}},
         {Slider, "notchWidth", "Notch width", "How wide the Notch bar is, as a share of the screen. 0 makes it only as wide as its widgets need.", {}, 0, 100, 1, "%"},
         {Slider, "islandRounding", "Island rounding", "How round the corners of each island are, as a share of its height. 50 makes them fully round.", {}, 0, 50, 1, "%"},
-        {Toggle, "dynamicIsland", "Dynamic island", "A small island in the middle of the bar that replaces the avatar, the clock and the media widget: the avatar and the time, or the cover and a visualizer while music plays. Island and Split hug bars only.", {}},
         {Choice, "groupStyle", "Group style", "How the widgets sit on the bar. Free: each widget has its own look, as you set it in Widgets. The others put every widget on a cell of the bar (Pills: one chain per zone; Separated: a pill each; Transparent: no cells). Their widgets use a look without frame, and the look can not be changed from the popups of the bar, except in Separated: there you can pick any look from them.", {{"free", "Free"}, {"transparent", "Transparent"}, {"pills", "Pills"}, {"separated", "Separated"}}},
         {Swatch, "groupColor", "Group color", "The color of the cells.", {{"surface", "Layer 0"}, {"surface_container_low", "Layer 1"}, {"surface_container", "Layer 2"}, {"surface_container_high", "Surface container high"}, {"surface_container_highest", "Surface container highest"}, {"primary_container", "Primary container"}, {"secondary_container", "Secondary container"}, {"tertiary_container", "Tertiary container"}}},
         {Text, "groupColor", "Custom group color", "Or type your own color, like #1e1e2e, and press Enter. Type - for the default."},
         {Action, "groupLooksReset", "Widget looks", "Back to the looks the Separated style gives the widgets, undoing the ones picked from their popups in the bar.", {}, 0, 100, 1, "Reset"},
-        {Toggle, "islandClick", "Expand island on click", "The island opens when you click it instead of when the pointer rests on it.", {}},
-        {Choice, "islandLyrics", "Text in the island", "What the closed island shows while music plays. Lyrics: the line that is sung, looked up at the lyrics source of Services. Scrolling title: moves only when it is too long to fit.", {{"1", "Lyrics"}, {"2", "Title and artist"}, {"3", "Scrolling title"}, {"0", "Nothing"}}},
         {Choice, "barScreens", "Bar on screens", "Which screens get the bar. The other ones keep their wallpaper but have no bar.", {}},
         {Toggle, "barShadow", "Bar shadow", "A soft shadow under the bar, in every style. With the bar background off, the widgets keep their own shadow.", {}},
         {Toggle, "barBackground", "Bar background", "Turn it off to hide the bar's background: only the widgets stay, floating over the desktop.", {}},
@@ -508,6 +505,11 @@ std::vector<Page> makePages() {
         {Toggle, "barFollowsFrame", "Bar uses the frame color", "Paints the bar in the frame's color (solid), so the bar and the frame look like one piece.", {}},
         {Choice, "fakeRounding", "Rounded screen corners", "Black corners that make the screen look rounded. With the frame on, they sit inside it.", {{"0", "No"}, {"1", "Yes"}, {"2", "When not fullscreen"}}},
         {Slider, "fakeRoundingSize", "Corner size", "The radius of those corners. 0 uses the same as your windows.", {}, 0, 48, 2, "px"},
+        {Toggle, "dynamicIsland", "Dynamic island", "A small island (the notch) in the middle of the bar that replaces the avatar, the clock and the media widget: the avatar and the time, or the cover and a visualizer while music plays. Island and Split hug bars only.", {}},
+        {Choice, "islandView", "While music plays", "What the closed island shows: the song with its cover and sound bars, or still the avatar and the time. A middle click on the island switches it too.", {{"media", "Song"}, {"clock", "Clock"}}},
+        {Choice, "islandLyrics", "Text in the island", "What the closed island shows while music plays. Lyrics: the line that is sung. Scrolling title: moves only when it is too long to fit.", {{"1", "Lyrics"}, {"2", "Title and artist"}, {"3", "Scrolling title"}, {"0", "Nothing"}}},
+        {Choice, "lyricsProvider", "Lyrics source", "Where synced lyrics come from. Auto tries every free source in turn and keeps the first answer.", {{"auto", "Auto"}, {"lrclib", "LRCLIB"}, {"betterlyrics", "BetterLyrics"}, {"netease", "NetEase"}, {"kugou", "KuGou"}}},
+        {Toggle, "islandClick", "Expand island on click", "The island opens when you click it instead of when the pointer rests on it.", {}},
         {Choice, "layoutFor", "Layout of", "The horizontal bars (top, bottom) and the vertical ones (left, right) each have their own widgets. Pick which one you edit.", {{"h", "Horizontal bar"}, {"v", "Vertical bar"}}},
         {Slider, "barSpacing", "Spacing", "The space between the widgets of the bar. 4 px by default.", {}, 0, 24, 1, "px"},
         {Slider, "groupSpacing", "Spacing", "The space between the cells of the bar. 2 px by default.", {}, 2, 6, 1, "px"},
@@ -830,7 +832,7 @@ std::vector<Page> makePages() {
             for (const WidgetStyleSet& w : widgetStyleSets())  // (their looks come with the bar in use: loadLooks; workspaces and resources have a row of their own)
                 if (std::string(w.mod) != "workspaces" && std::string(w.mod) != "resources") looks.push_back({Split, std::string("look:") + w.mod, w.title, "Pick a look for this widget"});
             pg.rows.insert(std::find_if(pg.rows.begin(), pg.rows.end(), [](const Row& r) { return r.key == "dividerStyle"; }), looks.begin(), looks.end());
-            sections(pg, {{"barPosition", "Position & Style"}, {"layoutFor", "Widgets"}, {"look:clock", "Widget looks"}, {"workspaceStyle", "Workspaces"}, {"networkAlways", "Network"}, {"mediaHorizontalStyle", "Player"}, {"notificationPanelPosition", "Notifications"}, {"privacyAlways", "Privacy"}, {"quick:picker", "Quick actions"}, {"trayPinDefault", "Tray"}, {"batteryPercent", "Battery"}, {"resCpu", "Resources"}, {"aiClaude", "AI usage"}});
+            sections(pg, {{"barPosition", "Position & Style"}, {"dynamicIsland", "Dynamic island"}, {"layoutFor", "Widgets"}, {"look:clock", "Widget looks"}, {"workspaceStyle", "Workspaces"}, {"networkAlways", "Network"}, {"mediaHorizontalStyle", "Player widget"}, {"notificationPanelPosition", "Notifications"}, {"privacyAlways", "Privacy"}, {"quick:picker", "Quick actions"}, {"trayPinDefault", "Tray"}, {"batteryPercent", "Battery"}, {"resCpu", "Resources"}, {"aiClaude", "AI usage"}});
         }
         else if (pg.name == "Hyprland") sections(pg, {{"mon:map", "Displays"}, {"hypr:general:layout", "Layout"}, {"hypr:input:kb_layout", "Keyboard"}, {"hypr:input:sensitivity", "Mouse"}, {"hypr:input:touchpad:natural_scroll", "Touchpad"}, {"idle:lock", "Idle"}, {"hypr:decoration:rounding", "Look"}, {"hypr:general:col:active_border", "Borders"}, {"hypr:animations:enabled", "Animations"}, {"hypr:general:resize_on_border", "Windows"}, {"hypr:misc:focus_on_activate", "Misc"}, {"rule:add", "Rules"}});
         else if (pg.name == "Niri") sections(pg, {{"niri:gaps", "Layout"}, {"niri:radius", "Windows"}, {"niri:follow", "Behavior"}, {"niri:repeatDelay", "Input"}, {"niriReset", "Reset"}});
@@ -1133,6 +1135,7 @@ void loadConfig() {
     g.val.insert({"barShadow", "0"});
     g.val.insert({"dynamicIsland", "0"});
     g.val.insert({"islandClick", "0"});
+    g.val.insert({"islandView", "media"});
     g.val.insert({"islandLyrics", "1"});
     g.val.insert({"groupStyle", "free"});
     g.val.insert({"groupSpacing", "2"});
@@ -3666,7 +3669,10 @@ bool rowAvailable(const Row& r) {
     if (r.key == "notchWidth") return g.val["barStyle"] == "notch";
     if (r.key == "groupStyle") return g.val["barPosition"] == "top" || g.val["barPosition"] == "bottom";
     if (r.key == "groupColor") return (g.val["barPosition"] == "top" || g.val["barPosition"] == "bottom") && g.val["groupStyle"] != "free" && g.val["groupStyle"] != "transparent";
-    if (r.key == "islandClick" || r.key == "islandLyrics") return g.val["dynamicIsland"] == "1" && (g.val["barStyle"] == "island" || g.val["barStyle"] == "split");
+    if (r.key == "islandClick" || r.key == "islandView" || r.key == "islandLyrics" || (r.key == "lyricsProvider" && r.section == "Dynamic island"))
+        return g.val["dynamicIsland"] == "1" && (g.val["barStyle"] == "island" || g.val["barStyle"] == "split") &&
+               ((r.key != "islandLyrics" && r.key != "lyricsProvider") || g.val["islandView"] == "media") && (r.key != "lyricsProvider" || g.val["islandLyrics"] == "1");
+    if (r.key == "mediaHorizontalStyle" || r.key == "mediaAlways" || r.key == "mediaMuteBadge" || r.key == "mediaClickPopupPosition") return moduleUsed("media");
     if (r.key == "dynamicIsland") return g.val["barStyle"] == "island" || g.val["barStyle"] == "split";
     if (r.key == "islandRounding") return g.val["barStyle"] == "island";
     if (r.key == "iconStyle") return g.val["materialIcons"] != "1";

@@ -29,7 +29,7 @@ struct Fold {
 const char* sectionIcon(const std::string& page, const std::string& name) {
     static const std::map<std::string, const char*> icons = {
         {"Colors", "palette"}, {"Font & Icons", "text-field"}, {"Themes", "pipette"}, {"Presets", "magic-stick-3"}, {"Templates", "code-square"},
-        {"Position & Style", "tuning-2"}, {"Widgets", "widget"}, {"Widget looks", "star"}, {"Workspaces", "layers"}, {"Network", "wi-fi-router"}, {"Player", "music-note"},
+        {"Position & Style", "tuning-2"}, {"Widgets", "widget"}, {"Widget looks", "star"}, {"Workspaces", "layers"}, {"Network", "wi-fi-router"}, {"Dynamic island", "music-notes"}, {"Player widget", "music-note"},
         {"Notifications", "bell"}, {"Privacy", "shield-keyhole"}, {"Quick actions", "bolt"}, {"Tray", "archive-down"}, {"Battery", "battery-half"}, {"Resources", "cpu"}, {"AI usage", "stars"},
         {"Animations", "playback-speed"}, {"Rendering", "monitor"}, {"Hot Corners", "maximize-square-2"}, {"Control center", "widget-2"}, {"Lock screen", "lock"}, {"Login screen", "login"}, {"Dock", "smartphone-2"}, {"OSD", "volume-loud"},
         {"Overview", "eye"}, {"Window switcher", "copy"}, {"Accessibility", "eye-scan"},
