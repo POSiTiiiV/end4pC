@@ -22,3 +22,13 @@
   --color-border-base: var(--end4pc-outline-variant) !important;
   --color-border-input: var(--end4pc-outline) !important;
 }
+/* Colours that no variable controls, so an open page keeps those of the mode it was loaded in. */
+.tw-input, nav .tw-title {
+  color: var(--end4pc-fg) !important;
+}
+.tw-input::placeholder {
+  color: var(--end4pc-fg-muted) !important;
+}
+.vertical-selector__title--big {
+  color: var(--end4pc-on-primary-container) !important;
+}

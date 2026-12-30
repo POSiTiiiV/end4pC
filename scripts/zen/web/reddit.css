@@ -119,3 +119,7 @@ faceplate-search-input {
   --background-color: var(--end4pc-surface-2) !important;
   --scrollbar-background: var(--end4pc-surface-2) !important;
 }
+/* The word "reddit" beside the logo keeps the colour of the mode the page was loaded in. */
+header svg.h-\[22px\], header svg.h-\[22px\] path {
+  fill: var(--end4pc-fg) !important;
+}

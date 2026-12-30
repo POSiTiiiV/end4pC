@@ -46,21 +46,45 @@ ytd-guide-entry-renderer[active] tp-yt-paper-item {
 .ytProgressBarLineProgressBarPlayed {
   background: var(--end4pc-primary) !important;
 }
+ytd-expandable-metadata-renderer, ytd-expandable-metadata-renderer div {
+  background: var(--end4pc-surface-2) !important;
+}
+input::placeholder {
+  color: var(--end4pc-fg-muted) !important;
+}
 /* when-light */
 /* The glow around the video, which YouTube only has in its dark theme, is a black box on a light page. */
 #cinematics-container, #cinematic-container {
   display: none !important;
 }
-/* A light end4pC theme with YouTube set to its dark theme: its text colours
+/* A light end4pC theme with YouTube in its dark theme: its text colours
    are build-specific variables, so text follows the theme. Thumbnails and the
    player keep white text on their dark overlays. */
 html[dark] body, html[dark] body :not(svg, svg *) {
   color: var(--end4pc-fg) !important;
 }
-html[dark] :is(#movie_player, ytd-thumbnail, yt-thumbnail-view-model, .ytThumbnailViewModelHost) * {
+html[dark] :is(#movie_player, ytd-thumbnail, yt-thumbnail-view-model, .ytThumbnailViewModelHost, .ytBadgeShapeThumbnailBadge) * {
   color: #fff !important;
 }
-html[dark] .ytChipShapeActive,
-html[dark] #subscribe-button .yt-spec-button-shape-next--filled.yt-spec-button-shape-next--mono {
+html[dark] :is(.ytBadgeShapeThumbnailSpecial, #movie_player .none) * {
+  color: #0f0f0f !important;
+}
+html[dark] :is(.ytChipShapeActive, #subscribe-button .yt-spec-button-shape-next--filled.yt-spec-button-shape-next--mono),
+html[dark] :is(.ytChipShapeActive, #subscribe-button .yt-spec-button-shape-next--filled.yt-spec-button-shape-next--mono) * {
+  color: var(--end4pc-on-primary) !important;
+}
+/* when-dark */
+/* The other way round: YouTube only looks at dark or light when a page loads, so the tabs that were open keep its light theme. */
+html:not([dark]) body, html:not([dark]) body :not(svg, svg *) {
+  color: var(--end4pc-fg) !important;
+}
+html:not([dark]) :is(#movie_player, ytd-thumbnail, yt-thumbnail-view-model, .ytThumbnailViewModelHost, .ytBadgeShapeThumbnailBadge) * {
+  color: #fff !important;
+}
+html:not([dark]) :is(.ytBadgeShapeThumbnailSpecial, #movie_player .none) * {
+  color: #0f0f0f !important;
+}
+html:not([dark]) :is(.ytChipShapeActive, #subscribe-button .yt-spec-button-shape-next--filled.yt-spec-button-shape-next--mono),
+html:not([dark]) :is(.ytChipShapeActive, #subscribe-button .yt-spec-button-shape-next--filled.yt-spec-button-shape-next--mono) * {
   color: var(--end4pc-on-primary) !important;
 }
