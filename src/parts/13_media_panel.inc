@@ -1063,6 +1063,14 @@ pid_t mediaSend(App& app, std::initializer_list<const char*> args) {
     return pid;
 }
 
+// The player on show is paused and shown nowhere any more, also not on the lock screen, until it plays again.
+void musicShow(App& app, const std::string& line);  // (main.cpp)
+void mediaClear(App& app) {
+    if (app.musicPlayer.empty()) return;
+    if (app.musicStatus == "Playing") mediaSend(app, {"pause"});
+    musicShow(app, app.musicPick.clear(app.musicPlayer));
+}
+
 void mediaDialAt(App& app, double lx, double ly) {
     MediaPanel& M = app.media;
     const double dx = lx - (M.rArt.x + M.rArt.w / 2), dy = ly - (M.rArt.y + M.rArt.h / 2);

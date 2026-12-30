@@ -470,6 +470,7 @@ void handleClient(App& app, int listenFd) {
         const std::string a = cmd.size() > 6 ? cmd.substr(6) : "toggle";
         const bool control = a == "play-pause" || a == "next" || a == "previous" || a == "stop";  // (the media keys)
         if (control) mediaSend(app, {a.c_str()});
+        else if (a == "clear") mediaClear(app);
         else if (a == "open") openMediaPanel(app);
         else if (a == "close") retractMediaPanel(app);
         else toggleMediaPanel(app);

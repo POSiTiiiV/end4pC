@@ -116,6 +116,28 @@ void testPlayerChoice() {
     CHECK(feed("1", "", "", phone + "\tPlaying\t\tC\tOn the phone", 60s) == phone);  // something else, only there
     CHECK(p.choose("spotify", t0 + 61s).starts_with("spotify\t") && p.choose(phone, t0 + 62s).starts_with(phone));
     CHECK(p.gone(phone).starts_with("spotify\t"));
+
+    // Cleared by hand: gone, with the browser's own player of the same video, until it plays again; also for the next shell and the lock screen.
+    const std::string file = (std::filesystem::temp_directory_path() / ("cleared-" + std::to_string(getpid()))).string();
+    p = {};
+    p.remember(file);
+    CHECK(feed("1", "", "", "spotify\tPaused\t\tA\tSong", 70s) == "spotify");
+    CHECK(feed("1", "42", "https://github.com/x", bridge + "\tPlaying\t\t\tVideo", 71s) == bridge);
+    feed("1", "", "", "firefox.instance_1_8\tPlaying\t\t\tVideo - Zen", 71s);
+    CHECK(p.clear(bridge).starts_with("spotify\t") && p.names() == std::vector<std::string>{"spotify"});
+    CHECK(feed("1", "42", "https://github.com/x", bridge + "\tPlaying\t\t\tVideo", 72s) == "spotify");  // (a last line before the pause)
+    CHECK(feed("1", "42", "https://github.com/x", bridge + "\tPaused\t\t\tVideo", 73s) == "spotify");
+    CHECK(feed("1", "", "", "firefox.instance_1_8\tPaused\t\t\tVideo - Zen", 73s) == "spotify");
+    p.gone(bridge);
+    CHECK(p.names() == std::vector<std::string>{"spotify"});
+    CHECK(p.clear("spotify").empty() && p.names().empty());
+    CHECK(mediaplayer::readCleared(file) == (std::set<std::string>{bridge, "firefox.instance_1_8", "spotify"}));
+    p = {};
+    p.remember(file);
+    CHECK(feed("1", "42", "https://github.com/x", bridge + "\tPaused\t\t\tOther tab", 80s).empty());
+    CHECK(feed("1", "42", "https://github.com/x", bridge + "\tPlaying\t\t\tOther tab", 81s) == bridge);
+    CHECK(mediaplayer::readCleared(file) == (std::set<std::string>{"firefox.instance_1_8", "spotify"}));
+    std::filesystem::remove(file);
 }
 
 int main(int argc, char** argv) {

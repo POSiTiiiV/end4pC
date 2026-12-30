@@ -1,7 +1,7 @@
 // Dashboard > Media: the player that counts, in one of three looks (a record, a cassette, the cover), with its synced lyrics and the visualizer.
 constexpr double kDmW = 824, kDmH = 392, kDmLeft = 344, kDmX = 368, kDmRight = kDmW - kDmX, kDmArt = 256, kDmArtX = (kDmLeft - kDmArt) / 2, kDmArtY = 60;
 constexpr int kDmBars = 24;
-enum DmId { DmPrev = 1, DmPlay, DmNext, DmShuffle, DmLoop, DmSeek, DmVol, DmLook = 10, DmPlayer = 20, DmLine = 1000 };
+enum DmId { DmPrev = 1, DmPlay, DmNext, DmShuffle, DmLoop, DmSeek, DmVol, DmClear, DmLook = 10, DmPlayer = 20, DmLine = 1000 };
 enum DmLookId { DmVinyl, DmCassette, DmCover };
 constexpr struct { const char *id, *icon, *name; } kDmLooks[3] = {{"vinyl", "vinyl-record", "Vinyl"}, {"cassette", "cassette", "Cassette"}, {"cover", "gallery", "Cover"}};
 
@@ -411,8 +411,13 @@ void dashMediaPaint(DashCtx& X) {
     }
 
     const auto names = app.musicPick.names();
+    const std::string clear = i18n::tr("Clear");
+    const double cw = clkTextWidth(X.L, clear, 13, true) + 44, cx = kDmX + kDmRight - cw;
+    homeButton(X, DmClear, "", cx, 0, cw, 32, 1, homeSoft(app), app.color("on_surface"), 11);
+    drawIcon(X.cr, "close", cx + 12, 8, 16, app.color("on_surface_variant"));
+    X.text(clear, 13, true, cx + 32, 16, "on_surface");
     x = kDmX;
-    const double room = names.size() > 1 ? (kDmRight - (std::min<size_t>(names.size(), 4) - 1) * 6.0) / std::min<size_t>(names.size(), 4) : kDmRight;
+    const double across = kDmRight - cw - 12, room = names.size() > 1 ? (across - (std::min<size_t>(names.size(), 4) - 1) * 6.0) / std::min<size_t>(names.size(), 4) : across;
     for (size_t i = 0; i < std::min<size_t>(std::max<size_t>(names.size(), 1), 4); i++) {  // (four fit)
         const std::string& id = names.empty() ? app.musicPlayer : names[i];
         const bool on = id == app.musicPlayer;
@@ -478,6 +483,7 @@ void dashMediaClick(App& app, int id, double, double, uint32_t button) {
     if (id == DmPrev) mediaSend(app, {"previous"});
     else if (id == DmNext) mediaSend(app, {"next"});
     else if (id == DmPlay) dashPlayPause(app);
+    else if (id == DmClear) mediaClear(app);
     else if (id == DmShuffle && S.modes.shuffle) { S.modes.shuffle = !*S.modes.shuffle; mediaSend(app, {"shuffle", *S.modes.shuffle ? "on" : "off"}); }
     else if (id == DmLoop) { S.modes.loop = S.modes.loop == "None" ? "Playlist" : S.modes.loop == "Playlist" ? "Track" : "None"; mediaSend(app, {"loop", S.modes.loop.c_str()}); }
     else if (id >= DmLine) { if (const size_t i = static_cast<size_t>(id - DmLine); i < S.lines.size()) dmSeekTo(app, S.lines[i].time, true); }

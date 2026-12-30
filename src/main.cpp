@@ -334,13 +334,15 @@ int runUpdate(int argc, char** argv) {
     return 1;
 }
 
+namespace {
 // The player that counts now (a line for parseMusicLine, empty: none).
-static void musicShow(App& app, const std::string& line) {
+void musicShow(App& app, const std::string& line) {
     if (!parseMusicLine(app, line)) return;
     syncCava(app);
     drawAll(app);
     if (app.ic.open()) drawIslandCard(app);
     if (app.cfg.dockMedia && app.dock.open() && app.dock.configured) dockMediaChanged(app);
+}
 }
 
 int main(int argc, char** argv) {
@@ -552,6 +554,7 @@ int main(int argc, char** argv) {
     }
     app.musicFd = startMusicWatcher(&app.musicPid);
     app.musicPick.preferred = app.cfg.preferredPlayer;
+    app.musicPick.remember(mediaplayer::clearedFile());
     app.watchedPlayer = app.cfg.preferredPlayer;
     std::string musicPending;
     refreshActiveWorkspace(app);
@@ -1172,7 +1175,7 @@ int main(int argc, char** argv) {
                 close(app.musicFd);
                 app.musicFd = -1;
                 fds[7].fd = -1;
-                app.musicPick = {};
+                app.musicPick.restart();
                 musicShow(app, "");
             } else if (n > 0) {
                 musicPending.append(buf, n);

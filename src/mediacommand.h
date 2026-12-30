@@ -55,7 +55,7 @@ inline bool command(const std::string& instance, std::initializer_list<const cha
     const std::string verb = *args.begin();
     if (args.size() == 1) {
         const char* method = verb == "play-pause" ? "PlayPause" : verb == "next" ? "Next" :
-                             verb == "previous" ? "Previous" : verb == "stop" ? "Stop" : nullptr;
+                             verb == "previous" ? "Previous" : verb == "stop" ? "Stop" : verb == "pause" ? "Pause" : nullptr;
         return method && sd_bus_call_method(bus.get(), owner, path, iface, method, nullptr, nullptr, "") >= 0;
     }
     if (args.size() != 2) return false;

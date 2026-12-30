@@ -62,6 +62,7 @@
 #undef namespace
 #include "hidpi.h"
 #include "monitor_wallpapers.h"
+#include "mediaplayer.h"
 
 namespace {
 
@@ -920,6 +921,7 @@ void playerPoll() {
         pclose(f);
     }
     Now best;
+    const auto cleared = mediaplayer::readCleared(mediaplayer::clearedFile());
     std::istringstream in(out);
     std::string line;
     while (std::getline(in, line)) {
@@ -933,7 +935,7 @@ void playerPoll() {
         }
         if (f.size() < 5) continue;
         f.push_back(line.substr(p));
-        if (f[0] != "Playing" && f[0] != "Paused") continue;
+        if ((f[0] != "Playing" && f[0] != "Paused") || cleared.count(f[1])) continue;
         if (best.have && best.status == "Playing") continue;
         if (best.have && f[0] != "Playing") continue;
         best.have = !f[5].empty();

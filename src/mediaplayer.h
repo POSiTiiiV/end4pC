@@ -3,8 +3,10 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <fstream>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -79,6 +81,15 @@ inline const Snapshot* playback(const std::vector<Snapshot>& players, const Snap
     return &metadata;
 }
 
+// The players the user has cleared (Dashboard > Media > Clear), a name per line: the shell and the lock screen show them again when they play again.
+inline std::string clearedFile() { const char* dir = std::getenv("XDG_RUNTIME_DIR"); return dir && *dir ? std::string(dir) + "/end4pC-media-cleared" : ""; }
+inline std::set<std::string> readCleared(const std::string& file) {
+    std::set<std::string> out;
+    std::ifstream in(file);
+    for (std::string name; std::getline(in, name);) out.insert(name);
+    return out;
+}
+
 // Which player the bar shows and the keys control: the one that started playing or was used last, also while it is paused.
 // Fed with the lines of startMusicWatcher(): volume, browser pid and address in front of what parseMusicLine() reads.
 class Picker {
@@ -86,6 +97,8 @@ public:
     using Time = std::chrono::steady_clock::time_point;
     std::string preferred;
 
+    void remember(const std::string& file) { store = file; cleared = readCleared(file); }  // where the cleared ones are kept
+    void restart() { players.clear(); chosen.clear(); began = {}; }  // the watcher starts again
     std::string feed(const std::string& line, Time now) {
         std::string f[5];
         size_t start = 0;
@@ -108,6 +121,7 @@ public:
         const bool active = f[4] == "Playing" && !p.silent;
         if (isNew) p.used = began - std::chrono::hours(1) - std::chrono::milliseconds(players.size());
         if (active && !p.active) {
+            if (cleared.erase(f[3])) save();
             if (chosen != f[3]) chosen.clear();
             p.before = p.used;
             // What plays when the watcher starts comes in one go, the last used first.
@@ -119,9 +133,20 @@ public:
     std::string gone(const std::string& instance) { players.erase(instance); if (chosen == instance) chosen.clear(); return pick(); }
     // Picked by hand: it stays the shown one, also over the preferred player, until it is gone or another one starts to play.
     std::string choose(const std::string& instance, Time now) { chosen = instance; use(instance, now); return pick(); }
+    // Shown nowhere until it starts to play again, with what says the same: the browser's own player, a phone on KDE Connect.
+    std::string clear(const std::string& instance) {
+        const auto it = players.find(instance);
+        if (it == players.end()) return pick();
+        const std::string what = title(it->second);
+        for (const auto& [name, p] : players)
+            if (name == instance || (bridge(instance) && twin(name)) || (!what.empty() && title(p) == what)) cleared.insert(name);
+        if (chosen == instance) chosen.clear();
+        save();
+        return pick();
+    }
     std::vector<std::string> names() const {
         std::vector<std::string> out;
-        for (const auto& [name, p] : players) if (!p.preview && !twin(name)) out.push_back(name);
+        for (const auto& [name, p] : players) if (!p.preview && !twin(name) && !cleared.count(name)) out.push_back(name);
         return out;
     }
     void use(const std::string& instance, Time now) { if (const auto it = players.find(instance); it != players.end()) it->second.used = it->second.before = now; }
@@ -129,8 +154,16 @@ public:
 private:
     struct Player { std::string line, pid; bool active = false, silent = false, preview = false, stopped = false; Time used{}, before{}, since{}; };
     std::map<std::string, Player> players;
-    std::string chosen;
+    std::string chosen, store;
+    std::set<std::string> cleared;
     Time began{};
+
+    void save() const {
+        if (store.empty()) return;
+        std::ofstream out(store, std::ios::trunc);
+        for (const std::string& name : cleared) out << name << '\n';
+    }
+    static std::string title(const Player& p) { return p.line.substr(p.line.rfind('\t') + 1); }
 
     static bool bridge(const std::string& name) { return name.starts_with("plasma-browser-integration"); }
     // The browser's own player of what the extension offers already, with less to show.
@@ -145,7 +178,6 @@ private:
     // A phone on KDE Connect says again, seconds late, what Spotify plays here. Its player counts when it is the only one that plays, something else.
     bool echo(const std::string& name, const Player& phone) const {
         const auto remote = [](const std::string& n) { return n.starts_with("kdeconnect."); };
-        const auto title = [](const Player& p) { return p.line.substr(p.line.rfind('\t') + 1); };
         return remote(name) && std::any_of(players.begin(), players.end(), [&](const auto& other) {
             const Player& p = other.second;
             return !remote(other.first) && !p.silent && !p.stopped && (p.active || !phone.active || title(p) == title(phone));
@@ -155,7 +187,7 @@ private:
         const Player* best = nullptr;
         int bestRank = 0;
         for (const auto& [name, p] : players) {
-            if (p.preview || twin(name) || (name != chosen && echo(name, p))) continue;
+            if (p.preview || twin(name) || cleared.count(name) || (name != chosen && echo(name, p))) continue;
             const int rank = name == chosen ? 5 : p.silent ? 1 : p.stopped ? 2 : !preferred.empty() && (name == preferred || name.starts_with(preferred + ".")) ? 4 : 3;
             if (!best || rank > bestRank || (rank == bestRank && p.used > best->used)) { best = &p; bestRank = rank; }
         }
