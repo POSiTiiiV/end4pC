@@ -16,12 +16,16 @@ make() {
 if [ "$1" = all ]; then
     exec 9> "$2.lock" && flock -n 9 || exit 0
     renice -n 19 $$ > /dev/null; chrt -i -p 0 $$; ionice -c3 -p $$
-    while IFS="$(printf '\t')" read -r from to; do
-        while [ -e "$2" ] && cat /sys/class/power_supply/*/online 2> /dev/null | grep -q . && ! grep -qx 1 /sys/class/power_supply/*/online; do sleep 15; done
-        [ -e "$2" ] || exit 0
-        [ -e "$to" ] || MAGICK_THREAD_LIMIT=1 make "$from" "$to" 9>&- 2> /dev/null
-    done < "$2"
-    rm -f "$2"
+    while [ -e "$2" ]; do  # (again when a new LIST has come meanwhile: a restarted shell writes one, and its own job ends at the lock)
+        cp "$2" "$2.now"
+        while IFS="$(printf '\t')" read -r from to; do
+            while [ -e "$2" ] && cat /sys/class/power_supply/*/online 2> /dev/null | grep -q . && ! grep -qx 1 /sys/class/power_supply/*/online; do sleep 15; done
+            [ -e "$2" ] || break
+            [ -e "$to" ] || MAGICK_THREAD_LIMIT=1 make "$from" "$to" 9>&- 2> /dev/null
+        done < "$2.now"
+        cmp -s "$2" "$2.now" && rm -f "$2"
+    done
+    rm -f "$2.now"
 else
     make "$@"
     echo done
