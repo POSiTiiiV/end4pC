@@ -94,9 +94,9 @@ struct IcLive { bool active = false, dot = false; std::string key, icon, label, 
 IcLive g_icLive;
 std::chrono::steady_clock::time_point g_icLiveUntil{};
 double g_icLiveW = 200;
-double g_dashLiveT = 0;  // 0..1: how far the pill is out under the open dashboard
-std::chrono::steady_clock::time_point g_dashLiveLast{};
-constexpr double kDashLiveGap = 8, kIcLiveMinW = 200, kIcLiveMaxW = 380, kIcLiveIcon = 22, kIcLivePadL = 9, kIcLivePadR = 14, kIcLiveGap = 8;
+double g_liveUnderT = 0;  // 0..1: how far the pill is out under a card that keeps its place (islandBusy)
+std::chrono::steady_clock::time_point g_liveUnderLast{};
+constexpr double kIcLiveUnderGap = 8, kIcLiveMinW = 200, kIcLiveMaxW = 380, kIcLiveIcon = 22, kIcLivePadL = 9, kIcLivePadR = 14, kIcLiveGap = 8;
 
 constexpr int kIcRecStop = 50;
 constexpr double kIcRecH = 64, kIcRecBtn = 44, kIcRecPad = 10;
@@ -139,7 +139,9 @@ const IcPowerGeom& icPowerGeom() {
     g.key = key;
     return g;
 }
-double islandCardW(const App& app) { return g_dash.on ? dashW(app) : g_icPowerMode ? icPowerGeom().w : g_icLive.active ? g_icLiveW : kIcW; }
+// These cards are not replaced by the pill of the volume, the brightness, the microphone...: it comes out under them.
+bool islandBusy(const App& app) { return g_dash.on || g_icPowerMode || islandNotifShown(app); }
+double islandCardW(const App& app) { return g_dash.on ? dashW(app) : g_icPowerMode ? icPowerGeom().w : g_icLive.active && !islandNotifShown(app) ? g_icLiveW : kIcW; }
 double islandCardH(const App& app) { return g_dash.on ? dashH(app) : g_icPowerMode ? kIcPH : islandNotifShown(app) ? g_icNotifH : g_icLive.active ? kBarHeight : islandShowsRec(app) ? kIcRecH : kIcH; }
 std::vector<IcItem> icPowerItems() {
     const IcPowerGeom& g = icPowerGeom();
@@ -751,9 +753,9 @@ void drawIslandCard(App& app) {
     cairo_new_path(cr);
     islandBodyPath(cr, C, r);
     cairo_fill(cr);
-    // The volume, the brightness and so on while the dashboard has the notch: the pill the closed island shows them in slides out from under the dashboard.
-    const double out = g_dash.on ? g_dashLiveT * std::clamp((t - 0.9) / 0.1, 0.0, 1.0) : 0, away = (kDashLiveGap + kBarHeight) * (1 - out);
-    const Rect pill{C.exp.x + (C.exp.w - g_icLiveW) / 2, C.flip ? C.exp.y - kDashLiveGap - kBarHeight + away : C.exp.y + C.exp.h + kDashLiveGap - away, g_icLiveW, kBarHeight};
+    // The volume, the brightness and so on while something else has the island: the pill the closed island shows them in slides out from under it.
+    const double out = islandBusy(app) ? g_liveUnderT * std::clamp((t - 0.9) / 0.1, 0.0, 1.0) : 0, away = (kIcLiveUnderGap + kBarHeight) * (1 - out);
+    const Rect pill{C.exp.x + (C.exp.w - g_icLiveW) / 2, C.flip ? C.exp.y - kIcLiveUnderGap - kBarHeight + away : C.exp.y + C.exp.h + kIcLiveUnderGap - away, g_icLiveW, kBarHeight};
     const auto pillPath = [&](cairo_t* c) {
         cairo_rectangle(c, 0, C.flip ? 0 : C.exp.y + C.exp.h, W, C.flip ? C.exp.y : H);
         cairo_clip(c);
@@ -798,7 +800,7 @@ void closeIslandCard(App& app) {
     g_icSizeMoving = false;
     g_icSizeLast = {};
     g_icNotif = 0;
-    g_dashLiveT = 0;
+    g_liveUnderT = 0;
     g_icLive.active = false;
     g_icPowerMode = false;
     if (g_dash.on) { dashShow(app, false); g_dash.on = g_dash.pinned = false; g_dash.dragId = -1; syncCatcher(app); }
@@ -953,7 +955,7 @@ void tickIslandCard(App& app, std::chrono::steady_clock::time_point now) {
             const bool held = pointerOnIsland(app);
             if (held && !n->sticky) g_icNotifUntil = now + std::chrono::milliseconds(app.cfg.notificationTimeout);
             C.leaveAt = {};
-            if (!held && now >= g_icNotifUntil) { retractIslandCard(app); return; }
+            if (!held && now >= g_icNotifUntil && !g_icLive.active) { retractIslandCard(app); return; }
         } else if (g_icLive.active) {
             C.leaveAt = {};
             if (now >= g_icLiveUntil) { retractIslandCard(app); return; }
@@ -964,27 +966,30 @@ void tickIslandCard(App& app, std::chrono::steady_clock::time_point now) {
             if (islandBaseMode(app) != g_icModeAtOpen) { retractIslandCard(app); return; }
         }
     }
-    if (g_dash.on) {
+    bool sliding = false;
+    if (islandBusy(app)) {
         if (now >= g_icLiveUntil) g_icLive.active = false;  // (what it says stays, for the way back)
-        const double goal = g_icLive.active ? 1 : 0, dt = std::min(0.05, std::chrono::duration<double>(now - g_dashLiveLast).count());
-        const bool sliding = g_dashLiveT != goal;
-        g_dashLiveLast = now;
-        g_dashLiveT += (goal - g_dashLiveT) * (g_animEnabled ? 1 - std::exp(-dt * 17 * g_animSpeed / 100.0) : 1);
-        if (std::fabs(goal - g_dashLiveT) < 0.004) g_dashLiveT = goal;
+        const double goal = g_icLive.active ? 1 : 0, dt = std::min(0.05, std::chrono::duration<double>(now - g_liveUnderLast).count());
+        sliding = g_liveUnderT != goal;
+        g_liveUnderLast = now;
+        g_liveUnderT += (goal - g_liveUnderT) * (g_animEnabled ? 1 - std::exp(-dt * 17 * g_animSpeed / 100.0) : 1);
+        if (std::fabs(goal - g_liveUnderT) < 0.004) g_liveUnderT = goal;
+    } else g_liveUnderT = 0;
+    if (g_dash.on) {
         if (dashTick(app, now) || sliding || moving || g_icSizeMoving) drawIslandCard(app);
         return;
     }
     static long recSec = -1;
     const long nowSec = static_cast<long>(std::chrono::duration<double>(now - g_recStartAt).count());
     if (islandShowsRec(app) && !g_icPowerMode && !g_icLive.active && !islandNotifShown(app) && nowSec != recSec) { recSec = nowSec; drawIslandCard(app); }
-    if (moving || (g_icPowerMode && g_icPMoving) || g_icSizeMoving || g_icSwitching) drawIslandCard(app);
+    if (moving || sliding || (g_icPowerMode && g_icPMoving) || g_icSizeMoving || g_icSwitching) drawIslandCard(app);
     else if (!g_icPowerMode && (app.musicStatus == "Playing" || g_icTicking) && now >= C.nextFrame) { C.nextFrame = now + std::chrono::milliseconds(33); drawIslandCard(app); }
 }
 std::chrono::steady_clock::time_point islandCardWake(const App& app) {
     const IslandCard& C = app.ic;
     if (!C.open()) return std::chrono::steady_clock::time_point::max();
-    auto when = std::chrono::steady_clock::now() + std::chrono::milliseconds(g_icSizeMoving || g_icSwitching || (g_dash.on && (dashMoving() || g_dashLiveT != (g_icLive.active ? 1 : 0))) ? 16 : g_dash.on ? g_dash.pollMs : g_icPowerMode ? (g_icPMoving ? 16 : 100) : app.musicStatus == "Playing" || g_icTicking ? 33 : 100);
-    if (g_dash.on && g_icLive.active) when = std::min(when, g_icLiveUntil);
+    auto when = std::chrono::steady_clock::now() + std::chrono::milliseconds(g_icSizeMoving || g_icSwitching || (g_dash.on && dashMoving()) || (islandBusy(app) && g_liveUnderT != (g_icLive.active ? 1 : 0)) ? 16 : g_dash.on ? g_dash.pollMs : g_icPowerMode ? (g_icPMoving ? 16 : 100) : app.musicStatus == "Playing" || g_icTicking ? 33 : 100);
+    if (islandBusy(app) && g_icLive.active) when = std::min(when, g_icLiveUntil);
     if (C.configured) when = std::min(when, popWake(C.anim.phase, C.anim.settleAt, std::chrono::steady_clock::now()));
     return when;
 }
@@ -1197,9 +1202,9 @@ void islandToggleView(App& app) {
 
 bool islandLive(App& app, const std::string& key, const std::string& icon, const std::string& label, const std::string& value,
                 const char* iconRole, const char* valueRole, double seconds, bool dot = false, int brightnessPercent = 0) {
-    if (!islandActive(app) || g_icPowerMode || islandNotifShown(app) || (g_dash.on && popIsOut(app.ic.anim))) return false;
     Bar* bar = mainBar(app);
-    if (!bar || !hasSlot(*bar, "island")) return false;
+    if (!islandActive(app) || !bar || !hasSlot(*bar, "island")) return false;
+    if (islandBusy(app) && app.ic.open() && popIsOut(app.ic.anim)) closeIslandCard(app);  // (a card on its way out must not come back: the pill gets a new one)
     g_icLive = IcLive{true, dot, key, icon, label, value, iconRole, valueRole, false, brightnessPercent};
     g_icLiveUntil = std::chrono::steady_clock::now() + std::chrono::milliseconds(static_cast<long>(seconds * 1000));
     cairo_surface_t* surf = cairo_image_surface_create(CAIRO_FORMAT_A8, 1, 1);
@@ -1218,15 +1223,17 @@ bool islandLive(App& app, const std::string& key, const std::string& icon, const
         return C.open();
     }
     if (popIsOut(C.anim)) popReverse(C.anim, std::chrono::steady_clock::now());
-    C.hover = C.pressed = -1;
+    if (!islandBusy(app)) C.hover = C.pressed = -1;
     drawIslandCard(app);
     return true;
 }
 
+// False: this bar has no island, the bar at the side of the screen (11_osd_notifications.inc) has to show it.
 bool islandLiveOsd(App& app, int kind, int brightnessPercent, const std::string& customLabel) {
-    if (!islandActive(app) || (g_dash.on && popIsOut(app.ic.anim))) return false;  // (a dashboard that is closing would be opened again)
+    const Bar* bar = mainBar(app);
+    if (!islandActive(app) || !bar || !hasSlot(*bar, "island")) return false;
     if (kind == OsdBrightness) {
-        return islandLive(app, "brightness", "sun", "", customLabel.empty() ? std::to_string(brightnessPercent) : customLabel,
+        islandLive(app, "brightness", "sun", "", customLabel.empty() ? std::to_string(brightnessPercent) : customLabel,
                           "on_surface", "on_surface", app.cfg.osdTimeout / 1000.0, false, brightnessPercent);
     } else if (kind == OsdMic) {
         const char* role = app.micMuted ? "error" : "on_surface";
