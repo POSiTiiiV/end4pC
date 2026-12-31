@@ -100,7 +100,7 @@ Cmd archiveCommand(const std::vector<const Entry*>& sel, const ArchiveFormat& f,
     else if (ext == "tar.xz") c.argv = {"tar", "-cJf", out};
     else if (ext == "tar.bz2") c.argv = {"tar", "-cjf", out};
     else c.argv = {"tar", "--zstd", "-cf", out};
-    for (const Entry* e : sel) c.argv.push_back("./" + e->name);  // ("./": a file called -rf is a file, not an option)
+    for (const Entry* e : sel) c.argv.push_back("./" + fs::path(e->path).lexically_relative(dir).string());  // ("./": a file called -rf is a file, not an option)
     return c;
 }
 

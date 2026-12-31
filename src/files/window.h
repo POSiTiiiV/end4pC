@@ -9,11 +9,13 @@ void watchFolder() {
     if (pane().watch >= 0) { inotify_rm_watch(pane().inotifyFd, pane().watch); pane().watch = -1; }
     pane().watch = inotify_add_watch(pane().inotifyFd, pane().cwd.c_str(), IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_CLOSE_WRITE | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF);
 }
+void refreshFound();
 void reload(bool keepScroll) {
+    if (pane().finder && keepScroll) { refreshFound(); return; }  // what a search found is not the folder
     pane().generation++;
     pane().loading = pane().entries.empty() || !keepScroll;
     pane().keepScroll = keepScroll;
-    pane().lister->request(pane().cwd, pane().generation);
+    pane().lister->request(pane().cwd, pane().generation, pane().mode == ViewMode::Details ? pane().expanded : std::set<std::string>{});
     g.dirty = true;
 }
 void navigate(const std::string& path, bool record = true) {
@@ -29,7 +31,14 @@ void navigate(const std::string& path, bool record = true) {
     }
     pane().cwd = target;
     pane().selectionDirty = true;
-    g.focus = 0;
+    if (g.focus != 5) g.focus = 0;
+    if (pane().finder) pane().finder->cancel = true;
+    if (showsRecent()) { static_cast<FolderView&>(pane()) = g.defaultView; pane().directoryView = {}; }
+    pane().finder.reset();
+    pane().finderKey.clear();
+    pane().deep = pane().contents = false;
+    pane().typeFilter = pane().dateFilter = 0;
+    pane().expanded.clear();
     pane().lastClickIndex = -1;
     pane().scroll = pane().scrollMax = 0;
     pane().band.reset();
@@ -52,20 +61,46 @@ void goForward() { if (pane().forward.empty()) return; const std::string to = pa
 void goUp() { if (pane().cwd != "/" && !inTrash()) navigate(fs::path(pane().cwd).parent_path().string()); }
 
 void rebuildView() {
-    pane().view.clear();
-    pane().visibleFolders = 0;
-    const std::string needle = lowerCase(pane().search.s);
-    for (size_t i = 0; i < pane().entries.size(); i++) {
-        const Entry& e = pane().entries[i];
+    Pane& p = pane();
+    p.view.clear();
+    p.groups.clear();
+    p.visibleFolders = 0;
+    const std::string needle = p.finder && !p.finder->recent ? "" : lowerCase(p.search.s);  // (a search has matched them already)
+    const time_t now = std::time(nullptr);
+    std::map<std::string, std::vector<int>> inside;  // the files of the folders that are open inside the list
+    for (size_t i = 0; i < p.entries.size(); i++) {
+        const Entry& e = p.entries[i];
         if (g.pick.on && !e.dir && (g.pick.dir || !e.regular || !pickAccepts(e.name))) continue;
-        if (e.hidden && !pane().showHidden && needle.empty()) continue;
-        if (!needle.empty() && e.lower.find(needle) == std::string::npos) continue;
-        pane().view.push_back(static_cast<int>(i));
-        if (e.dir) ++pane().visibleFolders;
+        if (e.hidden && !p.showHidden && needle.empty()) continue;
+        if (!needle.empty() && !nameMatches(e.lower, needle)) continue;
+        if (!typeAccepted(e, p.typeFilter) || !dateAccepted(e.mtime, p.dateFilter, now)) continue;
+        if (!e.parent.empty()) {
+            if (p.mode == ViewMode::Details && !filtering()) inside[e.parent].push_back(static_cast<int>(i));
+            continue;
+        }
+        p.view.push_back(static_cast<int>(i));
     }
-    pane().cursor = std::min(pane().cursor, static_cast<int>(pane().view.size()) - 1);
-    pane().viewDirty = false;
-    pane().selectionDirty = true;
+    if (!inside.empty()) {
+        std::vector<int> all;
+        const std::function<void(int, int)> add = [&](int i, int depth) {
+            Entry& e = p.entries[static_cast<size_t>(i)];
+            e.depth = depth;
+            all.push_back(i);
+            if (const auto kids = inside.find(e.path); e.dir && kids != inside.end()) for (int kid : kids->second) add(kid, depth + 1);
+        };
+        for (int i : p.view) add(i, 0);
+        p.view = std::move(all);
+    } else if (g.grouped && !inTrash() && p.mode != ViewMode::Compact) {
+        for (size_t i = 0; i < p.view.size(); i++) {
+            const Entry& e = entryAt(static_cast<int>(i));
+            const std::string title = p.hiddenLast && e.hidden ? i18n::tr("Hidden") : g.favoritesFirst && e.favorite ? i18n::tr("Favorites") : p.foldersFirst && e.dir ? i18n::tr("Folders") : groupOf(e, p.sort, now);
+            if (p.groups.empty() || p.groups.back().title != title) p.groups.push_back({static_cast<int>(i), title, 0});
+        }
+    }
+    for (int i : p.view) if (p.entries[static_cast<size_t>(i)].dir) ++p.visibleFolders;
+    p.cursor = std::min(p.cursor, static_cast<int>(p.view.size()) - 1);
+    p.viewDirty = false;
+    p.selectionDirty = true;
     g.dirty = true;
 }
 void markFavorites(std::vector<Entry>& entries) { for (Entry& e : entries) e.favorite = e.dir && g.favorites.count(e.path) > 0; }
@@ -306,7 +341,8 @@ void saveViewPrefs(bool updateDefaults) {
         std::ofstream f(tmp, std::ios::trunc);
         f << "view=" << modes[static_cast<int>(p.mode)] << "\nsort=" << sortNames[static_cast<int>(p.sort)] << "\ndescending=" << (p.descending ? 1 : 0)
           << "\nfoldersFirst=" << (p.foldersFirst ? 1 : 0) << "\nhiddenLast=" << (p.hiddenLast ? 1 : 0) << "\ndiskPercent=" << (g.spaceAsPercent ? 1 : 0)
-          << "\niconSize=" << kFileIconSizes[g.iconSize].key << "\ncompactPlaces=" << (g.compactPlaces ? 1 : 0) << "\nicons=" << (g.iconStyle == IconStyle::Classic ? "classic" : g.iconStyle == IconStyle::Manila ? "manila" : g.iconStyle == IconStyle::Tonal ? "tonal" : g.iconStyle == IconStyle::Stack ? "stack" : g.iconStyle == IconStyle::Squircle ? "squircle" : "expressive") << "\n";
+          << "\niconSize=" << kFileIconSizes[g.iconSize].key << "\ncompactPlaces=" << (g.compactPlaces ? 1 : 0) << "\nicons=" << (g.iconStyle == IconStyle::Classic ? "classic" : g.iconStyle == IconStyle::Manila ? "manila" : g.iconStyle == IconStyle::Tonal ? "tonal" : g.iconStyle == IconStyle::Stack ? "stack" : g.iconStyle == IconStyle::Squircle ? "squircle" : "expressive")
+          << "\ngroups=" << (g.grouped ? 1 : 0) << "\ncolumns=" << g.columns << "\ninfo=" << (g.infoOpen ? 1 : 0) << "\ntree=" << (g.treeOpen ? 1 : 0) << "\nterminalHeight=" << static_cast<int>(g.termH) << "\n";
         if (!f) return;
     }
     fs::rename(tmp, viewPrefsFile(), ec);
@@ -330,6 +366,11 @@ void loadViewPrefs() {
             for (size_t i = 0; i < std::size(kFileIconSizes); ++i)
                 if (v == kFileIconSizes[i].key) g.iconSize = static_cast<int>(i);
         } else if (k == "compactPlaces") g.compactPlaces = v == "1";
+        else if (k == "groups") g.grouped = v == "1";
+        else if (k == "columns") g.columns = std::atoi(v.c_str());
+        else if (k == "info") g.infoOpen = v == "1";
+        else if (k == "tree") g.treeOpen = v == "1";
+        else if (k == "terminalHeight") g.termH = std::clamp(std::atoi(v.c_str()), 100, 1200);
         else if (k == "diskPercent") g.spaceAsPercent = v != "0";
         else if (k == "icons") g.iconStyle = v == "classic" ? IconStyle::Classic : v == "manila" ? IconStyle::Manila : v == "tonal" ? IconStyle::Tonal : v == "stack" ? IconStyle::Stack : v == "squircle" ? IconStyle::Squircle : IconStyle::Expressive;
     }
@@ -350,6 +391,7 @@ void setView(ViewMode mode) {
     pane().band.reset();
     pane().lastClickIndex = -1;
     pane().dragScroll = pane().lasso = false;
+    pane().viewDirty = true;
     g.dirty = true;
     saveViewPrefs(true);
 }
@@ -456,8 +498,8 @@ void scrollToCursor() {
     if (pane().cursor < 0 || pane().cellH <= 0 || pane().columns <= 0) return;
     const Rect item = itemRect(pane().cursor);
     const double header = pane().mode == ViewMode::Details ? 34 : 0;
-    const double start = horizontal() ? item.x : item.y - header;
-    const double end = start + (horizontal() ? item.w : item.h);
+    const double end = horizontal() ? item.x + item.w : item.y - header + item.h;
+    const double start = horizontal() ? item.x : item.y - header - (pane().groups.empty() ? 0 : kGroupH);
     const double viewport = horizontal() ? pane().content.w : pane().content.h - header;
     if (start < pane().scroll) pane().scroll = start;
     else if (end > pane().scroll + viewport) pane().scroll = end - viewport;
@@ -472,6 +514,22 @@ void work(Op op, std::vector<std::string> paths, const std::string& dest, const 
     g.worker.submit(std::move(j));
 }
 void remember(Undo u);
+void openRecent();
+void startConnection(const std::string& address);
+void openConnect();
+void commitLogin();
+void syncFinder(Clock::time_point now);
+void refresh();
+void toggleExpanded(int i);
+void networkPoll();
+const std::vector<Service>& services();
+std::string mimeOf(const Entry& e);
+void togglePanel(int which);
+bool terminalKey(uint32_t key, xkb_keysym_t sym, bool ctrl, bool shift, bool alt);
+void terminalPress();
+void terminalMotion();
+void terminalPoll();
+void springPoll(Clock::time_point now);
 void takeBack(bool again);
 void requestClose();
 bool commitSheet();
@@ -637,6 +695,7 @@ void chooseAddressHint(int index, bool open) {
 }
 
 void submitAddress() {
+    if (isAddress(pane().address.s)) { startConnection(pane().address.s); g.focus = 0; g.dirty = true; return; }
     const auto path = enteredPath(pane().address.s, pane().cwd);
     std::error_code ec;
     const auto type = path.empty() ? fs::file_status{} : fs::status(path, ec);
@@ -718,7 +777,8 @@ void startRename() {
 void closeDialog() {
     if (g.dialog == Dlg::Clash) g.worker.reply({Clash::Cancel});
     if (g.props) { g.props->cancel = true; g.props.reset(); }
-    if (g.dialog == Dlg::Unlock) udisks::wipe(g.dialogField.s); 
+    if (g.dialog == Dlg::Unlock || g.dialog == Dlg::Login) udisks::wipe(g.dialogField.s);
+    if (g.dialog == Dlg::Login && g.connection && !g.connection->answered) g.connection->stop();
     g.unlocking = false;
     g.dialog = Dlg::None;
     g.focus = 0;
@@ -726,6 +786,8 @@ void closeDialog() {
 }
 // A row of the sidebar: a folder opens, a drive that is not mounted is mounted first (a locked one asks for its passphrase).
 void openPlace(const Place& place) {
+    if (place.path == kRecent) { openRecent(); return; }
+    if (place.path == kConnect) { openConnect(); return; }
     if (!place.path.empty()) { navigate(place.path); return; }
     if (place.volume.empty() || g.openingDrives.contains(place.volume)) return;
     const int index = g.hitPane >= 0 ? g.hitPane : g.activePane;
@@ -740,6 +802,8 @@ void openPlace(const Place& place) {
 void refreshDrives() {
     auto now = driveList(g.volumes.volumes());
     if (now != g.drives) { g.drives = std::move(now); g.dirty = true; }
+    auto connected = connectionList();
+    if (connected != g.connections) { g.connections = std::move(connected); g.dirty = true; }
 }
 void driveOpened(const udisks::Result& r) {
     const bool asked = g.dialog == Dlg::Unlock && g.unlocking && g.dialogTarget == r.object;
@@ -1073,19 +1137,31 @@ void openToolbarMenu() {
     g.menuX = g.px;
     g.menuY = g.py;
     for (const Hit& h : g.hits)  // Drop the menu below its toolbar button.
-        if (h.id == g.hoverId && h.arg == 0) { g.menuX = h.r.x; g.menuY = h.r.y + h.r.h + 6; break; }
+        if (h.id == g.hoverId && h.arg == g.hoverArg) { g.menuX = h.r.x; g.menuY = h.r.y + h.r.h + 6; break; }
     g.dirty = true;
 }
 
 void openSortMenu() {
     g.menu = sortChoices(pane(), Act::SetSort, Act::SortOrder);
     g.menu.push_back(separatorItem());
+    g.menu.push_back(checkedItem("Show in Groups", "list", Act::ToggleGroups, 0, g.grouped));
     g.menu.push_back(checkedItem("Folders First", "folder", Act::FoldersFirst, 0, pane().foldersFirst));
     g.menu.push_back(checkedItem("Favorites First", "star", Act::FavoritesFirst, 0, g.favoritesFirst));
     g.menu.push_back(checkedItem("Hidden Files Last", "eye-closed", Act::HiddenLast, 0, pane().hiddenLast));
     openToolbarMenu();
 }
 
+MenuItem columnsMenu() {
+    MenuItem menu = item(i18n::tr("Columns"), "list", Act::None);
+    for (int i = 0; i < static_cast<int>(std::size(kColumns)); i++) menu.children.push_back(checkedItem(kColumns[i].label, "", Act::ToggleColumn, i, g.columns >> i & 1));
+    return menu;
+}
+void openFilterMenu(bool dates) {
+    g.menu.clear();
+    if (dates) for (int i = 0; i < static_cast<int>(std::size(kDateFilters)); i++) g.menu.push_back(checkedItem(kDateFilters[i], "", Act::SetDateFilter, i, pane().dateFilter == i));
+    else for (int i = 0; i < static_cast<int>(std::size(kTypeFilters)); i++) g.menu.push_back(checkedItem(kTypeFilters[i], "", Act::SetTypeFilter, i, pane().typeFilter == i));
+    openToolbarMenu();
+}
 void openSettingsMenu() {
     auto view = item(i18n::tr("View"), "widget", Act::None);
     view.children = {
@@ -1114,6 +1190,15 @@ void openSettingsMenu() {
     }
     g.menu.push_back(std::move(size));
     g.menu.push_back(std::move(style));
+    if (pane().mode == ViewMode::Details) g.menu.push_back(columnsMenu());
+    if (!g.pick.on) {
+        MenuItem panels = item(i18n::tr("Panels"), "sidebar-minimalistic", Act::None);
+        panels.children = {checkedItem("Information (F11)", "info-circle", Act::TogglePanel, 0, g.infoOpen), checkedItem("Folder tree (F7)", "folder", Act::TogglePanel, 1, g.treeOpen)};
+#ifdef FIL3S_TERMINAL
+        panels.children.push_back(checkedItem("Terminal (F4)", "code-square", Act::TogglePanel, 2, g.termOpen));
+#endif
+        g.menu.push_back(std::move(panels));
+    }
     g.menu.push_back(checkedItem("Hide app name and icon", "window-frame", Act::HideAppName, 0, g_appName.hidden));
     g.menu.push_back(checkedItem("Show Hidden Files", "eye", Act::Hidden, 0, pane().showHidden));
     if (!g.pick.on) {
@@ -1154,6 +1239,7 @@ void buildMenu(bool onItem) {
                 g.menu.push_back(item(i18n::tr("Open in New Tab"), "add-circle", Act::NewTab, 1));
                 g.menu.push_back(item(i18n::tr(sel.front()->favorite ? "Remove from favorites" : "Add to favorites"), "star", Act::ToggleFavorite));
             }
+            if (!sel.front()->where.empty()) { g.menu.push_back(item(i18n::tr("Open Containing Folder"), "folder-open", Act::ShowTarget)); g.menu.back().target = sel.front()->path; }
             g.menu.push_back(separatorItem());
         }
         g.menu.push_back(item(i18n::tr("Cut"), "scissors", Act::Cut));
@@ -1217,6 +1303,25 @@ void buildMenu(bool onItem) {
         const auto& formats = archiveFormats();
         for (size_t i = 0; i < formats.size(); i++) if (haveTool(formats[i].tool)) pack.children.push_back(item(formats[i].label, "", Act::Compress, static_cast<int>(i)));
         if (!pack.children.empty()) g.menu.push_back(std::move(pack));
+        // What other programs added for files like these.
+        std::vector<std::string> mimes;
+        for (const Entry* e : sel) mimes.push_back(mimeOf(*e));
+        MenuItem others = item(i18n::tr("Other Programs"), "programming", Act::None);
+        for (size_t i = 0; i < services().size(); i++) {
+            const Service& s = services()[i];
+            if (!serviceFits(s, mimes)) continue;
+            MenuItem row = item(s.name, "", Act::Service, static_cast<int>(i));
+            if (s.top) { row.icon = "programming"; g.menu.push_back(std::move(row)); continue; }
+            if (s.submenu.empty()) { others.children.push_back(std::move(row)); continue; }
+            auto group = std::find_if(others.children.begin(), others.children.end(), [&](const MenuItem& m) { return m.act == Act::None && m.label == s.submenu; });
+            if (group == others.children.end()) {
+                others.children.push_back(item(s.submenu, "", Act::None));
+                others.children.back().children.push_back(item(i18n::tr("Back"), "alt-arrow-left", Act::MenuBack));
+                group = std::prev(others.children.end());
+            }
+            group->children.push_back(std::move(row));
+        }
+        if (!others.children.empty()) g.menu.push_back(std::move(others));
         if (g.menu.size() > beforeTools)
             g.menu.insert(g.menu.begin() + beforeTools, separatorItem());
         g.menu.push_back(separatorItem());
@@ -1263,9 +1368,16 @@ void buildSideMenu(int side) {
         g.menu.push_back(separatorItem());
         g.menu.push_back(item(i18n::tr("Add this folder to Places"), "add-circle", Act::AddPlace, 1, !inTrash() && !placeExists(pane().cwd)));
         g.menu.push_back(item(i18n::tr("Reset Places"), "restart", Act::ResetPlaces));
+        if (haveNetwork()) g.menu.push_back(item(i18n::tr("Connect to a Server…"), "global", Act::Connect));
         return;
     }
     const Place& row = g_sideRows[static_cast<size_t>(side)];
+    if (row.path == kRecent || row.path == kConnect) {
+        g.menu.push_back(item(i18n::tr("Open"), "folder-open", Act::OpenPlace));
+        g.menu.back().target = row.path;
+        g.menu.push_back(toggleView);
+        return;
+    }
     g.menu.push_back(item(i18n::tr("Open"), "folder-open", Act::OpenPlace, !row.volume.empty()));
     g.menu.back().target = row.volume.empty() ? row.path : row.volume;
     if (!g.pick.on && row.volume.empty()) {
@@ -1278,6 +1390,7 @@ void buildSideMenu(int side) {
         g.menu.push_back(item(i18n::tr("Eject"), "usb", Act::EjectDrive));
         g.menu.back().target = row.volume;  // (the rows can change while the menu is open)
     }
+    if (row.path.rfind(gvfsRoot() + "/", 0) == 0) { g.menu.push_back(item(i18n::tr("Disconnect"), "close-circle", Act::Disconnect)); g.menu.back().target = row.path; }
     if (side < static_cast<int>(g.places.size())) {
         const Place& place = g.places[static_cast<size_t>(side)];
         g.menu.push_back(folderColorMenu(place.path, directoryIcon(place.path)));
@@ -1322,7 +1435,7 @@ void runAct(const MenuItem& m) {
         case Act::RemovePlace: removePlace(m.arg); break;
         case Act::ResetPlaces: resetPlaces(); g.places = loadPlaces(); g.dirty = true; break;
         case Act::OpenPlace: {
-            if (!m.arg) { navigate(m.target); break; }
+            if (!m.arg) { openPlace({"", m.target}); break; }
             const auto drive = std::find_if(g.drives.begin(), g.drives.end(), [&](const Place& place) { return place.volume == m.target; });
             if (drive != g.drives.end()) openPlace(*drive);
             else say(i18n::tr("The drive is no longer available."));
@@ -1439,6 +1552,17 @@ void runAct(const MenuItem& m) {
         case Act::Paste: pasteTo(pane().cwd); break;
         case Act::PasteInto: pasteTo(m.target); break;
         case Act::PasteLink: if (m.arg == 1) work(Op::Link, selectedPaths(), pane().cwd, "Create Link"); else pasteTo(pane().cwd, Op::Link); break;
+        case Act::SetTypeFilter: pane().typeFilter = m.arg; pane().viewDirty = true; g.dirty = true; break;
+        case Act::SetDateFilter: pane().dateFilter = m.arg; pane().viewDirty = true; g.dirty = true; break;
+        case Act::ToggleGroups: g.grouped = !g.grouped; for (Pane& p : g.panes) p.viewDirty = true; saveViewPrefs(); g.dirty = true; break;
+        case Act::ToggleColumn: g.columns ^= 1 << m.arg; saveViewPrefs(); g.dirty = true; break;
+        case Act::TogglePanel: togglePanel(m.arg); break;
+        case Act::Service: { const auto paths = selectedPaths(); const Service& s = services()[static_cast<size_t>(m.arg)]; launchCommand(serviceCommand(s, paths), s.folder.empty() ? pane().cwd : s.folder); break; }
+        case Act::Connect: openConnect(); break;
+        case Act::Disconnect:
+            for (int i = 0; i < 2; i++) if (g.panes[i].cwd == m.target || g.panes[i].cwd.rfind(m.target + "/", 0) == 0) { g.hitPane = i; navigate(homeDir(), false); g.hitPane = -1; }
+            launchCommand({"gio", "mount", "-u", m.target}, homeDir());
+            break;
         case Act::Undo: takeBack(false); break;
         case Act::Redo: takeBack(true); break;
         case Act::Properties: openProperties(pane().selected.empty() ? std::vector<std::string>{pane().cwd} : selectedPaths()); break;
@@ -1462,7 +1586,7 @@ void runAct(const MenuItem& m) {
         case Act::Extract: extractSelection(true); break;
         case Act::ExtractHere: extractSelection(false); break;
         case Act::SelectAll: selectAll(); break;
-        case Act::Refresh: reload(true); break;
+        case Act::Refresh: refresh(); break;
         case Act::Hidden: toggleHidden(); break;
         default: break;
     }
@@ -1485,7 +1609,7 @@ struct FieldRef { std::string* text; size_t* caret; size_t* anchor; double x0; b
 FieldRef fieldRef(int which) {
     if (which == 3) { Pane& p = pane(); return {&p.address.s, &p.address.cur, &p.addressAnchor, p.addressTextX - p.addressScroll}; }
     Field& f = which == 1 ? pane().search : which == 4 ? g.dialogField2 : g.dialogField;
-    return {&f.s, &f.cur, &f.anchor, f.textX, which == 2 && g.dialog == Dlg::Unlock};
+    return {&f.s, &f.cur, &f.anchor, f.textX, which == 2 && (g.dialog == Dlg::Unlock || g.dialog == Dlg::Login)};
 }
 size_t fieldIndexAtPointer(const FieldRef& r) {
     const std::string shown = r.secret ? dots(*r.text) : *r.text;
@@ -1601,11 +1725,11 @@ bool fieldKey(uint32_t key, xkb_keysym_t sym, bool ctrl, bool shift) {
             if (g.dialog != Dlg::None) commitDialog();
             else { g.focus = 0; if (pane().view.size() == 1) openEntry(0); }
             return false;
-        case XKB_KEY_Tab: case XKB_KEY_ISO_Left_Tab: if (g.dialog == Dlg::RenameMany && g.dialogTab == 1) g.focus = g.focus == 4 ? 2 : 4; return false;
+        case XKB_KEY_Tab: case XKB_KEY_ISO_Left_Tab: if ((g.dialog == Dlg::RenameMany && g.dialogTab == 1) || g.dialog == Dlg::Login) g.focus = g.focus == 4 ? 2 : 4; return false;
         case XKB_KEY_Down: if (isSearch && !pane().view.empty()) { g.focus = 0; selectOnly(0); scrollToCursor(); } return false;
         default: break;
     }
-    const bool secret = !isSearch && g.dialog == Dlg::Unlock;
+    const bool secret = g.focus == 2 && (g.dialog == Dlg::Unlock || g.dialog == Dlg::Login);
     const xkb_keysym_t letter = xkb_keysym_to_lower(sym);
     if (secret && (g.unlocking || (ctrl && (letter == XKB_KEY_c || letter == XKB_KEY_x)))) return false;  // a passphrase is never copied
     const bool repeat = editText(f.s, f.cur, f.anchor, key, sym, ctrl, shift, secret ? 512 : 240);
@@ -1623,6 +1747,16 @@ void moveCursor(int delta, bool extend) {
 
 int arrowStep(xkb_keysym_t key) {
     const bool lateral = key == XKB_KEY_Left || key == XKB_KEY_Right;
+    if (!lateral && !horizontal() && !pane().groups.empty() && pane().cursor >= 0) {  // the rows of a group can be shorter than the others
+        const int total = static_cast<int>(pane().view.size()), from = std::min(pane().cursor, total - 1), way = key == XKB_KEY_Up ? -1 : 1;
+        const Spot at = spotOf(from);
+        int to = from;
+        while (to >= 0 && to < total && spotOf(to).y == at.y) to += way;
+        if (to < 0 || to >= total) return way < 0 ? -from : total - 1 - from;
+        const double y = spotOf(to).y;
+        while (way > 0 ? to + 1 < total && spotOf(to).column < at.column && spotOf(to + 1).y == y : spotOf(to).column > at.column) to += way;
+        return to - from;
+    }
     const int distance = horizontal() ? (lateral ? pane().rows : 1) : (lateral ? 1 : pane().columns);
     return key == XKB_KEY_Left || key == XKB_KEY_Up ? -distance : distance;
 }
@@ -1655,6 +1789,13 @@ bool handleKey(uint32_t key) {
     }
     if (g.menuOpen) { if (sym == XKB_KEY_Escape) closeMenu(); return false; }
     if (g.previewOpen) { previewKey(sym); return sym == XKB_KEY_Up || sym == XKB_KEY_Down; }
+    if (g.dialog == Dlg::None && !g.pick.on) {
+        if (sym == XKB_KEY_F4 && shift) { runAct(item("", "", Act::Terminal)); return false; }
+        if (sym == XKB_KEY_F4) { togglePanel(2); return false; }
+        if (sym == XKB_KEY_F7) { togglePanel(1); return false; }
+        if (sym == XKB_KEY_F11) { togglePanel(0); return false; }
+        if (g.focus == 5) return terminalKey(key, sym, ctrl, shift, alt);
+    }
     if (ctrl && (sym == XKB_KEY_q || (sym == XKB_KEY_w && g.tabs.size() == 1))) { requestClose(); return false; }
     if (g.dialog == Dlg::None && ctrl && !alt && !g.pick.on) {
         const int n = static_cast<int>(g.tabs.size());
@@ -1697,7 +1838,7 @@ bool handleKey(uint32_t key) {
             case XKB_KEY_v: case XKB_KEY_V: if (!g.pick.on) pasteTo(pane().cwd); return false;
             case XKB_KEY_h: case XKB_KEY_H: toggleHidden(); return false;
             case XKB_KEY_f: case XKB_KEY_F: g.focus = 1; pane().search.cur = pane().search.s.size(); pane().search.anchor = std::string::npos; g.caretReset = Clock::now(); g.dirty = true; return false;
-            case XKB_KEY_r: case XKB_KEY_R: reload(true); return false;
+            case XKB_KEY_r: case XKB_KEY_R: refresh(); return false;
             case XKB_KEY_1: setView(ViewMode::Icons); return false;
             case XKB_KEY_2: setView(ViewMode::Details); return false;
             case XKB_KEY_3: setView(ViewMode::Compact); return false;
@@ -1722,6 +1863,16 @@ bool handleKey(uint32_t key) {
     }
     switch (sym) {
         case XKB_KEY_Left: case XKB_KEY_Right: case XKB_KEY_Up: case XKB_KEY_Down:
+            if (pane().mode == ViewMode::Details && !shift && pane().cursor >= 0 && pane().cursor < static_cast<int>(pane().view.size()) && (sym == XKB_KEY_Left || sym == XKB_KEY_Right)) {
+                const Entry& e = entryAt(pane().cursor);
+                const bool open = pane().expanded.count(e.path) > 0;
+                if (e.dir && open == (sym == XKB_KEY_Left)) { toggleExpanded(pane().cursor); return false; }
+                if (sym == XKB_KEY_Left && !e.parent.empty()) {
+                    const std::string parent = e.parent;
+                    for (int i = 0; i < static_cast<int>(pane().view.size()); i++) if (entryAt(i).path == parent) { selectOnly(i); scrollToCursor(); break; }
+                    return false;
+                }
+            }
             moveCursor(arrowStep(sym), shift);
             return true;
         case XKB_KEY_Prior: moveCursor(-pageStep(), shift); return false;
@@ -1733,8 +1884,8 @@ bool handleKey(uint32_t key) {
         case XKB_KEY_Delete: if (shift) askDeleteForever(); else trashSelection(); return false;
         case XKB_KEY_space: if (!g.pick.on && spacePreview()) return false; if (pane().cursor >= 0 && pane().cursor < static_cast<int>(pane().view.size())) selectOnly(pane().cursor); return false;
         case XKB_KEY_F2: startRename(); return false;
-        case XKB_KEY_F5: reload(true); return false;
-        case XKB_KEY_Escape: if (!pane().selected.empty()) { pane().selected.clear(); pane().selectionDirty = true; g.dirty = true; } else if (!pane().search.s.empty()) { pane().search = {}; pane().viewDirty = true; } return false;
+        case XKB_KEY_F5: refresh(); return false;
+        case XKB_KEY_Escape: if (!pane().selected.empty()) { pane().selected.clear(); pane().selectionDirty = true; g.dirty = true; } else if (filtering() && !showsRecent()) { pane().search = {}; pane().typeFilter = pane().dateFilter = 0; pane().viewDirty = true; } return false;
         default: break;
     }
     char buf[16];  // typing a letter starts the search (no need to click the field first)
@@ -1857,11 +2008,17 @@ void onMotion() {
         else if (std::abs(g.py - g.pressY) > 8 || std::abs(g.px - g.pressX) > 8) g.pressedPlace = -2;
     }
     if (g.fieldDragging) { dragField(); return; }
+    if (g.termDrag) { g.termH = std::max(100.0, g.height - kPad - g.py); g.dirty = true; return; }
+    terminalMotion();
     if (pane().dragScroll) { dragScrollTo(); return; }
     if (pane().lasso) { updateLasso(); return; }
     setHover();
 }
 void onRelease() {
+    if (g.termDrag) { g.termDrag = false; saveViewPrefs(); }
+#ifdef FIL3S_TERMINAL
+    g_shell.selecting = false;
+#endif
     g.fieldDragging = 0;
     if (g.collapseOn >= 0 && g.dragPending && g.hoverId == Item) selectOnly(g.collapseOn);
     g.dragPending = false;
@@ -1934,7 +2091,7 @@ void onClick(uint32_t button) {
     }
     focusPane(g.hoverPane);
     if (g.hoverId == Item && (g.hoverArg < 0 || g.hoverArg >= static_cast<int>(pane().view.size()))) return;
-    if (g.hoverId != SearchField && g.hoverId != SearchClear && g.hoverId != AddressField && g.hoverId != AddressHint && g.hoverId != BtnGo && g.focus != 0) { g.focus = 0; g.dirty = true; }
+    if (g.hoverId != SearchField && g.hoverId != SearchClear && g.hoverId != AddressField && g.hoverId != AddressHint && g.hoverId != BtnGo && g.hoverId != FilterChip && g.hoverId != TermEdge && g.focus != 0) { g.focus = 0; g.dirty = true; }
     if (button == 0x113) { goBack(); return; }     // the "back" button of the mouse
     if (button == 0x114) { goForward(); return; }  // and the "forward" one
     if (right) {
@@ -1944,12 +2101,14 @@ void onClick(uint32_t button) {
         else if (g.hoverId == PlaceRow) openMenu(false, g.hoverArg);
         else if (g.hoverId == TabRow || g.hoverId == TabClose) openTabMenu(g.hoverArg);
         else if (g.hoverId == SideEmpty) openMenu(false, -1);
+        else if (g.hoverId == BtnSort && g.hoverArg >= 10) { MenuItem columns = columnsMenu(); openMenu(false, -1); g.menu = std::move(columns.children); }
         else if (g.hoverId == Empty || g.hoverId == None) { pane().selected.clear(); pane().selectionDirty = true; openMenu(false); }
         return;
     }
     if (button == 0x112 && !g.pick.on) {  // the middle button: folders open in a new tab, a tab closes
         if (g.hoverId == TabRow || g.hoverId == TabClose) closeTab(g.hoverArg);
         else if (g.hoverId == Item && entryAt(g.hoverArg).dir && !inTrash()) openTab(entryAt(g.hoverArg).path, false);
+        else if (g.hoverId == TreeItem) openTab(g_tree.rows[static_cast<size_t>(g.hoverArg)].path, false);
         else if (g.hoverId == PlaceRow && g.hoverArg >= 0 && g.hoverArg < static_cast<int>(g_sideRows.size())) openTab(g_sideRows[static_cast<size_t>(g.hoverArg)].path, false);
         else if (g.hoverId == Crumb && g.hoverArg >= 0 && g.hoverArg < static_cast<int>(pane().crumbPaths.size())) openTab(pane().crumbPaths[static_cast<size_t>(g.hoverArg)], false);
         return;
@@ -2021,6 +2180,16 @@ void onClick(uint32_t button) {
             dragScrollTo();
             break;
         case StatusCancel: g.worker.cancelAll(); break;
+        case FilterChip:
+            if (g.hoverArg >= 2) { openFilterMenu(g.hoverArg == 3); break; }
+            if (g.hoverArg == 0) pane().deep = !pane().deep; else pane().contents = !pane().contents;
+            g.dirty = true;
+            break;
+        case Expand: if (g.hoverArg >= 0 && g.hoverArg < static_cast<int>(pane().view.size())) toggleExpanded(g.hoverArg); break;
+        case TreeItem: navigate(std::string(g_tree.rows[static_cast<size_t>(g.hoverArg)].path)); break;
+        case TreeArrow: g_tree.toggle(std::string(g_tree.rows[static_cast<size_t>(g.hoverArg)].path)); g.dirty = true; break;
+        case TermArea: terminalPress(); break;
+        case TermEdge: g.termDrag = true; break;
         case BtnPause: g.worker.paused = !g.worker.paused; g.dirty = true; break;
         case EmptyNewFile: openDialog(Dlg::NewFile, i18n::tr("New file")); break;
         case EmptyNewFolder: openDialog(Dlg::NewFolder, i18n::tr("New folder")); break;
@@ -2066,6 +2235,11 @@ void onWheel(double v, bool horizontalAxis = false) {
         return;
     }
     if (g.dialog != Dlg::None) return;
+    if (!horizontalAxis && g.sidebar.contains(g.px, g.py)) { g.sideScroll = std::max(0.0, g.sideScroll + v * 3); g.dirty = true; return; }
+    if (!horizontalAxis && g.treeArea.contains(g.px, g.py)) { g_tree.scroll += v * 3; g.dirty = true; return; }
+#ifdef FIL3S_TERMINAL
+    if (g.termOpen && g_shell.box.contains(g.px, g.py)) { g_shell.back += v < 0 ? 3 : -3; g.dirty = true; return; }
+#endif
     if (modActive(XKB_MOD_NAME_CTRL) && !horizontalAxis) { if (v != 0) zoom(v < 0 ? 1 : -1); return; }
     if (g.split && g.hoverPane >= 0) g.hitPane = g.hoverPane;
     if (pane().card.contains(g.px, g.py) && (!horizontalAxis || horizontal())) {
@@ -2079,6 +2253,7 @@ void onWheel(double v, bool horizontalAxis = false) {
 #include "dnd.h"
 #include "preview.h"
 #include "actions.h"
+#include "places.h"
 
 // ---- Wayland ---------------------------------------------------------------------------------------------------------------------------
 void onFrameDone(void*, wl_callback* cb, uint32_t) { wl_callback_destroy(cb); g.frameCallback = nullptr; }
@@ -2307,6 +2482,9 @@ void tick() {
     workerNews();
     if (g.dialog == Dlg::Properties && g.dialogTab == 2 && g.props) checkHash();
     drivesPoll();
+    networkPoll();
+    terminalPoll();
+    springPoll(Clock::now());
     if (g.dndReadFd >= 0 && Clock::now() - g.dndReadAt > std::chrono::seconds(5)) dndReadDone();  // (the other program did not finish sending: what came is used)
     const auto now = Clock::now();
     for (int index = 0; index < 2; ++index) {
@@ -2317,7 +2495,8 @@ void tick() {
             reload(true);
         }
         Listing l;
-        if (pane().lister->take(l) && l.generation == pane().generation) applyListing(l);
+        if (pane().lister->take(l) && l.generation == pane().generation && !pane().finder) applyListing(l);
+        syncFinder(now);
         if (pane().band.step()) g.dirty = true;
         if (pane().viewDirty) rebuildView();
         updateStatus(now);
@@ -2403,7 +2582,9 @@ int pollTimeoutBase() {
     if (g.pressedPlace >= 0) return 33;
     if (g.menuOpen && g.subPending != -2) return 33;
     if (g.worker.busy || !g.toast.empty()) return 33;
-    if (g.focus != 0) return 120;
+    for (const Pane& p : g.panes) if (p.finder && !p.finderDone) return 100;
+    if (g.focus != 0 || g.dndActive) return 120;
+    if (g.termOpen) return 300;  // (it looks at the folder the shell is in)
     return 500;
 }
 
@@ -2427,6 +2608,10 @@ void teardown() {
     g.volumes.stop();
     g.worker.shutdown();
     keepClip();
+#ifdef FIL3S_TERMINAL
+    g_shell.session.reset();
+#endif
+    if (g.connection) g.connection->stop();
     g.thumbs.shutdown();
     for (const Pane& p : g.panes) if (p.inotifyFd >= 0) close(p.inotifyFd);
     if (g.frameCallback) wl_callback_destroy(g.frameCallback);
@@ -2502,6 +2687,7 @@ int run(int argc, char** argv) {
     g.worker.start(wake[1]);
     g.places = loadPlaces();
     g.volumes.start(wake[1]);
+    g.counts.wakeFd = wake[1];
     refreshDrives();
 
     std::string first = homeDir();
@@ -2527,9 +2713,14 @@ int run(int argc, char** argv) {
     while (g.running && !g_term) {
         while (wl_display_prepare_read(g.display) != 0) wl_display_dispatch_pending(g.display);
         wl_display_flush(g.display);
-        pollfd fds[5] = {{wl_display_get_fd(g.display), POLLIN, 0}, {wake[0], POLLIN, 0},
-                         {g.panes[0].inotifyFd, POLLIN, 0}, {g.panes[1].inotifyFd, POLLIN, 0}, {g.dndReadFd, POLLIN, 0}};
-        if (poll(fds, g.dndReadFd >= 0 ? 5 : 4, pollTimeout()) < 0 && errno != EINTR) { wl_display_cancel_read(g.display); break; }
+#ifdef FIL3S_TERMINAL
+        const int shellFd = g_shell.session ? g_shell.session->fd() : -1;
+#else
+        const int shellFd = -1;
+#endif
+        pollfd fds[6] = {{wl_display_get_fd(g.display), POLLIN, 0}, {wake[0], POLLIN, 0},
+                         {g.panes[0].inotifyFd, POLLIN, 0}, {g.panes[1].inotifyFd, POLLIN, 0}, {g.dndReadFd, POLLIN, 0}, {shellFd, POLLIN, 0}};  // (one that is -1 is skipped)
+        if (poll(fds, 6, pollTimeout()) < 0 && errno != EINTR) { wl_display_cancel_read(g.display); break; }
         if (fds[0].revents & POLLIN) wl_display_read_events(g.display);
         else wl_display_cancel_read(g.display);
         wl_display_dispatch_pending(g.display);

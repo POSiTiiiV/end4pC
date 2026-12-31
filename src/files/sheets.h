@@ -240,11 +240,34 @@ void drawStopWork(cairo_t* cr, int W, int H) {
     sheetButtons(cr, card, {{i18n::tr("Go back"), DialogCancel, 0, Look::Text}, {i18n::tr("Stop and close"), DialogOk, 0, Look::Danger}});
 }
 
+// What a server asks: a name and a password, or whether an unknown computer can be trusted.
+void drawLogin(cairo_t* cr, int W, int H) {
+    Connection& c = *g.connection;
+    std::lock_guard<std::mutex> lock(c.mutex);
+    const bool password = c.flags & G_ASK_PASSWORD_NEED_PASSWORD;
+    const double lines = std::min(200.0, textHeight(c.message, 14, false, std::min(500.0, W - 48.0) - 48));
+    const Rect card = sheetCard(cr, W, H, 500, 160 + lines + (c.choices.empty() ? password ? 120 : 60 : 0), i18n::tr("Connect to a server"));
+    double y = card.y + 60;
+    text(cr, c.message, card.x + 24, y, 14, false, color("on_surface_variant"), 1, card.w - 48, 0, true, 12);
+    y += lines + 14;
+    std::vector<SheetButton> buttons;
+    if (c.choices.empty()) {
+        sheetField(cr, {card.x + 24, y, card.w - 48, 48}, DialogField2, g.dialogField2, 4, i18n::tr("User name"));
+        if (password) {
+            const Rect r{card.x + 24, y + 58, card.w - 48, 48};
+            drawPassphrase(cr, r, g.dialogField);
+        }
+        buttons = {{i18n::tr("Cancel"), DialogCancel, 0, Look::Text}, {i18n::tr("Connect"), DialogOk, 0, Look::Filled}};
+    } else for (size_t i = 0; i < c.choices.size(); i++) buttons.push_back({c.choices[i], DialogButton, static_cast<int>(i), Look::Tonal});
+    sheetButtons(cr, card, buttons);
+}
+
 bool drawSheet(cairo_t* cr, int W, int H) {
     switch (g.dialog) {
         case Dlg::Clash: drawClash(cr, W, H); return true;
         case Dlg::RenameMany: drawRenameMany(cr, W, H); return true;
         case Dlg::Properties: if (g.props) drawProperties(cr, W, H); return true;
+        case Dlg::Login: if (g.connection) drawLogin(cr, W, H); return true;
         case Dlg::StopWork: drawStopWork(cr, W, H); return true;
         default: return false;
     }

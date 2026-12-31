@@ -215,8 +215,11 @@ endif
 
 if 'fil3s' in apps
   # Files: the file manager (src/files/). Light on purpose: no libraries beyond the ones every window of the shell already uses.
+  # The terminal panel (F4) needs libvterm; without it F4 opens the terminal program.
+  files_vterm = dependency('vterm', required: false)
   executable('end4pC-fil3s', 'src/files/fil3s.cpp', generated,
-    dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, gio],
+    dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, gio, files_vterm],
+    cpp_args: files_vterm.found() ? ['-DFIL3S_TERMINAL'] : [],
     install: false)
   test('files-tabs', executable('files-tabs-test', 'tests/files/test_tabs.cpp', generated,
     dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, gio], install: false), timeout: 30)

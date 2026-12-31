@@ -206,6 +206,8 @@ void drawAddressHints(cairo_t* cr, int windowWidth) {
     }
 }
 
+bool showsRecent() { return pane().finder && pane().finder->recent; }
+bool filtering() { return !pane().search.s.empty() || pane().typeFilter || pane().dateFilter || pane().finder; }
 void drawCrumbs(cairo_t* cr, const Rect& r) {
     if (g.focus == 3 && (!g.split || g.hitPane == g.activePane)) { drawAddress(cr, r); return; }
     src(cr, color("surface_container_high"));
@@ -223,7 +225,7 @@ void drawCrumbs(cairo_t* cr, const Rect& r) {
     struct Seg { std::string label, path; };
     std::vector<Seg> segs;
     const std::string home = homeDir();
-    if (inTrash()) segs.push_back({i18n::tr("Trash"), pane().cwd});
+    if (inTrash() || showsRecent()) segs.push_back({i18n::tr(inTrash() ? "Trash" : "Recent files"), pane().cwd});
     else {
         std::string rest = pane().cwd, acc;
         if (pane().cwd == home || pane().cwd.rfind(home + "/", 0) == 0) { segs.push_back({i18n::tr("Home"), home}); rest = pane().cwd.substr(home.size()); acc = home; }
@@ -330,8 +332,8 @@ void drawPlaceIcon(cairo_t* cr, const Place& place, const Rect& row, int size, c
         icon(cr, place.icon.c_str(), x, y, size, folderTint(place.folderIcon).value_or(ink));
 }
 
-void placeRow(cairo_t* cr, const Rect& r, const Place& p, int index, bool current) {
-    const bool hov = hot(r, PlaceRow, index);
+void placeRow(cairo_t* cr, const Rect& r, const Rect& visible, const Place& p, int index, bool current) {
+    const bool hov = hotIn(r, visible, PlaceRow, index);
     const int size = g.compactPlaces ? 18 : 22, font = g.compactPlaces ? 13 : 15;
     const double lead = g.compactPlaces ? 38 : 50;
     const Color bg = current ? color("secondary_container") : color("surface_container"), fg = current ? color("on_secondary_container") : color(p.path.empty() ? "on_surface_variant" : "on_surface");
@@ -343,19 +345,22 @@ void placeRow(cairo_t* cr, const Rect& r, const Place& p, int index, bool curren
 
 std::vector<Place> g_sideRows;  // what the rows of the sidebar stand for (the index of a PlaceRow hit)
 
+bool haveNetwork() { static const bool have = access("/usr/lib/gvfsd-fuse", X_OK) == 0 || access("/usr/libexec/gvfsd-fuse", X_OK) == 0 || access("/usr/lib/gvfs/gvfsd-fuse", X_OK) == 0; return have; }
 void drawSidebar(cairo_t* cr, const Rect& card) {
     src(cr, color("surface_container"));
     rrect(cr, card.x, card.y, card.w, card.h, kRadius);
     cairo_fill(cr);
     g_sideRows.clear();
     hotIn(card, card, SideEmpty);  // The blank part has its own menu. Later row hit areas take precedence.
-    double y = card.y + 14;
-    const double x = card.x + 10, w = card.w - 20, rowH = g.compactPlaces ? 32 : 44, bottomEdge = card.y + card.h - 10;
+    cairo_save(cr);  // what does not fit scrolls
+    rrect(cr, card.x, card.y, card.w, card.h, kRadius);
+    cairo_clip(cr);
+    double y = card.y + 14 - g.sideScroll;
+    const double x = card.x + 10, w = card.w - 20, rowH = g.compactPlaces ? 32 : 44;
     auto sectionTitle = [&](const std::string& title) { text(cr, title, x + 14, y + 4, 13, true, color("on_surface_variant"), 0.85); y += 28; };
     auto fixedRow = [&](const Place& p) {
-        if (y + rowH > bottomEdge) return;
         g_sideRows.push_back(p);
-        placeRow(cr, {x, y, w, rowH}, p, static_cast<int>(g_sideRows.size()) - 1, pane().cwd == p.path);
+        placeRow(cr, {x, y, w, rowH}, card, p, static_cast<int>(g_sideRows.size()) - 1, p.path == kRecent ? showsRecent() : !showsRecent() && pane().cwd == p.path);
         y += rowH + 2;
     };
 
@@ -371,17 +376,21 @@ void drawSidebar(cairo_t* cr, const Rect& card) {
     if (dragged >= 0) order.insert(order.begin() + std::clamp(g.dropIndex, 0, static_cast<int>(order.size())), dragged);  // the gap where it would land
     for (int slot = 0; slot < n; slot++) {
         const double ry = y + slot * (rowH + 2);
-        if (ry + rowH > bottomEdge) break;
         if (order[static_cast<size_t>(slot)] == dragged) continue;
-        placeRow(cr, {x, ry, w, rowH}, g.places[static_cast<size_t>(order[static_cast<size_t>(slot)])], order[static_cast<size_t>(slot)], pane().cwd == g.places[static_cast<size_t>(order[static_cast<size_t>(slot)])].path);
+        placeRow(cr, {x, ry, w, rowH}, card, g.places[static_cast<size_t>(order[static_cast<size_t>(slot)])], order[static_cast<size_t>(slot)], !showsRecent() && pane().cwd == g.places[static_cast<size_t>(order[static_cast<size_t>(slot)])].path);
     }
     y += n * (rowH + 2);
     if (n == 0) { text(cr, i18n::tr("Right-click a folder to add it here"), x + 14, y, 13, false, color("on_surface_variant"), 0.7, w - 28, 0, true); y += 44; }
+    fixedRow({i18n::tr("Recent files"), kRecent, "history"});
     fixedRow({i18n::tr("Trash"), trashFiles(), "trash-bin-minimalistic"});
     y += 8;
     if (!g.drives.empty()) { sectionTitle(i18n::tr("Drives")); for (const Place& p : g.drives) fixedRow(p); y += 8; }
     sectionTitle(i18n::tr("System"));
     fixedRow({i18n::tr("Computer"), "/", "server-minimalistic"});
+    if (!g.connections.empty()) { y += 8; sectionTitle(i18n::tr("Connected")); for (const Place& p : g.connections) fixedRow(p); }
+    if (haveNetwork()) fixedRow({i18n::tr("Connect to a server"), kConnect, "global"});
+    const double most = std::max(0.0, y + 10 + g.sideScroll - (card.y + card.h));
+    if (g.sideScroll > most) { g.sideScroll = most; g.animating = true; }
 
     // The mark of the program at the bottom, so the sidebar is never an empty column (it gives way when the rows need the room).
     if (!g_appName.hidden) {
@@ -412,6 +421,7 @@ void drawSidebar(cairo_t* cr, const Rect& card) {
         drawPlaceIcon(cr, p, fr, size, color("on_surface"));
         text(cr, p.label, fr.x + lead, fr.y + (fr.h - textHeight(p.label, font, false)) / 2, font, false, color("on_surface"), 1, fr.w - lead - 12);
     }
+    cairo_restore(cr);
 }
 
 // ---- the files -------------------------------------------------------------------------------------------------------------------------
@@ -857,72 +867,155 @@ void drawTile(cairo_t* cr, const Entry& e, double x, double y, double size, doub
 
 // The pictures a little way above and below what is on screen are asked for first, so they are ready by the time the wheel brings them in
 // (the thumbnailer does the last asked first: the far ones go in before the near ones, and the ones on screen are asked for as they are drawn).
-void prefetchThumbs(double itemH, int perRow, double off, double viewH) {
+// ---- where each entry is (Icons and Details): in rows, and under a heading when they are in groups ----
+constexpr double kGroupH = 40;
+struct Spot { int column; double y; };
+Spot spotOf(int i) {
+    const Pane& p = pane();
+    const int columns = std::max(1, p.columns);
+    if (p.groups.empty()) return {i % columns, (i / columns) * p.cellH};
+    const auto group = std::prev(std::upper_bound(p.groups.begin() + 1, p.groups.end(), i, [](int at, const GroupRow& r) { return at < r.first; }));
+    const int k = i - group->first;
+    return {k % columns, group->y + kGroupH + (k / columns) * p.cellH};
+}
+double layoutRows() {  // the height of everything; sets where the groups are
+    Pane& p = pane();
+    const int total = static_cast<int>(p.view.size()), columns = std::max(1, p.columns);
+    if (p.groups.empty()) return (total + columns - 1) / columns * p.cellH;
+    double y = 0;
+    for (size_t i = 0; i < p.groups.size(); i++) {
+        p.groups[i].y = y;
+        const int count = (i + 1 < p.groups.size() ? p.groups[i + 1].first : total) - p.groups[i].first;
+        y += kGroupH + (count + columns - 1) / columns * p.cellH;
+    }
+    return y;
+}
+// The entries whose rows touch the part from `top` to `bottom`: [first, last).
+std::pair<int, int> entriesBetween(double top, double bottom) {
     const int total = static_cast<int>(pane().view.size());
-    const int firstVisible = std::max(0, static_cast<int>(off / itemH)) * perRow, lastVisible = std::min(total, (static_cast<int>((off + viewH) / itemH) + 1) * perRow);
-    const int reach = std::max(1, static_cast<int>(viewH / itemH * 1.5)) * perRow;
+    const auto firstBelow = [&](double y) { int a = 0, b = total; while (a < b) { const int m = (a + b) / 2; if (spotOf(m).y + pane().cellH > y) b = m; else a = m + 1; } return a; };
+    int last = firstBelow(top);
+    const int first = last;
+    while (last < total && spotOf(last).y < bottom) last++;
+    return {first, last};
+}
+void drawHeadings(cairo_t* cr, const Rect& rows, double off) {
+    for (const GroupRow& group : pane().groups) {
+        const double y = rows.y + group.y - off;
+        if (y + kGroupH < rows.y || y > rows.y + rows.h) continue;
+        text(cr, group.title, rows.x + 14, y + 12, 14, true, color("primary"), 1, rows.w - 40);
+    }
+}
+void prefetchThumbs(int first, int last) {
+    const int total = static_cast<int>(pane().view.size()), reach = std::max(8, (last - first) * 3 / 2);
     auto ask = [&](int i) { const Entry& e = entryAt(i); if (canThumbnail(e)) g.thumbs.get(e.path, true); };
     for (int d = reach; d > 0; d -= 1) {  // farthest first
-        if (lastVisible - 1 + d < total) ask(lastVisible - 1 + d);
-        if (firstVisible - d >= 0) ask(firstVisible - d);
+        if (last - 1 + d < total) ask(last - 1 + d);
+        if (first - d >= 0) ask(first - d);
+    }
+}
+
+// ---- the extra columns of Details ----
+struct ExtraColumn { const char* label; int sort; double w; };  // sort: -1 when it cannot be sorted by
+constexpr ExtraColumn kColumns[] = {{"Type", static_cast<int>(Sort::Type), 150}, {"Created", static_cast<int>(Sort::Created), 130}, {"Accessed", static_cast<int>(Sort::Accessed), 130}, {"Permissions", -1, 100}, {"Owner", -1, 90}};
+std::string rightsText(mode_t mode) {
+    std::string out = "rwxrwxrwx";
+    for (int i = 0; i < 9; i++) if (!(mode & (0400u >> i))) out[static_cast<size_t>(i)] = '-';
+    return out;
+}
+std::string userName(uid_t uid) {
+    static std::map<uid_t, std::string> known;
+    const auto [it, fresh] = known.try_emplace(uid);
+    if (fresh) { const auto* user = getpwuid(uid); it->second = user ? user->pw_name : std::to_string(uid); }
+    return it->second;
+}
+std::string columnText(const Entry& e, int column) {
+    switch (column) {
+        case 0: return entryType(e);
+        case 1: return e.created ? formatDate(e.created->tv_sec, g.clock24) : "—";
+        case 2: return formatDate(e.atime, g.clock24);
+        case 3: return rightsText(e.mode);
+        default: return userName(e.uid);
     }
 }
 
 void drawList(cairo_t* cr, const Rect& area) {
     constexpr double gap = 2, headH = 34;
     const double tile = kFileIconSizes[g.iconSize].details, rowH = tile + 12;
-    const double nameInset = tile + 26;
+    const bool tree = !g.pick.on && !inTrash() && !pane().finder && pane().search.s.empty();  // folders can be opened inside the list
+    const double lead = tree ? 32 : 14, nameInset = tile + lead + 12;
     const bool wide = area.w > 620;
     const double sizeW = wide ? 90 : 0, dateW = wide ? 130 : 0, rightPad = 20 + kBarW;
     // The header: click a column to sort by it.
     const double hy = area.y;
     const double sizeX = area.x + area.w - rightPad - dateW - sizeW, dateX = area.x + area.w - rightPad - dateW;
-    struct Col { const char* label; Sort by; double x, w; int align; };
+    struct Col { std::string label; int sort; double x, w; int align, extra; };
     const Sort dateSort = pane().sort == Sort::Created || pane().sort == Sort::Accessed ? pane().sort : Sort::Date;
     const char* dateLabel = dateSort == Sort::Created ? "Created" : dateSort == Sort::Accessed ? "Accessed" : "Modified";
-    const Col cols[] = {{"Name", Sort::Name, area.x + nameInset + 10, sizeX - area.x - nameInset - 22, 0}, {"Size", Sort::Size, sizeX, sizeW, 2}, {dateLabel, dateSort, dateX, dateW, 2}};
-    for (int i = 0; i < 3; i++) {
-        if (i > 0 && !wide) continue;
-        const Col& c = cols[i];
-        const bool hov = hot({c.x - 6, hy, c.w + 12, headH}, BtnSort, 10 + static_cast<int>(c.by));
-        const bool on = pane().sort == c.by;
-        const std::string label = i18n::tr(c.label);
-        text(cr, label, c.x, hy + (headH - 18) / 2, 13, true, color(on ? "primary" : "on_surface_variant"), hov ? 1.0 : 0.9, c.w - (on ? 18 : 0), c.align);
+    std::vector<Col> cols;
+    double nameEnd = wide ? sizeX - 12 : area.x + area.w - rightPad;
+    if (wide) {
+        cols.push_back({i18n::tr("Size"), static_cast<int>(Sort::Size), sizeX, sizeW, 2, -1});
+        cols.push_back({i18n::tr(dateLabel), static_cast<int>(dateSort), dateX, dateW, 2, -1});
+        for (int i = static_cast<int>(std::size(kColumns)) - 1; i >= 0; i--) {
+            const ExtraColumn& c = kColumns[i];
+            if (!(g.columns >> i & 1) || nameEnd - c.w - 12 - (area.x + nameInset) < 180) continue;  // (the name comes first when there is little room)
+            nameEnd -= c.w + 12;
+            cols.push_back({i18n::tr(c.label), c.sort, nameEnd + 6, c.w, 0, i});
+        }
+    }
+    cols.push_back({i18n::tr("Name"), static_cast<int>(Sort::Name), area.x + nameInset, nameEnd - area.x - nameInset - 10, 0, -1});
+    for (const Col& c : cols) {
+        const bool hov = hot({c.x - 6, hy, c.w + 12, headH}, BtnSort, c.sort < 0 ? 99 : 10 + c.sort);
+        const bool on = static_cast<int>(pane().sort) == c.sort;
+        text(cr, c.label, c.x, hy + (headH - 18) / 2, 13, true, color(on ? "primary" : "on_surface_variant"), hov && c.sort >= 0 ? 1.0 : 0.9, c.w - (on ? 18 : 0), c.align);
         if (on) {
-            const double tw = std::min(c.w - 18, textWidth(label, 13, true));
+            const double tw = std::min(c.w - 18, textWidth(c.label, 13, true));
             const double ix = c.align == 2 ? c.x + c.w - tw - 18 : c.x + tw + 2;
             icon(cr, pane().descending ? "alt-arrow-down" : "alt-arrow-up", ix, hy + (headH - 16) / 2, 16, color("primary"));
         }
     }
     const Rect rows{area.x, area.y + headH, area.w, area.h - headH};
-    const double content = pane().view.size() * (rowH + gap);
-    pane().scrollMax = std::max(0.0, content - rows.h);
-    pane().scroll = std::clamp(pane().scroll, 0.0, pane().scrollMax);
     pane().columns = 1;
     pane().cellH = rowH + gap;
+    const double content = layoutRows();
+    pane().scrollMax = std::max(0.0, content - rows.h);
+    pane().scroll = std::clamp(pane().scroll, 0.0, pane().scrollMax);
     cairo_save(cr);
     cairo_rectangle(cr, rows.x, rows.y, rows.w, rows.h);
     cairo_clip(cr);
     const double off = pane().scroll + pane().band.over, w = rows.w - kBarW;
-    prefetchThumbs(rowH + gap, 1, off, rows.h);
-    const int firstRow = std::max(0, static_cast<int>(off / (rowH + gap)) - 1), lastRow = std::min(static_cast<int>(pane().view.size()), static_cast<int>((off + rows.h) / (rowH + gap)) + 2);
-    for (int i = firstRow; i < lastRow; i++) {
+    const auto [first, last] = entriesBetween(off, off + rows.h);
+    prefetchThumbs(first, last);
+    drawHeadings(cr, rows, off);
+    for (int i = first; i < last; i++) {
         const Entry& e = entryAt(i);
-        const Rect row{rows.x, rows.y + i * (rowH + gap) - off, w, rowH};
-        const bool sel = isSelected(e), hov = hotIn(row, rows, Item, i), cur = pane().cursor == i && (!g.split || g.hitPane == g.activePane) && g.focus == 0;
+        const Rect row{rows.x, rows.y + spotOf(i).y - off, w, rowH};
+        const bool over = hotIn(row, rows, Item, i), sel = isSelected(e), cur = pane().cursor == i && (!g.split || g.hitPane == g.activePane) && g.focus == 0;
+        const double indent = std::min(e.depth, 12) * 22;
+        const bool arrow = tree && e.dir && hotIn({row.x + 4 + indent, row.y, 28, rowH}, rows, Expand, i), hov = over || arrow;
         const Color base = color("surface_container"), fg = color(sel ? "on_secondary_container" : "on_surface");
+        const double ink = e.hidden ? kHiddenInk : 1, soft = e.hidden ? kHiddenInk : 0.75;
         if (sel || hov) { src(cr, sel ? mix(color("on_surface"), color("secondary_container"), hov ? 0.06 : 0.0) : mix(color("on_surface"), base, 0.07)); rrect(cr, row.x, row.y, row.w, row.h, 16); cairo_fill(cr); }
         if (cur && !sel) { src(cr, color("outline_variant")); cairo_set_line_width(cr, 1.5); rrect(cr, row.x + 0.75, row.y + 0.75, row.w - 1.5, row.h - 1.5, 15); cairo_stroke(cr); }
         dropRing(cr, row, 16, i);
-        drawTile(cr, e, row.x + 14, row.y + 6, tile, tile / 3, sel);
-        text(cr, e.name, row.x + nameInset, row.y + (rowH - textHeight(e.name, 15, false)) / 2, 15, false, fg, e.hidden ? kHiddenInk : 1, (wide ? sizeX - 12 : row.x + row.w - 20) - (row.x + nameInset), 0);
-        if (wide) {
-            if (!e.dir) text(cr, formatSize(e.size), sizeX, row.y + (rowH - 18) / 2, 13, false, fg, e.hidden ? kHiddenInk : 0.75, sizeW, 2);
-            const std::string date = dateSort == Sort::Created
-                ? (e.created ? formatDate(e.created->tv_sec, g.clock24) : "—")
-                : formatDate(dateSort == Sort::Accessed ? e.atime : e.mtime, g.clock24);
-            text(cr, date, dateX, row.y + (rowH - 18) / 2, 13, false, fg, e.hidden ? kHiddenInk : 0.75, dateW, 2);
+        if (tree && e.dir) icon(cr, pane().expanded.count(e.path) ? "alt-arrow-down" : "alt-arrow-right", row.x + 9 + indent, row.y + (rowH - 18) / 2, 18, fg, arrow ? 1 : 0.6);
+        drawTile(cr, e, row.x + lead + indent, row.y + 6, tile, tile / 3, sel);
+        const double nameX = row.x + nameInset + indent, nameW = nameEnd - 10 - nameX;
+        const double used = e.where.empty() ? nameW : std::min(nameW * 0.65, textWidth(e.name, 15, false) + 2);
+        text(cr, e.name, nameX, row.y + (rowH - textHeight(e.name, 15, false)) / 2, 15, false, fg, ink, used, 0);
+        if (!e.where.empty()) text(cr, e.where, nameX + used + 12, row.y + (rowH - 18) / 2 + 1, 12, false, fg, 0.6, nameW - used - 12);
+        if (!wide) continue;
+        if (!e.dir) text(cr, formatSize(e.size), sizeX, row.y + (rowH - 18) / 2, 13, false, fg, soft, sizeW, 2);
+        else if (e.path.rfind(gvfsRoot(), 0) != 0) {
+            const int n = g.counts.get(e);
+            if (n >= 0) text(cr, std::to_string(n) + " " + i18n::tr(n == 1 ? "item" : "items"), sizeX, row.y + (rowH - 18) / 2, 13, false, fg, soft, sizeW, 2);
         }
+        const std::string date = dateSort == Sort::Created
+            ? (e.created ? formatDate(e.created->tv_sec, g.clock24) : "—")
+            : formatDate(dateSort == Sort::Accessed ? e.atime : e.mtime, g.clock24);
+        text(cr, date, dateX, row.y + (rowH - 18) / 2, 13, false, fg, soft, dateW, 2);
+        for (const Col& c : cols) if (c.extra >= 0) text(cr, columnText(e, c.extra), c.x, row.y + (rowH - 18) / 2, 13, false, fg, soft, c.w);
     }
     cairo_restore(cr);
 }
@@ -936,31 +1029,30 @@ void drawGrid(cairo_t* cr, const Rect& area) {
     const double spread = usable / pane().columns;  // the cells share the width, so the right edge is tidy
     pane().cellW = spread;
     pane().cellH = ch + gap;
-    const int rowsCount = (static_cast<int>(pane().view.size()) + pane().columns - 1) / pane().columns;
-    const double content = rowsCount * (ch + gap);
-    pane().scrollMax = std::max(0.0, content - area.h);
+    pane().scrollMax = std::max(0.0, layoutRows() - area.h);
     pane().scroll = std::clamp(pane().scroll, 0.0, pane().scrollMax);
     const double off = pane().scroll + pane().band.over;
-    prefetchThumbs(ch + gap, pane().columns, off, area.h);
+    const auto [first, last] = entriesBetween(off, off + area.h);
+    prefetchThumbs(first, last);
     cairo_save(cr);
     cairo_rectangle(cr, area.x, area.y, area.w, area.h);
     cairo_clip(cr);
-    const int firstRow = std::max(0, static_cast<int>(off / (ch + gap)) - 1), lastRow = std::min(rowsCount, static_cast<int>((off + area.h) / (ch + gap)) + 2);
-    for (int r = firstRow; r < lastRow; r++)
-        for (int c = 0; c < pane().columns; c++) {
-            const int i = r * pane().columns + c;
-            if (i >= static_cast<int>(pane().view.size())) break;
-            const Entry& e = entryAt(i);
-            const Rect cell{area.x + c * spread + 2, area.y + r * (ch + gap) - off, spread - 4, ch};
-            const bool sel = isSelected(e), hov = hotIn(cell, area, Item, i), cur = pane().cursor == i && (!g.split || g.hitPane == g.activePane) && g.focus == 0;
-            const Color base = color("surface_container");
-            if (sel || hov) { src(cr, sel ? color("secondary_container") : mix(color("on_surface"), base, 0.07)); rrect(cr, cell.x, cell.y, cell.w, cell.h, 24); cairo_fill(cr); }
-            dropRing(cr, cell, 24, i);
-            if (cur && !sel) { src(cr, color("outline_variant")); cairo_set_line_width(cr, 1.5); rrect(cr, cell.x + 0.75, cell.y + 0.75, cell.w - 1.5, cell.h - 1.5, 23); cairo_stroke(cr); }
-            drawTile(cr, e, cell.x + (cell.w - tile) / 2, cell.y + 10, tile, tile * 26 / 96, sel);
-            const Color fg = color(sel ? "on_secondary_container" : "on_surface");
-            text(cr, e.name, cell.x + 6, cell.y + 10 + tile + 8, 13, false, fg, e.hidden ? kHiddenInk : 1, cell.w - 12, 1, true, 2);
-        }
+    drawHeadings(cr, area, off);
+    for (int i = first; i < last; i++) {
+        const Entry& e = entryAt(i);
+        const Spot at = spotOf(i);
+        const Rect cell{area.x + at.column * spread + 2, area.y + at.y - off, spread - 4, ch};
+        const bool sel = isSelected(e), hov = hotIn(cell, area, Item, i), cur = pane().cursor == i && (!g.split || g.hitPane == g.activePane) && g.focus == 0;
+        const Color base = color("surface_container");
+        if (sel || hov) { src(cr, sel ? color("secondary_container") : mix(color("on_surface"), base, 0.07)); rrect(cr, cell.x, cell.y, cell.w, cell.h, 24); cairo_fill(cr); }
+        dropRing(cr, cell, 24, i);
+        if (cur && !sel) { src(cr, color("outline_variant")); cairo_set_line_width(cr, 1.5); rrect(cr, cell.x + 0.75, cell.y + 0.75, cell.w - 1.5, cell.h - 1.5, 23); cairo_stroke(cr); }
+        drawTile(cr, e, cell.x + (cell.w - tile) / 2, cell.y + 10, tile, tile * 26 / 96, sel);
+        const Color fg = color(sel ? "on_secondary_container" : "on_surface");
+        const double ty = cell.y + 10 + tile + 8;
+        text(cr, e.name, cell.x + 6, ty, 13, false, fg, e.hidden ? kHiddenInk : 1, cell.w - 12, 1, e.where.empty(), 2);
+        if (!e.where.empty()) text(cr, e.where, cell.x + 6, ty + 17, 11, false, fg, 0.6, cell.w - 12, 1);
+    }
     cairo_restore(cr);
 }
 
@@ -1173,11 +1265,9 @@ Rect itemRect(int i) {
     if (horizontal()) {
         return {(i / pane().rows) * pane().cellW + 2, (i % pane().rows) * pane().cellH, pane().cellW - 4, pane().cellH - 2};
     }
-    if (pane().mode == ViewMode::Icons) {
-        const int c = i % pane().columns, r = i / pane().columns;
-        return {c * pane().cellW + 2, r * pane().cellH, pane().cellW - 4, pane().cellH - 6};
-    }
-    return {0, 34 + i * pane().cellH, pane().content.w, pane().cellH - 2};
+    const Spot at = spotOf(i);
+    if (pane().mode == ViewMode::Icons) return {at.column * pane().cellW + 2, at.y, pane().cellW - 4, pane().cellH - 6};
+    return {0, 34 + at.y, pane().content.w, pane().cellH - 2};
 }
 void drawLasso(cairo_t* cr) {
     if (!pane().lasso) return;
@@ -1272,6 +1362,32 @@ void drawTabs(cairo_t* cr, const Rect& strip) {
     }
 }
 
+// Under the tabs while something is searched: where, in what, and only which files.
+bool filtersShown() { return !dashboardOpen() && !inTrash() && (filtering() || (g.focus == 1 && (!g.split || g.hitPane == g.activePane))); }
+void drawFilters(cairo_t* cr, const Rect& bar) {
+    const Pane& p = pane();
+    double x = bar.x;
+    const auto chip = [&](int arg, const std::string& label, bool on, bool menu) {
+        const double w = textWidth(label, 13, on) + (menu ? 46 : 28);
+        if (x + w > bar.x + bar.w) return;
+        const Rect r{x, bar.y, w, bar.h};
+        const bool hov = hot(r, FilterChip, arg);
+        const Color ink = color(on ? "on_secondary_container" : "on_surface_variant");
+        if (on || hov) { src(cr, on ? mix(ink, color("secondary_container"), hov ? 0.08 : 0) : mix(ink, color("surface_container"), 0.08)); rrect(cr, r.x, r.y, r.w, r.h, 10); cairo_fill(cr); }
+        if (!on) { src(cr, color("outline_variant")); cairo_set_line_width(cr, 1); rrect(cr, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, 9.5); cairo_stroke(cr); }
+        text(cr, label, r.x + 14, r.y + (r.h - textHeight(label, 13, on)) / 2, 13, on, ink, 1, w - 20);
+        if (menu) icon(cr, "alt-arrow-down", r.x + r.w - 26, r.y + (r.h - 16) / 2, 16, ink);
+        x += w + 8;
+    };
+    if (!showsRecent()) {
+        chip(0, i18n::tr("Subfolders too"), p.deep, false);
+        chip(1, i18n::tr("Text inside files"), p.contents, false);
+    }
+    chip(2, i18n::tr(kTypeFilters[p.typeFilter]), p.typeFilter != 0, true);
+    chip(3, i18n::tr(kDateFilters[p.dateFilter]), p.dateFilter != 0, true);
+    const std::string state = p.finder && !p.finderDone ? std::string(i18n::tr("Searching…")) : filtering() ? std::to_string(p.view.size()) + " " + i18n::tr("found") : "";
+    if (bar.x + bar.w - x > 90) text(cr, state, x, bar.y + (bar.h - 17) / 2, 13, false, color("on_surface_variant"), 0.85, bar.x + bar.w - x - 8, 2);
+}
 void drawContent(cairo_t* cr, const Rect& card) {
     Pane& p = pane();
     p.card = card;
@@ -1279,7 +1395,8 @@ void drawContent(cairo_t* cr, const Rect& card) {
     src(cr, color("surface_container"));
     rrect(cr, card.x, card.y, card.w, card.h, kRadius);
     cairo_fill(cr);
-    const double header = g.split ? 50 : 12;
+    const bool filters = filtersShown();
+    const double header = (g.split ? 50 : 12) + (filters ? 42 : 0);
     if (g.split) {
         drawCrumbs(cr, {card.x + 10, card.y + 8, card.w - 20, 34});
         if (g.hitPane == g.activePane) {
@@ -1301,13 +1418,14 @@ void drawContent(cairo_t* cr, const Rect& card) {
     const Rect statusBar{card.x + 12, card.y + card.h - footer + (picking ? pickGap : 0), card.w - 24, picking ? pickBar : 30};
     const Rect area{card.x + 12, card.y + header, card.w - 24, card.h - header - footer};
     p.content = area;
+    if (filters) drawFilters(cr, {area.x + 2, area.y - 42, area.w - 4, 32});
     const bool dashboard = dashboardOpen();
     if (!dashboard) hot(area, Empty);
     if (dashboard) drawRepoDashboard(cr, area);
     else if (p.view.empty()) {
         p.scroll = p.scrollMax = 0;
-        const bool emptyFolder = !p.loading && p.loadError.empty() && p.search.s.empty();
-        const std::string msg = p.loading ? std::string() : !p.loadError.empty() ? p.loadError : !p.search.s.empty() ? i18n::tr("No file matches your search") : i18n::tr("This folder is empty");
+        const bool searching = p.finder && !p.finderDone, emptyFolder = !p.loading && p.loadError.empty() && !filtering();
+        const std::string msg = p.loading || searching ? std::string() : !p.loadError.empty() ? p.loadError : showsRecent() ? i18n::tr("No recent files") : filtering() ? i18n::tr("No file matches your search") : i18n::tr("This folder is empty");
         if (!emptyFolder) text(cr, msg, area.x, area.y + area.h / 2 - 10, 16, false, color("on_surface_variant"), 0.8, area.w, 1);
         else {  // an empty folder: a Material shape with an empty box, what it says, and two buttons to put something in it
             const bool offer = !g.pick.on && !inTrash();
@@ -1486,6 +1604,9 @@ void drawMenu(cairo_t* cr, int W, int H) {
     }
 }
 
+void drawInfo(cairo_t* cr, const Rect& card);  // in panels.h
+void drawTree(cairo_t* cr, const Rect& area);
+void drawTerminal(cairo_t* cr, const Rect& box);
 bool drawSheet(cairo_t* cr, int W, int H);  // the larger ones, in sheets.h
 void drawDialog(cairo_t* cr, int W, int H) {
     if (g.dialog == Dlg::None || drawSheet(cr, W, H)) return;
@@ -1509,6 +1630,7 @@ void drawDialog(cairo_t* cr, int W, int H) {
         case Dlg::SaveAs: title = i18n::tr("Save"); okLabel = i18n::tr("Save"); break;
         case Dlg::SelectMatching: title = i18n::tr("Select matching"); okLabel = i18n::tr("Select"); break;
         case Dlg::PasteData: title = i18n::tr("Paste as a file"); okLabel = i18n::tr("Paste"); break;
+        case Dlg::Connect: title = i18n::tr("Connect to a server"); okLabel = i18n::tr("Connect"); break;
         case Dlg::NewBranch: title = i18n::tr("New branch"); okLabel = i18n::tr("Create"); break;
         case Dlg::Unlock: title = i18n::tr("Unlock drive"); okLabel = i18n::tr(g.unlocking ? "Unlocking…" : "Unlock"); break;
         case Dlg::ConfirmEmptyTrash: title = i18n::tr("Empty the Trash"); okLabel = title; break;
@@ -1516,7 +1638,7 @@ void drawDialog(cairo_t* cr, int W, int H) {
     }
     text(cr, title, x + 24, y + 22, 24, true, color("on_surface"));
     if (g.dialog == Dlg::Unlock) drawPassphrase(cr, {x + 24, y + 76, w - 48, 52}, g.dialogField);
-    else if (field) drawField(cr, {x + 24, y + 76, w - 48, 52}, DialogField, g.dialogField, 2, g.dialog == Dlg::SelectMatching ? "*.jpg" : "", false, false);
+    else if (field) drawField(cr, {x + 24, y + 76, w - 48, 52}, DialogField, g.dialogField, 2, g.dialog == Dlg::SelectMatching ? "*.jpg" : g.dialog == Dlg::Connect ? "sftp://user@computer/folder" : "", false, false);
     else text(cr, i18n::tr(emptyTrash ? "All items in the Trash will be permanently deleted." :
                                        "The selected items will be deleted for good. This cannot be undone."),
               x + 24, y + 70, 15, false, color("on_surface_variant"), 1, w - 48, 0, true);
@@ -1654,28 +1776,49 @@ void drawWindow(cairo_t* cr, int W, int H) {
     double x = kPad;
     double top = kPad + 44 + 12;
     const double bottom = H - kPad;
+    const double sidebarW = g.compactPlaces ? 200 : kSideW;
+    const bool tree = g.treeOpen && !g.pick.on;
+    g.treeArea = {};
     if (g.placesOpen) {
-        const double sidebarW = g.compactPlaces ? 200 : kSideW;
-        g.sidebar = {x, top, sidebarW, bottom - top};
+        g.sidebar = {x, top, sidebarW, tree ? (bottom - top) / 2 - 6 : bottom - top};
         drawSidebar(cr, g.sidebar);
-        x += sidebarW + 12;
     } else {
         g.sidebar = {};
         g_sideRows.clear();
     }
-    const double width = W - kPad - x;
+    if (tree) {
+        const double y = g.placesOpen ? g.sidebar.y + g.sidebar.h + 12 : top;
+        src(cr, color("surface_container"));
+        rrect(cr, x, y, sidebarW, bottom - y, kRadius);
+        cairo_fill(cr);
+        g.treeArea = {x + 8, y + 12, sidebarW - 16, bottom - y - 24};
+        drawTree(cr, g.treeArea);
+    }
+    if (g.placesOpen || tree) x += sidebarW + 12;
+    double width = W - kPad - x;
     if (!g.pick.on) {
         drawTabs(cr, {x, top, width, 36});
         top += 36 + 8;
+        if (g.infoOpen && width > 280 + 340) {
+            drawInfo(cr, {x + width - 280, top, 280, bottom - top});
+            width -= 280 + 12;
+        }
     }
+    double contentBottom = bottom;
+#ifdef FIL3S_TERMINAL
+    if (g.termOpen && bottom - top > 300) {
+        contentBottom -= std::clamp(g.termH, 100.0, bottom - top - 180) + 12;
+        drawTerminal(cr, {x, contentBottom + 12, width, bottom - contentBottom - 12});
+    }
+#endif
     if (g.split) {
         const double half = (width - 12) / 2;
         g.hitPane = 0;
-        drawContent(cr, {x, top, half, bottom - top});
+        drawContent(cr, {x, top, half, contentBottom - top});
         g.hitPane = 1;
-        drawContent(cr, {x + half + 12, top, half, bottom - top});
+        drawContent(cr, {x + half + 12, top, half, contentBottom - top});
         g.hitPane = -1;
-    } else drawContent(cr, {x, top, width, bottom - top});
+    } else drawContent(cr, {x, top, width, contentBottom - top});
     drawAddressHints(cr, W);
     drawToast(cr, W, H);
     drawMenu(cr, W, H);

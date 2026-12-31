@@ -65,6 +65,9 @@
 #include "cursor-shape-v1-client-protocol.h"
 #include "drives.h"
 #include "gitmodel.h"
+#ifdef FIL3S_TERMINAL
+#include "../term/session.h"
+#endif
 #include "xdg-shell-client-protocol.h"
 #include "../gui/winctl.h"
 
@@ -75,6 +78,9 @@ using Clock = std::chrono::steady_clock;
 #include "../gui/proc.h"
 #include "model.h"
 #include "convert.h"
+#include "find.h"
+#include "network.h"
+#include "service.h"
 
 struct Field {
     std::string s;
@@ -87,7 +93,7 @@ struct Field {
 constexpr int kDefaultW = 1180, kDefaultH = 720, kMinW = 760, kMinH = 480;
 constexpr double kPad = 16, kHeaderH = 56, kSideW = 248, kRadius = 28;
 
-enum Id { None, PreviewClose, PreviewOpen, PreviewPrev, PreviewNext, BtnBack, BtnForward, BtnUp, BtnClose, BtnMinimize, BtnMaximize, BtnSettings, BtnSort, BtnSplit, BtnSidebar, BtnNew, BtnNewTab, TabRow, TabClose, AddressBar, AddressField, AddressHint, BtnGo, BtnCopyPath, Crumb, SideEmpty, ScrollThumb, ScrollTrack, PlaceRow, Item, SearchField, SearchClear, MenuRow, DialogOk, DialogCancel, DialogField, DialogField2, DialogButton, DialogCheck, DialogTab, BtnPause, Scrim, StatusCancel, PickOpen, DiskSpace, EmptyNewFile, EmptyNewFolder, BtnGit, GitBtn, GitCommit, Empty };
+enum Id { None, PreviewClose, PreviewOpen, PreviewPrev, PreviewNext, BtnBack, BtnForward, BtnUp, BtnClose, BtnMinimize, BtnMaximize, BtnSettings, BtnSort, BtnSplit, BtnSidebar, BtnNew, BtnNewTab, TabRow, TabClose, AddressBar, AddressField, AddressHint, BtnGo, BtnCopyPath, Crumb, SideEmpty, ScrollThumb, ScrollTrack, PlaceRow, Item, SearchField, SearchClear, MenuRow, DialogOk, DialogCancel, DialogField, DialogField2, DialogButton, DialogCheck, DialogTab, BtnPause, FilterChip, Expand, TreeItem, TreeArrow, TermArea, TermEdge, Scrim, StatusCancel, PickOpen, DiskSpace, EmptyNewFile, EmptyNewFolder, BtnGit, GitBtn, GitCommit, Empty };
 struct Hit { Rect r; int id, arg, pane; };
 
 struct AddressHintQuery {
@@ -113,7 +119,7 @@ struct AddressHints {
 enum class IconStyle { Classic, Manila, Tonal, Stack, Squircle, Expressive };  // how folders and files are drawn
 
 // One entry of the right-click menu; an entry with `children` opens a second panel beside it.
-enum class Act { Undo, Redo, Properties, PasteInto, PasteLink, SelectMatching, InvertSelection, Zoom, ShowTarget, NewFromTemplate, ReopenTab, DuplicateTab, CloseOtherTabs, CloseTab, AddPlace, RemovePlace, ResetPlaces, EjectDrive, TogglePlacesView, HideAppName, OpenPlace, Open, OpenWith, OtherApplications, RunExecutable, SetView, SetIconSize, SetSort, SortOrder, SetDefaultSort, DefaultSortOrder, FoldersFirst, HiddenLast, CopyToPane, MoveToPane, Cut, Copy, CopyPath, CopyFolderPath, EditLocation, CopyPlacePath, CopyNames, Duplicate, NewWindow, Terminal, Paste, Rename, Trash, Delete, Restore, EmptyTrash, NewTab, NewFolder, NewFile, Convert, Compress, Extract, ExtractHere, SelectAll, Refresh, Hidden, ToggleFavorite, FavoritesFirst, SetIconStyle, SetFolderColor, MenuBack, SaveFolderView, None };
+enum class Act { Undo, Redo, Properties, PasteInto, PasteLink, SelectMatching, InvertSelection, ShowTarget, SetTypeFilter, SetDateFilter, ToggleGroups, ToggleColumn, TogglePanel, Service, Connect, Disconnect, NewFromTemplate, ReopenTab, DuplicateTab, CloseOtherTabs, CloseTab, AddPlace, RemovePlace, ResetPlaces, EjectDrive, TogglePlacesView, HideAppName, OpenPlace, Open, OpenWith, OtherApplications, RunExecutable, SetView, SetIconSize, SetSort, SortOrder, SetDefaultSort, DefaultSortOrder, FoldersFirst, HiddenLast, CopyToPane, MoveToPane, Cut, Copy, CopyPath, CopyFolderPath, EditLocation, CopyPlacePath, CopyNames, Duplicate, NewWindow, Terminal, Paste, Rename, Trash, Delete, Restore, EmptyTrash, NewTab, NewFolder, NewFile, Convert, Compress, Extract, ExtractHere, SelectAll, Refresh, Hidden, ToggleFavorite, FavoritesFirst, SetIconStyle, SetFolderColor, MenuBack, SaveFolderView, None };
 struct MenuItem {
     std::string label;
     const char* icon = "";
@@ -128,7 +134,7 @@ struct MenuItem {
     bool checked = false;
     std::optional<Color> swatch;
 };
-enum class Dlg { None, NewFolder, NewFile, Rename, ConfirmDelete, ConfirmEmptyTrash, SaveAs, NewBranch, Unlock, Clash, StopWork, Properties, RenameMany, SelectMatching, PasteData };
+enum class Dlg { None, NewFolder, NewFile, Rename, ConfirmDelete, ConfirmEmptyTrash, SaveAs, NewBranch, Unlock, Clash, StopWork, Properties, RenameMany, SelectMatching, PasteData, Connect, Login };
 bool isDeleteConfirmation(Dlg dialog) {
     return dialog == Dlg::ConfirmDelete || dialog == Dlg::ConfirmEmptyTrash;
 }
@@ -167,11 +173,22 @@ struct Buffer {
     }
 };
 
+constexpr const char* kRecent = "recent:";   // the rows of the sidebar that are not folders
+constexpr const char* kConnect = "connect:";
+struct GroupRow { int first; std::string title; double y; };  // the first entry of a group, and where its heading is
+
 struct Pane : FolderView {
     std::string cwd;
     std::vector<std::string> back, forward, crumbPaths;
     std::vector<Entry> entries;
     std::vector<int> view;
+    std::vector<GroupRow> groups;
+    std::set<std::string> expanded;  // the folders that are open inside the list (Details)
+    std::shared_ptr<Finder> finder;  // a search in the subfolders or in the files, or the recent files: `entries` is what it found
+    std::string finderKey, finderAsked;
+    Clock::time_point finderAt{}, finderTaken{};
+    bool finderDone = false, deep = false, contents = false;
+    int typeFilter = 0, dateFilter = 0;
     bool loading = false, viewDirty = true, keepScroll = false;
     std::string loadError;
     uint64_t generation = 0;
@@ -267,6 +284,15 @@ struct App {
     IconStyle iconStyle = IconStyle::Expressive;
     int iconSize = 1;
     AddressHints addressHints;
+    bool grouped = false, infoOpen = false, treeOpen = false, termOpen = false, termDrag = false;
+    double termH = 250, sideScroll = 0;
+    int columns = 0;  // the extra columns of Details, a bit each (kColumns in ui.h)
+    FolderCounts counts;
+    std::shared_ptr<Connection> connection;  // the one that is being made
+    std::vector<Place> connections;
+    std::string springDest;                  // files are held over this folder: after a moment it opens
+    Clock::time_point springAt{};
+    int dndTree = -1;
     std::set<std::string> favorites;  // folders marked as favorites
     std::string terminal = "kitty";
     int focus = 0;
@@ -336,7 +362,7 @@ struct App {
     uint32_t dndReadAction = 0, dndReadFinishAction = 0;
     wl_data_offer* dndReadOffer = nullptr;
     Clock::time_point dndReadAt{};
-    Rect sidebar;
+    Rect sidebar, treeArea;
 
     // Menu and dialog.
     bool menuOpen = false;
@@ -383,7 +409,7 @@ void drawRepoDashboard(cairo_t* cr, const Rect& area);
 
 Pane& pane() { return g.panes[g.hitPane >= 0 ? g.hitPane : g.activePane]; }
 bool dashboardOpen() {
-    return !g.pick.on && pane().search.s.empty() && isRepoRoot(pane().cwd) && gitDashboardPreferred(pane().cwd);
+    return !g.pick.on && pane().search.s.empty() && !pane().finder && !pane().typeFilter && !pane().dateFilter && isRepoRoot(pane().cwd) && gitDashboardPreferred(pane().cwd);
 }
 struct FileIconSize {
     const char* key;
@@ -403,6 +429,7 @@ bool horizontal() { return pane().mode == ViewMode::Compact && !dashboardOpen();
 
 #include "ui.h"
 #include "sheets.h"
+#include "panels.h"
 #include "gitui.h"
 #include "window.h"
 }  // namespace

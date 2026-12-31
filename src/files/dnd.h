@@ -215,12 +215,12 @@ void dndLocateTab() {
 // What is under the pointer: a folder of the list, a place of the sidebar, or the folder the pane shows. Fills g.dndPane / dndItem / dndPlace / dndDest.
 void dndLocate(double x, double y) {
     g.px = x; g.py = y;
-    g.dndPane = -1; g.dndItem = -1; g.dndPlace = -1; g.dndTab = -1; g.dndTabAt = -1;
+    g.dndPane = -1; g.dndItem = -1; g.dndPlace = -1; g.dndTab = -1; g.dndTabAt = -1; g.dndTree = -1;
     g.dndDest.clear();
     if (offersTab()) { dndLocateTab(); return; }
     for (auto it = g.hits.rbegin(); it != g.hits.rend(); ++it) {
         if (!it->r.contains(x, y)) continue;
-        if (it->id == Item) {
+        if (it->id == Item || it->id == Expand) {
             const int p = it->pane >= 0 ? it->pane : g.activePane;
             g.hitPane = p;
             const bool valid = it->arg >= 0 && it->arg < static_cast<int>(g.panes[p].view.size());
@@ -236,6 +236,7 @@ void dndLocate(double x, double y) {
             g.dndDest = g_sideRows[static_cast<size_t>(it->arg)].path;
             return;
         }
+        if (it->id == TreeItem || it->id == TreeArrow) { g.dndTree = it->arg; g.dndDest = g_tree.rows[static_cast<size_t>(it->arg)].path; return; }
         if (it->id == TabRow) { g.dndTab = it->arg; g.dndDest = tabFolder(it->arg); return; }
         if (it->pane >= 0) { g.dndPane = it->pane; g.dndDest = g.panes[it->pane].cwd; return; }
     }

@@ -239,6 +239,8 @@ std::vector<fs::path> templates() {
 bool commitSheet() {
     switch (g.dialog) {
         case Dlg::Clash: answerClash(g.clash.folders ? Clash::Replace : Clash::KeepBoth); return true;  // (Enter never replaces a file)
+        case Dlg::Login: commitLogin(); return true;
+        case Dlg::Connect: { const std::string address = g.dialogField.s; if (!isAddress(address)) { say(i18n::tr("Start with sftp://, smb://, ftp://, dav:// or nfs://")); return true; } closeDialog(); startConnection(address); return true; }
         case Dlg::StopWork: g.worker.cancelAll(); g.running = false; return true;
         case Dlg::Properties: closeDialog(); return true;
         case Dlg::SelectMatching: { const std::string pattern = g.dialogField.s; closeDialog(); if (!pattern.empty()) selectMatching(pattern); return true; }
@@ -263,6 +265,7 @@ bool commitSheet() {
 }
 void sheetButton(int arg) {
     if (g.dialog == Dlg::Clash) { answerClash(static_cast<Clash>(arg)); return; }
+    if (g.dialog == Dlg::Login && g.connection) { { std::lock_guard<std::mutex> lock(g.connection->mutex); g.connection->choice = arg; } g.connection->reply(); closeDialog(); return; }
     if (g.dialog != Dlg::Properties || !g.props) return;
     if (arg < 100) toggleRight(arg);
     else if (arg == 100) spreadRights();

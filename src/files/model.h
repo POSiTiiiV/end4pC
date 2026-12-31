@@ -17,6 +17,11 @@ struct Entry {
     Kind kind = Kind::Other;
     std::string extension;
     std::string lower;  // the name in lower case, for sorting and filtering
+    mode_t mode = 0;
+    uid_t uid = 0;
+    std::string where;   // found by a search: the folder it is in
+    std::string parent;  // in a folder that was opened inside the list: that folder
+    int depth = 0;
 };
 
 std::string lowerCase(std::string s) {
@@ -387,6 +392,8 @@ bool readEntry(const fs::path& path, Entry& e) {
     e.link = S_ISLNK(lst.st_mode);
     if (e.link) { if (stat(e.path.c_str(), &st) != 0) st = lst; } else st = lst;
     e.dir = S_ISDIR(st.st_mode);
+    e.mode = st.st_mode;
+    e.uid = st.st_uid;
     e.regular = S_ISREG(st.st_mode);
     e.size = e.dir ? 0 : static_cast<uint64_t>(st.st_size);
     e.mtime = st.st_mtime;
@@ -461,14 +468,18 @@ struct Lister : std::enable_shared_from_this<Lister> {
     Listing result;
     std::atomic<uint64_t> wanted{0};
     int wakeFd = -1;
-    void request(const std::string& dir, uint64_t generation) {
+    void request(const std::string& dir, uint64_t generation, const std::set<std::string>& expanded = {}) {
         wanted = generation;
-        std::thread([this, keepAlive = shared_from_this(), dir, generation] {
+        std::thread([this, keepAlive = shared_from_this(), dir, generation, expanded] {
             Listing l;
             l.dir = dir;
             l.generation = generation;
             l.view = directoryView(dir);
             l.entries = readFolder(dir, l.error);
+            for (const std::string& folder : expanded) {  // the folders that are open inside the list
+                std::string ignored;
+                for (Entry& e : readFolder(folder, ignored)) { e.parent = folder; l.entries.push_back(std::move(e)); }
+            }
             l.done = true;
             {
                 std::lock_guard<std::mutex> lock(mutex);
@@ -1392,6 +1403,22 @@ struct Worker {
 };
 
 // Detached so the launched application outlives this window.
+void launchCommand(const std::vector<std::string>& command, const std::string& cwd) {
+    std::vector<char*> argv;
+    for (const std::string& word : command) argv.push_back(const_cast<char*>(word.c_str()));
+    argv.push_back(nullptr);
+    const pid_t pid = command.empty() ? -1 : fork();
+    if (pid == 0) {
+        if (fork() == 0) {
+            setsid();
+            if (chdir(cwd.c_str()) != 0) _exit(126);
+            const int null = open("/dev/null", O_RDWR);
+            if (null >= 0) { dup2(null, 0); dup2(null, 1); dup2(null, 2); }
+            execvp(argv[0], argv.data());
+        }
+        _exit(0);
+    } else if (pid > 0) waitpid(pid, nullptr, 0);
+}
 void launchDetached(const char* program, const char* arg, const char* cwd = nullptr, bool exact = false) {
     const pid_t pid = fork();
     if (pid == 0) {
