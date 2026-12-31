@@ -214,6 +214,7 @@
   "customImagePath": "",
   "lyricsProvider": "auto",
   "weatherUnit": "celsius",
+  "weatherWindUnit": "kmh",
   "prefixAction": "/",
   "prefixApp": ">",
   "prefixClipboard": ";",

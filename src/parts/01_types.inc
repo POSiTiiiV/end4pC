@@ -112,6 +112,10 @@ struct Bar {
     hidpi::SurfaceScale shScale;
     zwlr_layer_surface_v1* shLayer = nullptr;
     uint32_t shW = 0, shH = 0;
+    using Image = std::unique_ptr<cairo_surface_t, decltype(&cairo_surface_destroy)>;
+    Image slideImage{nullptr, cairo_surface_destroy};
+    Image shadowImage{nullptr, cairo_surface_destroy};
+    std::string shadowImageSig;
     std::string shSig;
     Strip strips[4];
     Strip joints[2];  // KDE only: the frame colour beside the ends of the bar (see applyFrame)
@@ -145,6 +149,18 @@ struct Bar {
     bool wsPillSeen = false;
     std::chrono::steady_clock::time_point wsPillLast;
     std::string screensApplied;
+    bool autoHideApplied = false;
+    bool hidden = false;
+    bool hiddenDrawn = false;
+    std::chrono::steady_clock::time_point hideAt{};
+    Strip revealEdge;
+    bool edgeHovered = false;
+    bool heldBySearch = false;
+    bool aboveSearchCatcher = false;
+    double slideFrom = 1.0;
+    double slide = 1.0;
+    bool slideOut = true;
+    std::chrono::steady_clock::time_point slideStart{};
     BlurSurface blur;
 };
 
@@ -273,6 +289,7 @@ struct Config {
     }
     int dividerSpacing = 1;
     int barShadow = 0;
+    int barAutoHide = 0;
     std::string islandView = "media";
     int dynamicIsland = 1;
     std::string lockAnimation = "split_h";  // none | split_h | split_v | shape | zoom
@@ -390,6 +407,7 @@ struct Config {
     int weatherTheme = 1;
     int weatherInterval = 10;
     std::string weatherUnit = "celsius";
+    std::string weatherWindUnit = "kmh";
     std::string prefixes[9] = {"/", ">", ";", ":", "=", "$", "?", "<", "."};
     std::string lyricsProvider = "auto";
     std::string searchEngine = "https://www.google.com/search?q=";
@@ -1128,6 +1146,7 @@ struct PrivacyBar {
 struct DrivesBar {
     std::vector<DriveInfo> list;
     std::set<std::string> ejecting;
+    std::map<std::string, std::pair<std::string, std::chrono::steady_clock::time_point>> reportedUnmounts;
     bool primed = false;
     bool watching = false;
     long long stamp = 0;

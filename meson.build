@@ -173,6 +173,9 @@ test('identity', executable('identity-test', 'tests/identity/test_identity.cpp',
 # The remembered power profile per power source (src/power_profile.h)
 test('power_profile', executable('power-profile-test', 'tests/power_profile/test_power_profile.cpp', install: false))
 
+# Wind speed in the weather panel (src/weather_units.h)
+test('weather_units', executable('weather-units-test', 'tests/weather/test_weather_units.cpp', install: false))
+
 # The login screen's users, sessions, host configs and greetd wire shapes (src/greetdata.h, src/greetproto.h)
 test('greetdata', executable('greetdata-test', 'tests/greet/test_greetdata.cpp', install: false, dependencies: threads))
 
@@ -217,6 +220,7 @@ if 'fil3s' in apps
     install: false)
   test('files-tabs', executable('files-tabs-test', 'tests/files/test_tabs.cpp', generated,
     dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, gio], install: false), timeout: 30)
+  test('files-drives', executable('files-drives-test', 'tests/files/test_drives.cpp', dependencies: [gio, threads], install: false), timeout: 30)
   test('files-git', executable('files-git-test', 'tests/files/test_git.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 
   # The file chooser of the system (src/portal_chooser.c): xdg-desktop-portal asks it for the dialogs of other programs and it opens Files in --pick mode.

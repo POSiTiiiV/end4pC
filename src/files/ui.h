@@ -130,6 +130,24 @@ void drawField(cairo_t* cr, const Rect& r, int id, Field& f, int which, const st
     }
 }
 
+// The passphrase of a drive is drawn as one dot per character. The caret and the selection count bytes, so they are moved along.
+constexpr const char* kDot = "\u2022";
+constexpr size_t kDotBytes = 3;
+size_t dotIndex(const std::string& s, size_t at) {
+    return at == std::string::npos ? at : static_cast<size_t>(g_utf8_strlen(s.data(), static_cast<gssize>(std::min(at, s.size())))) * kDotBytes;
+}
+std::string dots(const std::string& s) {
+    std::string out;
+    for (size_t n = dotIndex(s, s.size()) / kDotBytes; n > 0; n--) out += kDot;
+    return out;
+}
+void drawPassphrase(cairo_t* cr, const Rect& r, Field& f) {
+    Field hidden{dots(f.s), dotIndex(f.s, f.cur), dotIndex(f.s, f.anchor), f.scroll, f.textX};
+    drawField(cr, r, DialogField, hidden, 2, i18n::tr("Passphrase"), false, false);
+    f.scroll = hidden.scroll;
+    f.textX = hidden.textX;
+}
+
 // ---- the header ------------------------------------------------------------------------------------------------------------------------
 void drawAddress(cairo_t* cr, const Rect& r) {
     Pane& p = pane();
@@ -316,7 +334,7 @@ void placeRow(cairo_t* cr, const Rect& r, const Place& p, int index, bool curren
     const bool hov = hot(r, PlaceRow, index);
     const int size = g.compactPlaces ? 18 : 22, font = g.compactPlaces ? 13 : 15;
     const double lead = g.compactPlaces ? 38 : 50;
-    const Color bg = current ? color("secondary_container") : color("surface_container"), fg = current ? color("on_secondary_container") : color("on_surface");
+    const Color bg = current ? color("secondary_container") : color("surface_container"), fg = current ? color("on_secondary_container") : color(p.path.empty() ? "on_surface_variant" : "on_surface");
     if (current || hov) { src(cr, current ? bg : mix(color("on_surface"), bg, 0.08)); rrect(cr, r.x, r.y, r.w, r.h, r.h / 2); cairo_fill(cr); }
     if (g.dndActive && g.dndOk && g.dndPlace == index) dndRing(cr, r, r.h / 2);
     drawPlaceIcon(cr, p, r, size, fg);
@@ -1470,11 +1488,13 @@ void drawDialog(cairo_t* cr, int W, int H) {
         case Dlg::Rename: title = i18n::tr("Rename"); okLabel = i18n::tr("Rename"); break;
         case Dlg::SaveAs: title = i18n::tr("Save"); okLabel = i18n::tr("Save"); break;
         case Dlg::NewBranch: title = i18n::tr("New branch"); okLabel = i18n::tr("Create"); break;
+        case Dlg::Unlock: title = i18n::tr("Unlock drive"); okLabel = i18n::tr(g.unlocking ? "Unlocking…" : "Unlock"); break;
         case Dlg::ConfirmEmptyTrash: title = i18n::tr("Empty the Trash"); okLabel = title; break;
         default: title = i18n::tr("Delete forever?"); okLabel = i18n::tr("Delete"); break;
     }
     text(cr, title, x + 24, y + 22, 24, true, color("on_surface"));
-    if (field) drawField(cr, {x + 24, y + 76, w - 48, 52}, DialogField, g.dialogField, 2, "", false, false);
+    if (g.dialog == Dlg::Unlock) drawPassphrase(cr, {x + 24, y + 76, w - 48, 52}, g.dialogField);
+    else if (field) drawField(cr, {x + 24, y + 76, w - 48, 52}, DialogField, g.dialogField, 2, "", false, false);
     else text(cr, i18n::tr(emptyTrash ? "All items in the Trash will be permanently deleted." :
                                        "The selected items will be deleted for good. This cannot be undone."),
               x + 24, y + 70, 15, false, color("on_surface_variant"), 1, w - 48, 0, true);

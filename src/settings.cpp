@@ -498,6 +498,7 @@ std::vector<Page> makePages() {
         {Text, "groupColor", "Custom group color", "Or type your own color, like #1e1e2e, and press Enter. Type - for the default."},
         {Action, "groupLooksReset", "Widget looks", "Back to the looks the Separated style gives the widgets, undoing the ones picked from their popups in the bar.", {}, 0, 100, 1, "Reset"},
         {Choice, "barScreens", "Bar on screens", "Which screens get the bar. The other ones keep their wallpaper but have no bar.", {}},
+        {Toggle, "barAutoHide", "Auto-hide bar", "Reveal the bar by touching its screen edge or opening Search. The bar slides over windows without moving them.", {}},
         {Toggle, "barShadow", "Bar shadow", "A soft shadow under the bar, in every style. With the bar background off, the widgets keep their own shadow.", {}},
         {Toggle, "barBackground", "Bar background", "Turn it off to hide the bar's background: only the widgets stay, floating over the desktop.", {}},
         {Slider, "frame", "Screen frame", "Thickness of the black frame around the screen.", {}, 0, 12, 1, "px"},
@@ -628,6 +629,7 @@ std::vector<Page> makePages() {
     }});
     p.push_back({"Services", "cloud-sun", {
         {Choice, "weatherUnit", "Temperature unit", "Used by the weather on the lock screen.", {{"celsius", "Celsius"}, {"fahrenheit", "Fahrenheit"}}},
+        {Choice, "weatherWindUnit", "Wind speed unit", "Choose km/h or mph for the weather panel.", {{"kmh", "km/h"}, {"mph", "mph"}}},
         {Slider, "weatherInterval", "Update every", "How often the weather is fetched again while the screen is locked. A fresh answer is not fetched twice within this time.", {}, 5, 120, 5, "min"},
         {Toggle, "weatherTheme", "Use the theme colors", "Paints the weather card of the desktop with the colors of your theme instead of the colors of the sky.", {}},
         {Text, "weatherCity", "Weather city", "Leave it empty to find your place by IP address."},
@@ -1133,6 +1135,7 @@ void loadConfig() {
     g.val.insert({"lockAnimationPace", "snappy"});
     g.val.insert({"barSpacing", "4"});
     g.val.insert({"barShadow", "0"});
+    g.val.insert({"barAutoHide", "0"});
     g.val.insert({"dynamicIsland", "0"});
     g.val.insert({"islandClick", "0"});
     g.val.insert({"islandView", "media"});
@@ -1215,6 +1218,7 @@ void loadConfig() {
             if (jsonValue(t, r.key, v)) g.val[r.key] = v;
         }
     if (auto& transition = g.val["wallpaperTransition"]; !wallpaper::validTransition(transition)) transition = "fade";  // (as the shell does)
+    g.val["weatherWindUnit"] = jsonValueIs(t, "weatherWindUnit", "mph") ? "mph" : "kmh";
     auto& specialIndicator = g.val["specialWorkspaceIndicator"];
     if (specialIndicator != "overlay" && specialIndicator != "compact" && specialIndicator != "off") specialIndicator = "focus";
     auto& specialPlacement = g.val["specialWorkspacePlacement"];

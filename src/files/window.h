@@ -672,6 +672,7 @@ void emptyTrash() {
     if (!ec && !all.empty()) g.worker.submit({Op::EmptyTrash, std::move(all), "", {}});
 }
 void openDialog(Dlg d, const std::string& initial, const std::string& target) {
+    g.unlocking = false;
     g.dialog = d;
     g.dialogField = {initial, initial.size()};
     g.dialogTarget = target;
@@ -687,8 +688,74 @@ void startRename() {
     openDialog(Dlg::Rename, n, sel[0]->path);
     if (dot != std::string::npos && dot > 0 && !sel[0]->dir) g.dialogField.cur = dot;  // the caret before the extension
 }
-void closeDialog() { g.dialog = Dlg::None; g.focus = 0; g.dirty = true; }
+void closeDialog() { if (g.dialog == Dlg::Unlock) udisks::wipe(g.dialogField.s); g.unlocking = false; g.dialog = Dlg::None; g.focus = 0; g.dirty = true; }
+// A row of the sidebar: a folder opens, a drive that is not mounted is mounted first (a locked one asks for its passphrase).
+void openPlace(const Place& place) {
+    if (!place.path.empty()) { navigate(place.path); return; }
+    if (place.volume.empty() || g.openingDrives.contains(place.volume)) return;
+    const int index = g.hitPane >= 0 ? g.hitPane : g.activePane;
+    if (place.locked) {
+        g.unlockPane = index;
+        openDialog(Dlg::Unlock, "", place.volume);
+        return;
+    }
+    g.openingDrives.emplace(place.volume, App::DriveOpen{index, g.panes[index].cwd});
+    g.volumes.open(place.volume);
+}
+void refreshDrives() {
+    auto now = driveList(g.volumes.volumes());
+    if (now != g.drives) { g.drives = std::move(now); g.dirty = true; }
+}
+void driveOpened(const udisks::Result& r) {
+    const bool asked = g.dialog == Dlg::Unlock && g.unlocking && g.dialogTarget == r.object;
+    auto pending = g.openingDrives.extract(r.object);
+    if (pending.empty()) return;
+    const auto& request = pending.mapped();
+    if (asked && r.stillLocked) {  // a wrong passphrase, most of the time: the dialog stays to try again
+        g.unlocking = false;
+        udisks::wipe(g.dialogField.s);
+        g.dialogField = {};
+        say(i18n::tr("Could not unlock the drive. Check the passphrase and try again."));
+        return;
+    }
+    if (asked) { closeDialog(); g.toast.clear(); }  // (the complaint about an earlier try is over)
+    if (!r.ok) { say(i18n::tr("Could not mount the drive") + (r.error.empty() ? "" : ": " + r.error)); return; }
+    if (g.dialog != Dlg::None || (!asked && request.unlock) || (!g.split && g.activePane != request.pane) || g.panes[request.pane].cwd != request.folder) return;
+    const int previousPane = g.hitPane;
+    const int previousFocus = g.focus;
+    g.hitPane = request.pane;
+    navigate(r.mount);
+    g.hitPane = previousPane;
+    if (request.pane != g.activePane) g.focus = previousFocus;
+}
+void driveEjected(const udisks::Result& r) {
+    for (int index = 0; index < 2; ++index) {  // a pane that was looking at the drive goes home
+        const std::string& cwd = g.panes[index].cwd;
+        const bool gone = std::any_of(r.unmounted.begin(), r.unmounted.end(), [&](const std::string& m) { return cwd == m || cwd.rfind(m + "/", 0) == 0; });
+        if (!gone) continue;
+        g.hitPane = index;
+        navigate(homeDir(), false);
+        g.hitPane = -1;
+    }
+    if (r.siblingMounted) {
+        say(i18n::tr("Another drive in the same device is mounted. Eject it first."));
+        return;
+    }
+    say(r.ok ? i18n::tr("Safe to remove") : i18n::tr("Could not eject the drive") + (r.error.empty() ? "" : ": " + r.error));
+}
+void drivesPoll() {
+    if (g.volumes.takeChanged()) refreshDrives();
+    for (udisks::Result r; g.volumes.take(r);) r.kind == udisks::Result::Kind::Open ? driveOpened(r) : driveEjected(r);
+}
 void commitDialog() {
+    if (g.dialog == Dlg::Unlock) {
+        if (g.unlocking || g.dialogField.s.empty()) return;
+        g.unlocking = true;
+        g.dirty = true;
+        g.openingDrives.emplace(g.dialogTarget, App::DriveOpen{g.unlockPane, g.panes[g.unlockPane].cwd, true});
+        g.volumes.open(g.dialogTarget, g.dialogField.s);
+        return;
+    }
     if (g.dialog == Dlg::ConfirmEmptyTrash) {
         closeDialog();
         emptyTrash();
@@ -1145,12 +1212,19 @@ void buildSideMenu(int side) {
         g.menu.push_back(item(i18n::tr("Reset Places"), "restart", Act::ResetPlaces));
         return;
     }
-    g.menu.push_back(item(i18n::tr("Open"), "folder-open", Act::OpenPlace, side));
-    if (!g.pick.on) {
+    const Place& row = g_sideRows[static_cast<size_t>(side)];
+    g.menu.push_back(item(i18n::tr("Open"), "folder-open", Act::OpenPlace, !row.volume.empty()));
+    g.menu.back().target = row.volume.empty() ? row.path : row.volume;
+    if (!g.pick.on && row.volume.empty()) {
         g.menu.push_back(item(i18n::tr("Open in New Tab"), "add-circle", Act::NewTab));
-        g.menu.back().target = g_sideRows[static_cast<size_t>(side)].path;
+        g.menu.back().target = row.path;
     }
-    g.menu.push_back(item(i18n::tr("Copy Full Path"), "link", Act::CopyPlacePath, side));
+    g.menu.push_back(item(i18n::tr("Copy Full Path"), "link", Act::CopyPlacePath, 0, !row.path.empty()));
+    g.menu.back().target = row.path;
+    if (!row.volume.empty()) {
+        g.menu.push_back(item(i18n::tr("Eject"), "usb", Act::EjectDrive));
+        g.menu.back().target = row.volume;  // (the rows can change while the menu is open)
+    }
     if (side < static_cast<int>(g.places.size())) {
         const Place& place = g.places[static_cast<size_t>(side)];
         g.menu.push_back(folderColorMenu(place.path, directoryIcon(place.path)));
@@ -1180,7 +1254,14 @@ void runAct(const MenuItem& m) {
         case Act::AddPlace: { const auto sel = selectedEntries(); addPlace(m.arg == 1 || sel.empty() ? pane().cwd : sel[0]->path); break; }
         case Act::RemovePlace: removePlace(m.arg); break;
         case Act::ResetPlaces: resetPlaces(); g.places = loadPlaces(); g.dirty = true; break;
-        case Act::OpenPlace: if (m.arg >= 0 && m.arg < static_cast<int>(g_sideRows.size())) navigate(g_sideRows[static_cast<size_t>(m.arg)].path); break;
+        case Act::OpenPlace: {
+            if (!m.arg) { navigate(m.target); break; }
+            const auto drive = std::find_if(g.drives.begin(), g.drives.end(), [&](const Place& place) { return place.volume == m.target; });
+            if (drive != g.drives.end()) openPlace(*drive);
+            else say(i18n::tr("The drive is no longer available."));
+            break;
+        }
+        case Act::EjectDrive: g.volumes.eject(m.target); break;
         case Act::Open: { const auto sel = selectedEntries(); if (sel.size() == 1) for (size_t i = 0; i < pane().view.size(); i++) if (entryAt(static_cast<int>(i)).path == sel[0]->path) { openEntry(static_cast<int>(i)); break; } break; }
         case Act::OpenWith:
             if (m.application && !m.target.empty()) launchApplication(m.application.get(), m.target);
@@ -1260,8 +1341,7 @@ void runAct(const MenuItem& m) {
         case Act::EditLocation: openAddress(); break;
         case Act::CopyFolderPath: copyText({pane().cwd}); break;
         case Act::CopyPlacePath:
-            if (m.arg >= 0 && m.arg < static_cast<int>(g_sideRows.size()))
-                copyText({g_sideRows[static_cast<size_t>(m.arg)].path});
+            if (!m.target.empty()) copyText({m.target});
             break;
         case Act::CopyNames: {
             std::vector<std::string> names;
@@ -1321,16 +1401,18 @@ size_t nextChar(const std::string& s, size_t i) {
 }
 bool modActive(const char* name);
 // The field a click or a drag selects in: the text, the caret, the anchor and the x where the text starts on screen.
-struct FieldRef { std::string* text; size_t* caret; size_t* anchor; double x0; };
+struct FieldRef { std::string* text; size_t* caret; size_t* anchor; double x0; bool secret = false; };
 FieldRef fieldRef(int which) {
     if (which == 3) { Pane& p = pane(); return {&p.address.s, &p.address.cur, &p.addressAnchor, p.addressTextX - p.addressScroll}; }
     Field& f = which == 1 ? pane().search : g.dialogField;
-    return {&f.s, &f.cur, &f.anchor, f.textX};
+    return {&f.s, &f.cur, &f.anchor, f.textX, which == 2 && g.dialog == Dlg::Unlock};
 }
 size_t fieldIndexAtPointer(const FieldRef& r) {
-    PangoLayout* layout = fieldLayout(g_measure, *r.text);
-    const size_t at = textsel::indexAtX(layout, *r.text, g.px - r.x0);
+    const std::string shown = r.secret ? dots(*r.text) : *r.text;
+    PangoLayout* layout = fieldLayout(g_measure, shown);
+    const size_t at = textsel::indexAtX(layout, shown, g.px - r.x0);
     g_object_unref(layout);
+    if (r.secret) return static_cast<size_t>(g_utf8_offset_to_pointer(r.text->c_str(), static_cast<glong>(at / kDotBytes)) - r.text->c_str());
     return at;
 }
 // A press inside a one-line field: the caret, a word (double click) or everything (triple); shift extends. Dragging goes on from here.
@@ -1442,7 +1524,10 @@ bool fieldKey(uint32_t key, xkb_keysym_t sym, bool ctrl, bool shift) {
         case XKB_KEY_Down: if (isSearch && !pane().view.empty()) { g.focus = 0; selectOnly(0); scrollToCursor(); } return false;
         default: break;
     }
-    const bool repeat = editText(f.s, f.cur, f.anchor, key, sym, ctrl, shift, 240);
+    const bool secret = !isSearch && g.dialog == Dlg::Unlock;
+    const xkb_keysym_t letter = xkb_keysym_to_lower(sym);
+    if (secret && (g.unlocking || (ctrl && (letter == XKB_KEY_c || letter == XKB_KEY_x)))) return false;  // a passphrase is never copied
+    const bool repeat = editText(f.s, f.cur, f.anchor, key, sym, ctrl, shift, secret ? 512 : 240);
     if (isSearch) pane().viewDirty = true;
     return repeat;
 }
@@ -1694,7 +1779,7 @@ void onRelease() {
         const int to = g.dropIndex;
         cancelPlacePress();
         if (dragging) movePlace(row, to);
-        else if (row >= 0 && stillOnIt && row < static_cast<int>(g_sideRows.size())) navigate(g_sideRows[static_cast<size_t>(row)].path);
+        else if (row >= 0 && stillOnIt && row < static_cast<int>(g_sideRows.size())) openPlace(Place(g_sideRows[static_cast<size_t>(row)]));
         return;
     }
     if (pane().dragScroll) { pane().dragScroll = false; g.dirty = true; } if (pane().lasso) { pane().lasso = false; g.dirty = true; } }
@@ -2115,6 +2200,7 @@ void tick() {
     expireDragTransfers();
     applyPreviewResults();
     gitPoll();
+    drivesPoll();
     if (g.dndReadFd >= 0 && Clock::now() - g.dndReadAt > std::chrono::seconds(5)) dndReadDone();  // (the other program did not finish sending: what came is used)
     const auto now = Clock::now();
     for (int index = 0; index < 2; ++index) {
@@ -2194,10 +2280,7 @@ void tick() {
     if (g.animating) g.dirty = true;  // a fade is running
     if (now - g.drivesAt > std::chrono::seconds(4)) {
         g.drivesAt = now;
-        auto d = driveList();
-        bool same = d.size() == g.drives.size();
-        for (size_t i = 0; same && i < d.size(); i++) same = d[i].path == g.drives[i].path;
-        if (!same) { g.drives = std::move(d); g.dirty = true; }
+        refreshDrives();
     }
     if (!g.toast.empty()) g.dirty = true;
     if (g.focus != 0) {
@@ -2235,6 +2318,7 @@ void teardown() {
     if (g.dragIcon) wl_surface_destroy(g.dragIcon);
     if (g.dd) wl_data_device_release(g.dd);
     if (g.cursorDev) wp_cursor_shape_device_v1_destroy(g.cursorDev);
+    g.volumes.stop();
     g.worker.shutdown();
     g.thumbs.shutdown();
     for (const Pane& p : g.panes) if (p.inotifyFd >= 0) close(p.inotifyFd);
@@ -2310,7 +2394,8 @@ int run(int argc, char** argv) {
     g.thumbs.start(wake[1]);
     g.worker.start(wake[1]);
     g.places = loadPlaces();
-    g.drives = driveList();
+    g.volumes.start(wake[1]);
+    refreshDrives();
 
     std::string first = homeDir();
     std::string revealed;  // a file that was asked for: its folder opens with it selected ("Show in folder" of other programs)

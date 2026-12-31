@@ -433,6 +433,7 @@ void onConfigure(void* userData, zwlr_layer_surface_v1* layerSurface, uint32_t s
     }
     zwlr_layer_surface_v1_ack_configure(layerSurface, serial);
     bar->configured = true;
+    bar->hiddenDrawn = false;
     draw(*bar);
 }
 
@@ -445,6 +446,7 @@ void attachBarScale(App& app, hidpi::SurfaceScale& s, wl_surface* surface) {
 
 void destroyBar(Bar& bar) {
     if (bar.app->dmenu.open() && bar.app->dmenu.connector == bar.connector) closeDesktopMenu(*bar.app);
+    destroyStrip(bar.revealEdge);
     for (auto& st : bar.strips) destroyStrip(st);
     for (auto& st : bar.joints) destroyStrip(st);
     for (auto& st : bar.rounds) destroyStrip(st);
@@ -775,6 +777,72 @@ void createBarShadow(Bar& bar, bool side, bool atBottom) {
     wl_surface_commit(bar.shSurface);
 }
 
+void onBarEdgeConfigure(void* data, zwlr_layer_surface_v1* layer, uint32_t serial, uint32_t width, uint32_t height) {
+    auto& edge = *static_cast<Strip*>(data);
+    zwlr_layer_surface_v1_ack_configure(layer, serial);
+    if (!width || !height) return;
+    hidpi::Frame frame;
+    if (!hidpi::begin(frame, width, height, 1, "end4pC-bar-edge")) return;
+    wl_buffer* buffer = hidpi::buffer(frame, edge.bar->app->shm);
+    if (!buffer) return;
+    wl_buffer_add_listener(buffer, &kBufferListener, nullptr);
+    hidpi::present(edge.surface, buffer, frame, {});
+}
+
+const zwlr_layer_surface_v1_listener kBarEdgeListener = {onBarEdgeConfigure, onStripClosed};
+constexpr auto kBarHideDelay = std::chrono::milliseconds(140);
+
+void setBarSlideTarget(Bar& bar, bool hide, std::chrono::steady_clock::time_point now) {
+    if (bar.slideOut == hide) return;
+    bar.slideOut = hide;
+    bar.slideFrom = bar.slide;
+    bar.slideStart = now;
+    if (!hide) {
+        bar.hidden = false;
+        draw(bar);
+        bar.slideStart = std::chrono::steady_clock::now();
+    }
+}
+
+void barHideTick(App& app, std::chrono::steady_clock::time_point now, int& timeoutMs) {
+    if (!app.cfg.barAutoHide) return;
+    const auto wakeIn = [&](int ms) { timeoutMs = timeoutMs < 0 ? ms : std::min(timeoutMs, ms); };
+    const bool searchOpen = app.launcher.open();
+
+    for (auto& bar : app.bars) {
+        if (!bar->autoHideApplied || !bar->configured) continue;
+        if (searchOpen) {
+            bar->heldBySearch = true;
+            setBarSlideTarget(*bar, false, now);
+        } else if (bar->heldBySearch) {
+            bar->heldBySearch = false;
+            bar->hideAt = app.hoverBar == bar.get() || bar->edgeHovered ? std::chrono::steady_clock::time_point{} : now;
+        }
+        if (!searchOpen && bar->hideAt != std::chrono::steady_clock::time_point{} && !anyPopupOpen(app) && !app.onIsland) {
+            if (now >= bar->hideAt) {
+                bar->hideAt = {};
+                setBarSlideTarget(*bar, true, now);
+            } else {
+                wakeIn(std::chrono::ceil<std::chrono::milliseconds>(bar->hideAt - now).count());
+            }
+        }
+        if (bar->slideStart == std::chrono::steady_clock::time_point{}) continue;
+        const double duration = app.cfg.animEnabled ? 20000.0 / app.cfg.animSpeed : 0;
+        const double elapsed = std::chrono::duration<double, std::milli>(now - bar->slideStart).count();
+        const double t = duration > 0 ? std::clamp(elapsed / duration, 0.0, 1.0) : 1;
+        const double eased = bar->slideOut ? t * t : 1 - std::pow(1 - t, 3);
+        bar->slide = std::lerp(bar->slideFrom, bar->slideOut ? 1.0 : 0.0, eased);
+        if (t == 1) {
+            bar->slideStart = {};
+            bar->hidden = bar->slideOut;
+            draw(*bar);
+        } else {
+            draw(*bar);
+            wakeIn(16);
+        }
+    }
+}
+
 void applyFrame(Bar& bar) {
     App& app = *bar.app;
     if (app.dmenu.open() && app.dmenu.connector == bar.connector) closeDesktopMenu(app);
@@ -793,9 +861,24 @@ void applyFrame(Bar& bar) {
     if (bar.shSurface) { wl_surface_destroy(bar.shSurface); bar.shSurface = nullptr; }
     bar.shW = bar.shH = 0;
     bar.shSig.clear();
+    bar.slideImage.reset();
+    bar.shadowImage.reset();
+    bar.shadowImageSig.clear();
+    if (app.hoverBar == &bar) app.hoverBar = nullptr;
     bar.configured = false;
+    bar.autoHideApplied = app.cfg.barAutoHide;
+    bar.hidden = bar.autoHideApplied;
+    bar.hiddenDrawn = false;
+    bar.hideAt = {};
+    bar.edgeHovered = false;
+    bar.heldBySearch = false;
+    bar.aboveSearchCatcher = false;
+    bar.slide = bar.slideFrom = bar.autoHideApplied ? 1.0 : 0.0;
+    bar.slideOut = bar.autoHideApplied;
+    bar.slideStart = {};
     bar.buffer = nullptr;
     bar.regionSegs.clear();
+    destroyStrip(bar.revealEdge);
     for (auto& st : bar.strips) destroyStrip(st);
     for (auto& st : bar.joints) destroyStrip(st);
     for (auto& st : bar.rounds) destroyStrip(st);
@@ -842,16 +925,14 @@ void applyFrame(Bar& bar) {
     zwlr_layer_surface_v1_set_anchor(bar.layerSurface, side ? (T | B | (atBottom ? R : L)) : ((atBottom ? B : T) | L | R));
     if (side) zwlr_layer_surface_v1_set_size(bar.layerSurface, kSideBarW + bar.extra, 0);
     else zwlr_layer_surface_v1_set_size(bar.layerSurface, 0, kBarHeight + bar.extra);
-    const std::string& style = app.cfg.barStyle;
     // KWin does not chain the zones of the frame strips the way Hyprland does: the bar would run under the sides of the frame, so there
     // it sits inside them by margin (and the joints below paint the frame beside it).
     const int sideInset = wmKind() == Wm::Kde && !side ? f : 0;
-    if (style == "float" || style == "island") {
-        if (side) zwlr_layer_surface_v1_set_margin(bar.layerSurface, kBarGap, atBottom ? kBarGap : 0, kBarGap, atBottom ? 0 : kBarGap);
-        else zwlr_layer_surface_v1_set_margin(bar.layerSurface, atBottom ? 0 : kBarGap, kBarGap + sideInset, atBottom ? kBarGap : 0, kBarGap + sideInset);
-    } else if (sideInset > 0) {
-        zwlr_layer_surface_v1_set_margin(bar.layerSurface, 0, sideInset, 0, sideInset);
-    }
+    const int gap = (app.cfg.barStyle == "float" || app.cfg.barStyle == "island") ? kBarGap : 0;
+    if (side)
+        zwlr_layer_surface_v1_set_margin(bar.layerSurface, gap, atBottom ? gap : 0, gap, atBottom ? 0 : gap);
+    else
+        zwlr_layer_surface_v1_set_margin(bar.layerSurface, atBottom ? 0 : gap, gap + sideInset, atBottom ? gap : 0, gap + sideInset);
     if (sideInset > 0) {  // the frame colour in the gap between the bar and the sides of the frame, as tall as the bar
         const uint32_t sideEdge[2] = {L, R};
         for (int i = 0; i < 2; i++) {
@@ -871,7 +952,20 @@ void applyFrame(Bar& bar) {
             wl_surface_commit(jt.surface);
         }
     }
-    zwlr_layer_surface_v1_set_exclusive_zone(bar.layerSurface, barThickness(app));
+    zwlr_layer_surface_v1_set_exclusive_zone(bar.layerSurface, bar.autoHideApplied ? 0 : barThickness(app));
+    if (bar.autoHideApplied) {
+        Strip& edge = bar.revealEdge;
+        edge.bar = &bar;
+        edge.surface = wl_compositor_create_surface(app.compositor);
+        app.layerGen++;
+        edge.layer = zwlr_layer_shell_v1_get_layer_surface(
+            app.layerShell, edge.surface, bar.output, ZWLR_LAYER_SHELL_V1_LAYER_TOP, "end4pC-bar-edge");
+        zwlr_layer_surface_v1_add_listener(edge.layer, &kBarEdgeListener, &edge);
+        zwlr_layer_surface_v1_set_anchor(edge.layer, side ? (T | B | (atBottom ? R : L)) : ((atBottom ? B : T) | L | R));
+        zwlr_layer_surface_v1_set_size(edge.layer, side ? 2 : 0, side ? 0 : 2);
+        zwlr_layer_surface_v1_set_exclusive_zone(edge.layer, -1);
+        wl_surface_commit(edge.surface);
+    }
     if (bar.extra > 0) {
         wl_region* region = wl_compositor_create_region(app.compositor);
         if (side) wl_region_add(region, bar.contentY, 0, kSideBarW, 100000);
@@ -1106,7 +1200,7 @@ void applyConfig(App& app) {
     drawSelector(app);
     for (auto& bar : app.bars) {
         const std::string roundKey = std::to_string(app.cfg.fakeRounding) + ":" + std::to_string(app.cfg.fakeRoundingSize) + ":" + std::to_string(app.cfg.frame);
-        if (bar->roundApplied != roundKey || bar->frameApplied != app.cfg.frame || bar->positionApplied != app.cfg.barPosition || bar->styleApplied != app.cfg.barStyle + (app.cfg.barShadow && app.cfg.barBackground ? "+shadow" : "") || bar->screensApplied != app.cfg.barScreens) {
+        if (bar->autoHideApplied != static_cast<bool>(app.cfg.barAutoHide) || bar->roundApplied != roundKey || bar->frameApplied != app.cfg.frame || bar->positionApplied != app.cfg.barPosition || bar->styleApplied != app.cfg.barStyle + (app.cfg.barShadow && app.cfg.barBackground ? "+shadow" : "") || bar->screensApplied != app.cfg.barScreens) {
             applyFrame(*bar);
             if (collageForOutput(app, bar->connector).on) drawWallpaper(*bar, app);
             bar->frameApplied = app.cfg.frame;

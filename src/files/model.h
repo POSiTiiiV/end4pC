@@ -148,7 +148,14 @@ bool rememberHidden(bool show) {
 std::string trashFiles() { return envDir("XDG_DATA_HOME", homeDir() + "/.local/share") + "/Trash/files"; }
 std::string trashInfo() { return envDir("XDG_DATA_HOME", homeDir() + "/.local/share") + "/Trash/info"; }
 
-struct Place { std::string label, path, icon; int user = -1; std::string folderIcon = {}; };  // user: the position among the places the user can edit (-1: a fixed row)
+struct Place {
+    std::string label, path, icon;  // path: empty for a drive that is not mounted yet
+    int user = -1;                  // the position among the places the user can edit (-1: a fixed row)
+    std::string folderIcon = {};
+    std::string volume = {};        // the UDisks object of a removable drive
+    bool locked = false;
+    bool operator==(const Place&) const = default;
+};
 
 // A place from a folder: the usual ones (Home, Documents...) keep their name and icon, any other is called after the folder.
 std::string directoryIcon(const std::string& folder);
@@ -199,15 +206,18 @@ void savePlaces(const std::vector<Place>& places) {
     fs::rename(tmp, placesFile(), ec);
 }
 void resetPlaces() { std::error_code ec; fs::remove(placesFile(), ec); }
-// Mounted drives: what the desktop mounts under /run/media/<user> or /mnt.
-std::vector<Place> driveList() {
+// The removable drives that are plugged in, then anything else mounted under /run/media/<user> or /mnt.
+std::vector<Place> driveList(const std::vector<udisks::Volume>& volumes) {
     std::vector<Place> out;
+    for (const auto& v : volumes) out.push_back({v.label, v.mount, v.locked ? "lock-keyhole" : "usb", -1, {}, v.object, v.locked});
     const char* user = std::getenv("USER");
     for (const std::string& base : {std::string("/run/media/") + (user ? user : ""), std::string("/mnt")}) {
         std::error_code ec;
         for (fs::directory_iterator it(base, ec), end; !ec && it != end; it.increment(ec)) {
             std::error_code e2;
-            if (it->is_directory(e2)) out.push_back({it->path().filename().string(), it->path().string(), "usb"});
+            const std::string path = it->path().string();
+            const bool listed = std::any_of(volumes.begin(), volumes.end(), [&](const udisks::Volume& v) { return v.mount == path; });
+            if (!listed && it->is_directory(e2)) out.push_back({it->path().filename().string(), path, "usb"});
         }
     }
     return out;

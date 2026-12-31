@@ -57,6 +57,10 @@ A preset is a small JSON file with settings of `config.json`; the ones it leaves
 
 A tab of the dashboard takes the place of the popup that does the same: the notification button, avatar and media widget of the bar (and the hot corners for them) open the Notifications, Controls and Media tabs, and the clock popup has no Pomodoro while there is a Focus tab. Hide a tab and its popup is back.
 
+### Wind speed
+
+In **Settings > Services > Weather > Wind speed unit**, choose **km/h** (default) or **mph** for the Wind tile. This leaves the temperature unit unchanged. From a terminal, run `end4pC "set weatherWindUnit mph"` or `end4pC "set weatherWindUnit kmh"`.
+
 ### App names
 
 In an app’s own **Settings**, turn on **Hide app name and icon**. Each switch applies only to that app. Document names, toolbar controls, and launcher entries stay visible. Text already uses document tabs in its toolbar, so its switch hides the app name in the window title.

@@ -106,6 +106,8 @@ void drawDrivesMenu(App& app);
 // A drive plugged in or taken out: say so; taking out one that was mounted and not ejected is a warning.
 void drivesApply(App& app, std::vector<DriveInfo> now) {
     DrivesBar& D = app.drives;
+    const auto time = std::chrono::steady_clock::now();
+    std::erase_if(D.reportedUnmounts, [&](const auto& entry) { return time >= entry.second.second; });
     if (!D.primed) {
         D.primed = true;
     } else {
@@ -115,8 +117,16 @@ void drivesApply(App& app, std::vector<DriveInfo> now) {
             if (!known && !sameDisk) drivesNotify("Drive connected", d.name + " · " + drivesSize(d.size));
         }
         for (const DriveInfo& o : D.list) {
-            if (std::any_of(now.begin(), now.end(), [&](const DriveInfo& d) { return d.parent == o.parent; })) continue;
-            const bool ejected = D.ejecting.erase(o.parent) > 0;
+            const auto current = std::find_if(now.begin(), now.end(), [&](const DriveInfo& d) { return d.parent == o.parent; });
+            const auto report = D.reportedUnmounts.find(o.parent);
+            if (current != now.end()) {
+                if (report != D.reportedUnmounts.end() && current->mount != report->second.first)
+                    D.reportedUnmounts.erase(report);
+                continue;
+            }
+            const bool acknowledged = report != D.reportedUnmounts.end() && report->second.first == o.mount;
+            if (report != D.reportedUnmounts.end()) D.reportedUnmounts.erase(report);
+            const bool ejected = D.ejecting.erase(o.parent) > 0 || acknowledged;
             if (!ejected && !o.mount.empty()) drivesNotify("Drive removed without ejecting", o.name + " was in use: its files may be damaged");
         }
     }

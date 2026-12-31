@@ -19,8 +19,12 @@ void catcherConfigure(void* d, zwlr_layer_surface_v1* ls, uint32_t serial, uint3
 void catcherClosed(void*, zwlr_layer_surface_v1*) {}
 const zwlr_layer_surface_v1_listener kCatcherListener = {catcherConfigure, catcherClosed};
 
+bool popupOtherThanSearchOpen(const App& app) {
+    return app.sel.open() || app.power.open() || app.cc.open() || app.panel.open() || app.media.open() || app.clockP.open() || app.tmenu.open() || app.amenu.open() || app.btMenu.open() || app.drivesMenu.open() || app.dmenu.open() || (app.ic.open() && (g_icPowerMode || (g_dash.on && !g_dash.pinned && !g_dash.dnd)));
+}
+
 bool anyPopupOpen(const App& app) {
-    return app.sel.open() || app.launcher.open() || app.power.open() || app.cc.open() || app.panel.open() || app.media.open() || app.clockP.open() || app.tmenu.open() || app.amenu.open() || app.btMenu.open() || app.drivesMenu.open() || app.dmenu.open() || (app.ic.open() && (g_icPowerMode || (g_dash.on && !g_dash.pinned && !g_dash.dnd)));
+    return app.launcher.open() || popupOtherThanSearchOpen(app);
 }
 
 // Before a popup closes: with the catcher still there Hyprland gives the keyboard to the last window, also when that is in a special workspace that is
@@ -35,6 +39,16 @@ void dropCatcher(App& app) {
 }
 
 void syncCatcher(App& app) {
+    // Keep Search's outside-click catcher below the bar so widgets receive real pointer events.
+    const bool searchOnly = app.launcher.open() && !popupOtherThanSearchOpen(app);
+    for (auto& bar : app.bars) {
+        if (!bar->layerSurface || searchOnly == bar->aboveSearchCatcher) continue;
+        if (zwlr_layer_surface_v1_get_version(bar->layerSurface) < ZWLR_LAYER_SURFACE_V1_SET_LAYER_SINCE_VERSION) continue;
+        zwlr_layer_surface_v1_set_layer(bar->layerSurface, searchOnly ? ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY : ZWLR_LAYER_SHELL_V1_LAYER_TOP);
+        wl_surface_commit(bar->surface);
+        bar->aboveSearchCatcher = searchOnly;
+    }
+
     const bool pinnedMediaOnly = app.mediaPinned && app.media.open() && !(app.sel.open() || app.launcher.open() || app.power.open() || app.cc.open() || app.panel.open() || app.clockP.open() || app.tmenu.open() || app.amenu.open() || app.btMenu.open() || app.dmenu.open());
     const bool want = anyPopupOpen(app) && !pinnedMediaOnly;
     if (app.deskEditControlsHidden != want) {
@@ -101,6 +115,18 @@ void onPointerEnter(void* d, wl_pointer*, uint32_t serial, wl_surface* surface, 
         return;
     }
     app->hoverBar = barForSurface(*app, surface);
+    if (app->hoverBar) {
+        app->hoverBar->hideAt = {};
+        setBarSlideTarget(*app->hoverBar, false, std::chrono::steady_clock::now());
+    }
+    if (app->cfg.barAutoHide)
+        for (auto& bar : app->bars) {
+            if (!bar->revealEdge.surface || bar->revealEdge.surface != surface) continue;
+            bar->hideAt = {};
+            bar->edgeHovered = true;
+            setBarSlideTarget(*bar, false, std::chrono::steady_clock::now());
+            break;
+        }
     app->hotCorner = cornerForSurface(*app, surface);
     app->hotCornerOut.clear();
     if (app->hotCorner >= 0)
@@ -180,10 +206,17 @@ void onPointerEnter(void* d, wl_pointer*, uint32_t serial, wl_surface* surface, 
     updateCursor(*app);
 }
 
-void onPointerLeave(void* d, wl_pointer*, uint32_t, wl_surface*) {
+void onPointerLeave(void* d, wl_pointer*, uint32_t, wl_surface* surface) {
     auto* app = static_cast<App*>(d);
     if (app->osk.dragging) return;  // (the drag goes on with whatever surface comes next: see onPointerEnter)
     Bar* bar = app->hoverBar;
+    if (app->cfg.barAutoHide)
+        for (auto& candidate : app->bars) {
+            const bool leftEdge = candidate->revealEdge.surface == surface;
+            if (leftEdge) candidate->edgeHovered = false;
+            if (candidate.get() == bar || leftEdge)
+                candidate->hideAt = std::chrono::steady_clock::now() + kBarHideDelay;
+        }
     app->hoverBar = nullptr;
     if (app->hotCorner >= 0 && !anyPopupOpen(*app)) app->cornerLatch = -1;  // (it left the corner with nothing open)
     app->hotCorner = -1;
@@ -563,6 +596,9 @@ void onPointerButton(void* d, wl_pointer*, uint32_t serial, uint32_t, uint32_t b
     if (button == kBtnRight && app->wallBar) { openDesktopMenu(*app, app->wallBar); return; }
     if (app->hoverBar) {  // an app of the bar's dock panel
         const Hit dockHit = hitTest(*app->hoverBar, app->pointerX, app->pointerY);
+        // Let the launcher widget toggle Search itself. Other widgets dismiss it and act on the same click.
+        if (app->launcher.open() && dockHit != HitNone && !(dockHit == HitLauncher && button == kBtnLeft))
+            closeLauncher(*app);
         if (dockHit >= kHitDtp && dockHit < kHitDtp + 100) { dtpPress(*app, dockHit - kHitDtp, button); drawAll(*app); return; }
     }
     if (button == kBtnRight && app->onSelector) { selectorRightClick(*app); return; }

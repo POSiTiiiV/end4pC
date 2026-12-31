@@ -961,30 +961,73 @@ void drawBarBackground(cairo_t* cr, const Bar& bar) {
     cairo_restore(cr);
 }
 
+int barSlideOffset(const Bar& bar) {
+    const int offset = std::lround(bar.slide * (bar.height + bar.extra));
+    return barAtEnd(*bar.app) ? offset : -offset;
+}
+
+void translateBarSlide(cairo_t* cr, const Bar& bar, int offset) {
+    if (sideBar(*bar.app)) cairo_translate(cr, offset, 0);
+    else cairo_translate(cr, 0, offset);
+}
+
+Bar::Image barImage(int w, int h, double scale) {
+    Bar::Image image(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, hidpi::bufferExtent(w, scale), hidpi::bufferExtent(h, scale)),
+                     cairo_surface_destroy);
+    if (cairo_surface_status(image.get()) != CAIRO_STATUS_SUCCESS) return {nullptr, cairo_surface_destroy};
+    cairo_surface_set_device_scale(image.get(), scale, scale);
+    return image;
+}
+
+void paintBarShadowImage(cairo_t* cr, Bar& bar) {
+    if (sideBar(*bar.app)) {
+        cairo_matrix_t swap;
+        cairo_matrix_init(&swap, 0, 1, 1, 0, 0, 0);
+        cairo_transform(cr, &swap);
+    }
+    paintBarShadow(cr, bar);
+}
+
 void refreshBarShadow(Bar& bar) {
     if (!bar.shLayer || bar.shW == 0 || bar.shH == 0 || !bar.configured) return;
     const App& app = *bar.app;
-    std::string sig = std::to_string(bar.shW) + "x" + std::to_string(bar.shH) + ":" + std::to_string(bar.extra) + ":" + std::to_string(bar.contentY) + ":" +
-                      app.cfg.barStyle + ":" + app.cfg.barPosition + ":" + std::to_string(app.cfg.barOpacity) + ":" + std::to_string(app.cfg.barFollowsFrame) + ":" +
-                      std::to_string(app.cfg.barBackground) + ":" + std::to_string(bar.width) + ":" + std::to_string(bar.height);
-    for (const auto& [a, b] : bar.segs) sig += ":" + std::to_string(static_cast<int>(a)) + "-" + std::to_string(static_cast<int>(b));
+    const double scale = bar.shScale.factor();
+    std::string imageSig = std::to_string(bar.shW) + "x" + std::to_string(bar.shH) + ":" + std::to_string(scale) + ":" +
+                           std::to_string(bar.extra) + ":" + std::to_string(bar.contentY) + ":" + app.cfg.barStyle + ":" +
+                           app.cfg.barPosition + ":" + std::to_string(app.cfg.barOpacity) + ":" + std::to_string(app.cfg.barFollowsFrame) + ":" +
+                           std::to_string(app.cfg.barBackground) + ":" + std::to_string(bar.width) + ":" + std::to_string(bar.height);
+    for (const auto& [a, b] : bar.segs) imageSig += ":" + std::to_string(static_cast<int>(a)) + "-" + std::to_string(static_cast<int>(b));
     if (app.cfg.barStyle == "island")
-        for (const Rect& r : islandRects(bar)) sig += ":" + std::to_string(static_cast<int>(r.x)) + "," + std::to_string(static_cast<int>(r.w));
+        for (const Rect& r : islandRects(bar)) imageSig += ":" + std::to_string(static_cast<int>(r.x)) + "," + std::to_string(static_cast<int>(r.w));
+    const int offset = barSlideOffset(bar);
+    const std::string sig = imageSig + ":" + std::to_string(bar.hidden) + ":" + std::to_string(offset);
     if (sig == bar.shSig) return;
-    bar.shSig = sig;
     const int w = static_cast<int>(bar.shW), h = static_cast<int>(bar.shH);
     hidpi::Frame frame;
-    if (!hidpi::begin(frame, w, h, bar.shScale.factor(), "end4pC-bar-shadow")) return;
-    cairo_t* cr = cairo_create(frame.surface);
-    if (sideBar(app)) {
-        cairo_matrix_t m;
-        cairo_matrix_init(&m, 0, 1, 1, 0, 0, 0);
-        cairo_set_matrix(cr, &m);
+    if (!hidpi::begin(frame, w, h, scale, "end4pC-bar-shadow")) return;
+    if (!bar.hidden && app.cfg.barBackground) {
+        if (bar.autoHideApplied && imageSig != bar.shadowImageSig) {
+            bar.shadowImage = barImage(w, h, scale);
+            if (bar.shadowImage) {
+                cairo_t* cr = cairo_create(bar.shadowImage.get());
+                paintBarShadowImage(cr, bar);
+                cairo_destroy(cr);
+                bar.shadowImageSig = imageSig;
+            }
+        }
+        cairo_t* cr = cairo_create(frame.surface);
+        translateBarSlide(cr, bar, offset);
+        if (bar.shadowImage) {
+            cairo_set_source_surface(cr, bar.shadowImage.get(), 0, 0);
+            cairo_paint(cr);
+        } else {
+            paintBarShadowImage(cr, bar);
+        }
+        cairo_destroy(cr);
     }
-    if (app.cfg.barBackground) paintBarShadow(cr, bar);
-    cairo_destroy(cr);
     wl_buffer* buffer = hidpi::buffer(frame, app.shm);
     if (!buffer) return;
+    bar.shSig = sig;
     wl_buffer_add_listener(buffer, &kBufferListener, nullptr);
     hidpi::present(bar.shSurface, buffer, frame, bar.shScale);
 }
@@ -1846,16 +1889,10 @@ void drawPlayerMuteBadge(cairo_t* cr, const App& app, const Rect& r, int diamete
              y + (diameter - glyph) / 2, glyph, app.color("on_error_container"));
 }
 
-void drawSide(Bar& bar) {
+void paintSideBar(Bar& bar, cairo_t* cr) {
     App& app = *bar.app;
     BarInkScope inkScope(app, app.cfg.barFollowsFrame);
     if (!app.avatarTried) loadAvatar(app);
-    const int W = kSideBarW + static_cast<int>(bar.extra), H = static_cast<int>(bar.width);
-    hidpi::Frame frame;
-    if (!hidpi::begin(frame, W, H, bar.scale.factor(), "end4pC-buffer")) { std::perror("shm"); std::exit(1); }
-    cairo_t* cr = mkcr(frame.surface);
-
-    if (notchLike(app.cfg.barStyle)) { sideLayout(bar); setBarRegion(bar); }
     {
         cairo_matrix_t m;
         cairo_matrix_init(&m, 0, 1, 1, 0, 0, 0);
@@ -2283,19 +2320,6 @@ void drawSide(Bar& bar) {
     if (underlay) finishUnderlay();
     g_object_unref(layout);
     popWithShadow(cr, app);
-    cairo_destroy(cr);
-
-    wl_buffer* buffer = hidpi::buffer(frame, app.shm);
-    if (!buffer) return;
-    wl_buffer_add_listener(buffer, &kBufferListener, &bar);
-    updateBlurRegion(app, bar.surface, bar.blur, W, H, [&](cairo_t* m) {
-        cairo_matrix_t swap;
-        cairo_matrix_init(&swap, 0, 1, 1, 0, 0, 0);
-        cairo_set_matrix(m, &swap);
-        drawBarBackground(m, bar);
-    });
-    hidpi::present(bar.surface, buffer, frame, bar.scale);
-    refreshBarShadow(bar);
 }
 
 PangoLayout* notchLayout(cairo_t* cr, const std::string& text, double maxW) {
@@ -2881,22 +2905,20 @@ void m3WsPaint(cairo_t* cr, const App& app, const Bar& bar, PangoLayout* layout,
     pango_layout_set_font_description(layout, font);
 }
 
-void draw(Bar& bar) {
-    if (!bar.configured || bar.width == 0) return;
-    if (sideBar(*bar.app)) { drawSide(bar); return; }
+void setBarInputRegion(Bar& bar) {
+    App& app = *bar.app;
+    wl_region* region = wl_compositor_create_region(app.compositor);
+    if (!bar.hidden && !notchLike(app.cfg.barStyle)) {
+        if (sideBar(app)) wl_region_add(region, bar.contentY, 0, bar.height, bar.width);
+        else wl_region_add(region, 0, bar.contentY, bar.width, bar.height);
+    }
+    wl_surface_set_input_region(bar.surface, region);
+    wl_region_destroy(region);
+}
+
+void paintHorizontalBar(Bar& bar, cairo_t* cr) {
     App& app = *bar.app;
     BarInkScope inkScope(app, app.cfg.barFollowsFrame);
-    layoutBar(bar);
-    if (notchLike(app.cfg.barStyle)) setBarRegion(bar);
-
-    const int totalH = static_cast<int>(bar.height + bar.extra);
-    hidpi::Frame frame;
-    if (!hidpi::begin(frame, static_cast<int>(bar.width), totalH, bar.scale.factor(), "end4pC-buffer")) {
-        std::perror("shm");
-        std::exit(1);
-    }
-    cairo_t* cr = mkcr(frame.surface);
-
     drawBarBackground(cr, bar);
     cairo_push_group(cr);
     cairo_translate(cr, 0, bar.contentY);
@@ -3589,15 +3611,89 @@ void draw(Bar& bar) {
     pango_font_description_free(font);
     g_object_unref(layout);
     popWithShadow(cr, app);
-    cairo_destroy(cr);
+}
+
+void draw(Bar& bar) {
+    if (!bar.configured || bar.width == 0 || (bar.hidden && bar.hiddenDrawn)) return;
+    App& app = *bar.app;
+    const bool side = sideBar(app);
+    const int span = bar.height + bar.extra;
+    const int w = side ? span : bar.width, h = side ? bar.width : span;
+    const double scale = bar.scale.factor();
+    const auto paint = side ? paintSideBar : paintHorizontalBar;
+    const bool sliding = app.cfg.animEnabled && bar.slideStart != std::chrono::steady_clock::time_point{};
+    const bool prepare = app.cfg.animEnabled && bar.hidden && !bar.slideImage;
+
+    if (bar.slideImage) {
+        double sx, sy;
+        cairo_surface_get_device_scale(bar.slideImage.get(), &sx, &sy);
+        if (sx != scale || sy != scale ||
+            cairo_image_surface_get_width(bar.slideImage.get()) != hidpi::bufferExtent(w, scale) ||
+            cairo_image_surface_get_height(bar.slideImage.get()) != hidpi::bufferExtent(h, scale)) bar.slideImage.reset();
+    }
+    if (!bar.hidden && !sliding) bar.slideImage.reset();
+
+    if ((sliding || prepare) && !bar.slideImage) {
+        bar.slideImage = barImage(w, h, scale);
+        if (bar.slideImage) {
+            if (side) { if (notchLike(app.cfg.barStyle)) sideLayout(bar); }
+            else layoutBar(bar);
+            cairo_t* cr = mkcr(bar.slideImage.get());
+            paint(bar, cr);
+            cairo_destroy(cr);
+        }
+    }
+
+    if (bar.hidden || bar.hiddenDrawn) {
+        bar.regionSegs.clear();
+        setBarInputRegion(bar);
+    }
+    if (!bar.hidden && !bar.slideImage) {
+        if (side) { if (notchLike(app.cfg.barStyle)) sideLayout(bar); }
+        else layoutBar(bar);
+    }
+    if (!bar.hidden && notchLike(app.cfg.barStyle)) setBarRegion(bar);
+
+    hidpi::Frame frame;
+    if (!hidpi::begin(frame, w, h, scale, "end4pC-buffer")) return;
+    const int offset = bar.hidden ? 0 : barSlideOffset(bar);
+    if (!bar.hidden) {
+        cairo_t* cr = mkcr(frame.surface);
+        if (bar.slideImage) {
+            translateBarSlide(cr, bar, offset);
+            cairo_set_source_surface(cr, bar.slideImage.get(), 0, 0);
+            cairo_paint(cr);
+        } else if (offset) {
+            cairo_push_group(cr);
+            paint(bar, cr);
+            cairo_pop_group_to_source(cr);
+            cairo_pattern_t* pattern = cairo_get_source(cr);
+            cairo_matrix_t matrix;
+            cairo_matrix_init_translate(&matrix, side ? -offset : 0, side ? 0 : -offset);
+            cairo_pattern_set_matrix(pattern, &matrix);
+            cairo_paint(cr);
+        } else {
+            paint(bar, cr);
+        }
+        cairo_destroy(cr);
+    }
 
     wl_buffer* buffer = hidpi::buffer(frame, app.shm);
     if (!buffer) return;
     wl_buffer_add_listener(buffer, &kBufferListener, &bar);
     bar.buffer = buffer;
-    updateBlurRegion(app, bar.surface, bar.blur, bar.width, totalH, [&](cairo_t* m) { drawBarBackground(m, bar); });
-
+    updateBlurRegion(app, bar.surface, bar.blur, w, h, [&](cairo_t* mask) {
+        if (bar.hidden) return;
+        translateBarSlide(mask, bar, offset);
+        if (side) {
+            cairo_matrix_t swap;
+            cairo_matrix_init(&swap, 0, 1, 1, 0, 0, 0);
+            cairo_transform(mask, &swap);
+        }
+        drawBarBackground(mask, bar);
+    });
     hidpi::present(bar.surface, buffer, frame, bar.scale);
+    bar.hiddenDrawn = bar.hidden;
     refreshBarShadow(bar);
 }
 

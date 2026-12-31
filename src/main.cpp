@@ -18,6 +18,7 @@
 #include "wsmonitors.h"
 #include "oled.h"
 #include "units.h"
+#include "weather_units.h"
 #include "bubble.h"
 #include "elastic.h"
 #include "tabanim.h"
@@ -836,6 +837,7 @@ int main(int argc, char** argv) {
         googleTick(app, before, timeoutMs);
         clockWTick(app, before, timeoutMs);
         dockWTick(app, before, timeoutMs);
+        barHideTick(app, before, timeoutMs);
         deskGlideTick(app, before, timeoutMs);
         tileEditTick(app, before, timeoutMs);
         userWTick(app, before, timeoutMs);

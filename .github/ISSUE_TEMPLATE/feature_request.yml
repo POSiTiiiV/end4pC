@@ -1,0 +1,25 @@
+name: Feature request
+description: Suggest a change to the shell, an app or the installer.
+body:
+  - type: markdown
+    attributes:
+      value: Please search [existing issues](https://github.com/pctrade/end4pC/issues?q=is%3Aissue) before opening a request.
+  - type: textarea
+    id: use-case
+    attributes:
+      label: What are you trying to do?
+      description: Tell us where the current workflow gets in your way.
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: What would you like to change?
+      description: Describe how it should work. If it depends on a particular app, bar layout or compositor, mention it here.
+    validations:
+      required: true
+  - type: textarea
+    id: examples
+    attributes:
+      label: Examples or screenshots
+      description: Add a mockup, reference or workaround if you have one.
