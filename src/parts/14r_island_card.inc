@@ -862,9 +862,9 @@ IcPlace islandPlace(App& app, Bar* bar) {
     const double cx = sideMargin + (bx0 + bx1) / 2.0;
     const double ear = split ? kNotchEar : 0;
     const double expW = islandCardW(app), expLeft = std::clamp(cx - expW / 2.0, app.cfg.frame + 12.0 + ear, std::max(app.cfg.frame + 12.0 + ear, screenW - app.cfg.frame - 12.0 - ear - expW));
-    const double roomW = g_dash.on ? (kDashMaxW - expW) / 2 : 0;  // (the tabs have different widths: the surface fits the widest)
+    const double maxW = g_dash.on ? kDashMaxW : std::max(kIcW, kIcPMax), roomW = (maxW - expW) / 2;  // (a pill can become the power menu, and the tabs have different widths: the surface fits the widest)
     const double surfLeft = std::floor(expLeft - roomW - kIcOver - ear - kIcRoom);
-    C.surfW = static_cast<int>((g_dash.on ? kDashMaxW : std::max(kIcW, kIcPMax)) + 2 * (kIcOver + ear + kIcRoom));
+    C.surfW = static_cast<int>(maxW + 2 * (kIcOver + ear + kIcRoom));
     C.surfH = static_cast<int>((g_dash.on ? kDashMaxH : kIcH) + kIcOver + 2 * kIcRoom);
     C.notch = split;
     C.flip = atBottom;
