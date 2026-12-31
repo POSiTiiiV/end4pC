@@ -212,6 +212,7 @@ void dndLocateTab() {
     moveTab(from, g.dndTabAt);
 }
 
+std::string paneFolder(int p) { return g.panes[p].finder && g.panes[p].finder->recent ? "" : g.panes[p].cwd; }  // (the recent files are not a folder)
 // What is under the pointer: a folder of the list, a place of the sidebar, or the folder the pane shows. Fills g.dndPane / dndItem / dndPlace / dndDest.
 void dndLocate(double x, double y) {
     g.px = x; g.py = y;
@@ -228,7 +229,7 @@ void dndLocate(double x, double y) {
             g.hitPane = -1;
             g.dndPane = p;
             if (e && e->dir && !isDragged(e->path)) { g.dndItem = it->arg; g.dndDest = e->path; }
-            else g.dndDest = g.panes[p].cwd;
+            else g.dndDest = paneFolder(p);
             return;
         }
         if (it->id == PlaceRow && it->arg >= 0 && it->arg < static_cast<int>(g_sideRows.size())) {
@@ -238,9 +239,9 @@ void dndLocate(double x, double y) {
         }
         if (it->id == TreeItem || it->id == TreeArrow) { g.dndTree = it->arg; g.dndDest = g_tree.rows[static_cast<size_t>(it->arg)].path; return; }
         if (it->id == TabRow) { g.dndTab = it->arg; g.dndDest = tabFolder(it->arg); return; }
-        if (it->pane >= 0) { g.dndPane = it->pane; g.dndDest = g.panes[it->pane].cwd; return; }
+        if (it->pane >= 0) { g.dndPane = it->pane; g.dndDest = paneFolder(it->pane); return; }
     }
-    if (!g.split) { g.dndPane = g.activePane; g.dndDest = g.panes[g.activePane].cwd; }
+    if (!g.split) { g.dndPane = g.activePane; g.dndDest = paneFolder(g.activePane); }
 }
 bool dndDestOk(const std::string& dest) {
     if (dest.empty() || dest == trashFiles() || dest.rfind(trashFiles() + "/", 0) == 0) return false;

@@ -143,7 +143,7 @@ std::string dots(const std::string& s) {
 }
 void drawPassphrase(cairo_t* cr, const Rect& r, Field& f) {
     Field hidden{dots(f.s), dotIndex(f.s, f.cur), dotIndex(f.s, f.anchor), f.scroll, f.textX};
-    drawField(cr, r, DialogField, hidden, 2, i18n::tr("Passphrase"), false, false);
+    drawField(cr, r, DialogField, hidden, 2, i18n::tr(g.dialog == Dlg::Login ? "Password" : "Passphrase"), false, false);
     f.scroll = hidden.scroll;
     f.textX = hidden.textX;
 }
@@ -951,7 +951,7 @@ void drawList(cairo_t* cr, const Rect& area) {
     const double sizeX = area.x + area.w - rightPad - dateW - sizeW, dateX = area.x + area.w - rightPad - dateW;
     struct Col { std::string label; int sort; double x, w; int align, extra; };
     const Sort dateSort = pane().sort == Sort::Created || pane().sort == Sort::Accessed ? pane().sort : Sort::Date;
-    const char* dateLabel = dateSort == Sort::Created ? "Created" : dateSort == Sort::Accessed ? "Accessed" : "Modified";
+    const char* dateLabel = dateSort == Sort::Created ? "Created" : dateSort == Sort::Accessed ? "Accessed" : showsRecent() ? "Last Used" : "Modified";
     std::vector<Col> cols;
     double nameEnd = wide ? sizeX - 12 : area.x + area.w - rightPad;
     if (wide) {

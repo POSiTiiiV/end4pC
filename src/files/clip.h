@@ -79,7 +79,7 @@ std::string clipOffers() {
     return "";
 }
 bool clipHasFiles() { const std::string mime = clipOffers(); return !g.clip.empty() || mime == kGnomeFiles || mime == kUriList; }
-bool canPaste() { return !inTrash() && (!g.clip.empty() || !clipOffers().empty()); }
+bool canPaste() { return !inTrash() && !showsRecent() && (!g.clip.empty() || !clipOffers().empty()); }
 
 std::shared_ptr<Fd> receiveClip(const char* mime) {
     int fds[2];
@@ -90,7 +90,7 @@ std::shared_ptr<Fd> receiveClip(const char* mime) {
     return std::make_shared<Fd>(fds[0]);
 }
 void pasteTo(const std::string& folder, Op link) {
-    if (inTrash()) return;
+    if (inTrash() || showsRecent()) return;
     if (!g.clip.empty()) {
         if (link == Op::Link) { work(Op::Link, g.clip, folder, "Create Link"); return; }
         work(g.clipCut ? Op::Move : Op::Copy, g.clip, folder, g.clipCut ? "Move" : "Copy");

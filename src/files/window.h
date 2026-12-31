@@ -1231,6 +1231,10 @@ void buildMenu(bool onItem) {
         g.menu.push_back(item(i18n::tr("Select all"), "list-check", Act::SelectAll));
         return;
     }
+    if (!onItem && showsRecent()) {  // (not a folder: nothing can be put here)
+        g.menu = {item(i18n::tr("Select all"), "list-check", Act::SelectAll), item(i18n::tr("Refresh"), "restart", Act::Refresh)};
+        return;
+    }
     if (onItem && !sel.empty()) {
         const bool one = sel.size() == 1;
         if (one) {
@@ -1244,7 +1248,7 @@ void buildMenu(bool onItem) {
         }
         g.menu.push_back(item(i18n::tr("Cut"), "scissors", Act::Cut));
         g.menu.push_back(item(i18n::tr("Copy"), "copy", Act::Copy));
-        if (one && sel.front()->dir && canPaste()) { g.menu.push_back(item(i18n::tr("Paste Into Folder"), "clipboard-add", Act::PasteInto)); g.menu.back().target = sel.front()->path; }
+        if (one && sel.front()->dir && clipHasFiles()) { g.menu.push_back(item(i18n::tr("Paste Into Folder"), "clipboard-add", Act::PasteInto)); g.menu.back().target = sel.front()->path; }
         g.menu.push_back(item(i18n::tr("Copy Full Path"), "link", Act::CopyPath));
         g.menu.push_back(item(i18n::tr("Rename"), "pen", Act::Rename));
         g.menu.push_back(item(i18n::tr("Move to Trash"), "trash-bin-minimalistic", Act::Trash));
