@@ -241,12 +241,23 @@ void openTab(const std::string& path, bool show) {
     addTab(std::move(t), static_cast<int>(g.tabs.size()), show);
 }
 
+void requestClose();
+std::string tabText(int i);
+bool parseTab(const std::string& data, Tab& t);
+void reopenTab() {
+    if (g.closedTabs.empty()) return;
+    Tab t = std::move(g.closedTabs.back());
+    g.closedTabs.pop_back();
+    addTab(std::move(t), static_cast<int>(g.tabs.size()), true);
+}
 // Closing the last tab closes the window.
 void closeTab(int i) {
     const int n = static_cast<int>(g.tabs.size());
     if (i < 0 || i >= n) return;
-    if (n == 1) { g.running = false; return; }
+    if (n == 1) { requestClose(); return; }
     if (i == g.tab) switchTab(i + 1 < n ? i + 1 : i - 1);
+    Tab closed;  // the folders and their history, to open it again
+    if (parseTab(tabText(i), closed)) { g.closedTabs.push_back(std::move(closed)); if (g.closedTabs.size() > 20) g.closedTabs.erase(g.closedTabs.begin()); }
     g.tabs.erase(g.tabs.begin() + i);
     if (g.tab > i) --g.tab;
     g.dirty = true;
@@ -454,6 +465,29 @@ void scrollToCursor() {
     g.dirty = true;
 }
 
+// In actions.h and clip.h.
+void work(Op op, std::vector<std::string> paths, const std::string& dest, const char* label) {
+    Job j{op, std::move(paths), dest, {}};
+    j.undo.label = label;
+    g.worker.submit(std::move(j));
+}
+void remember(Undo u);
+void takeBack(bool again);
+void requestClose();
+bool commitSheet();
+void sheetButton(int arg);
+void sheetTab(int tab);
+void openProperties(std::vector<std::string> paths);
+void selectMatching(const std::string& pattern);
+void invertSelection();
+void zoom(int step);
+void showTarget(const std::string& path);
+std::vector<fs::path> templates();
+void copySelection(bool cut);
+void pasteTo(const std::string& folder, Op link = Op::Copy);
+bool canPaste();
+bool clipHasFiles();
+
 // ---- operations ------------------------------------------------------------------------------------------------------------------------
 void say(const std::string& msg) { g.toast = msg; g.toastAt = Clock::now(); g.dirty = true; }
 
@@ -643,21 +677,11 @@ std::string actionFolder(bool selectedFolder) {
     return sel.size() == 1 && sel.front()->dir ? sel.front()->path : std::string{};
 }
 
-void copySelection(bool cut) {
-    g.clip = selectedPaths();
-    g.clipCut = cut;
-    if (!g.clip.empty()) say(std::to_string(g.clip.size()) + " · " + (cut ? i18n::tr("Ready to move") : i18n::tr("Ready to copy")));
-}
-void pasteHere() {
-    if (g.clip.empty() || inTrash()) return;
-    g.worker.submit({g.clipCut ? Op::Move : Op::Copy, g.clip, pane().cwd, {}});
-    if (g.clipCut) g.clip.clear();
-}
 void trashSelection() {
     const auto paths = selectedPaths();
     if (paths.empty()) return;
     if (inTrash()) { g.dialog = Dlg::ConfirmDelete; g.dirty = true; return; }
-    g.worker.submit({Op::Trash, paths, "", {}});
+    work(Op::Trash, paths, "", "Move to Trash");
 }
 void askDeleteForever() { if (!pane().selected.empty()) { g.dialog = Dlg::ConfirmDelete; g.dirty = true; } }
 void restoreSelection() { const auto p = selectedPaths(); if (!p.empty()) g.worker.submit({Op::Restore, p, "", {}}); }
@@ -674,6 +698,8 @@ void emptyTrash() {
 void openDialog(Dlg d, const std::string& initial, const std::string& target) {
     g.unlocking = false;
     g.dialog = d;
+    g.dialogTab = 0;
+    g.dialogField2 = {};
     g.dialogField = {initial, initial.size()};
     g.dialogTarget = target;
     g.focus = isDeleteConfirmation(d) ? 0 : 2;
@@ -682,13 +708,22 @@ void openDialog(Dlg d, const std::string& initial, const std::string& target) {
 }
 void startRename() {
     const auto sel = selectedEntries();
-    if (sel.size() != 1 || inTrash()) return;
+    if (sel.empty() || inTrash()) return;
+    if (sel.size() > 1) { g.dialogPaths = selectedPaths(); openDialog(Dlg::RenameMany); return; }
     const std::string& n = sel[0]->name;
     const size_t dot = n.rfind('.');
     openDialog(Dlg::Rename, n, sel[0]->path);
     if (dot != std::string::npos && dot > 0 && !sel[0]->dir) g.dialogField.cur = dot;  // the caret before the extension
 }
-void closeDialog() { if (g.dialog == Dlg::Unlock) udisks::wipe(g.dialogField.s); g.unlocking = false; g.dialog = Dlg::None; g.focus = 0; g.dirty = true; }
+void closeDialog() {
+    if (g.dialog == Dlg::Clash) g.worker.reply({Clash::Cancel});
+    if (g.props) { g.props->cancel = true; g.props.reset(); }
+    if (g.dialog == Dlg::Unlock) udisks::wipe(g.dialogField.s); 
+    g.unlocking = false;
+    g.dialog = Dlg::None;
+    g.focus = 0;
+    g.dirty = true;
+}
 // A row of the sidebar: a folder opens, a drive that is not mounted is mounted first (a locked one asks for its passphrase).
 void openPlace(const Place& place) {
     if (!place.path.empty()) { navigate(place.path); return; }
@@ -748,6 +783,7 @@ void drivesPoll() {
     for (udisks::Result r; g.volumes.take(r);) r.kind == udisks::Result::Kind::Open ? driveOpened(r) : driveEjected(r);
 }
 void commitDialog() {
+    if (commitSheet()) return;
     if (g.dialog == Dlg::Unlock) {
         if (g.unlocking || g.dialogField.s.empty()) return;
         g.unlocking = true;
@@ -794,6 +830,7 @@ void commitDialog() {
         if (fs::exists(fs::symlink_status(to, ec))) { say(i18n::tr("A file with that name already exists")); return; }
         std::string error;
         if (!moveAny(g.dialogTarget, to, error)) { say(error); return; }
+        remember({Undo::Moved, {{g.dialogTarget, to}}, "Rename"});
         pane().selectAfter = {to};
     } else {
         const std::string to = (fs::path(pane().cwd) / name).string();
@@ -804,6 +841,7 @@ void commitDialog() {
         }
         else { const int fd = open(to.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0644); if (fd >= 0) close(fd); else ec = std::error_code(errno, std::generic_category()); }
         if (ec) { say(ec.message()); return; }
+        remember({Undo::Made, {{"", to}}, kind == Dlg::NewFolder ? "New folder" : "New file"});
         if (kind == Dlg::NewFolder && g.pick.on) {
             closeDialog();
             navigate(to);
@@ -1120,12 +1158,15 @@ void buildMenu(bool onItem) {
         }
         g.menu.push_back(item(i18n::tr("Cut"), "scissors", Act::Cut));
         g.menu.push_back(item(i18n::tr("Copy"), "copy", Act::Copy));
+        if (one && sel.front()->dir && canPaste()) { g.menu.push_back(item(i18n::tr("Paste Into Folder"), "clipboard-add", Act::PasteInto)); g.menu.back().target = sel.front()->path; }
         g.menu.push_back(item(i18n::tr("Copy Full Path"), "link", Act::CopyPath));
-        g.menu.push_back(item(i18n::tr("Rename"), "pen", Act::Rename, 0, one));
+        g.menu.push_back(item(i18n::tr("Rename"), "pen", Act::Rename));
         g.menu.push_back(item(i18n::tr("Move to Trash"), "trash-bin-minimalistic", Act::Trash));
         MenuItem more = item(i18n::tr("More Actions"), "list", Act::None);
         more.children.push_back(item(i18n::tr("Copy Name"), "clipboard-text", Act::CopyNames));
         more.children.push_back(item(i18n::tr("Duplicate"), "documents", Act::Duplicate));
+        more.children.push_back(item(i18n::tr("Create Link Here"), "link-round", Act::PasteLink, 1));
+        if (one && sel.front()->link) { more.children.push_back(item(i18n::tr("Show Original"), "square-top-down", Act::ShowTarget)); more.children.back().target = sel.front()->path; }
         if (g.split) {
             const Pane& other = g.panes[1 - g.activePane];
             const bool enabled = other.cwd != pane().cwd && other.cwd != trashFiles();
@@ -1179,13 +1220,22 @@ void buildMenu(bool onItem) {
         if (g.menu.size() > beforeTools)
             g.menu.insert(g.menu.begin() + beforeTools, separatorItem());
         g.menu.push_back(separatorItem());
-        g.menu.push_back(item(i18n::tr("Select all"), "list-check", Act::SelectAll));
+        g.menu.push_back(item(i18n::tr("Properties"), "info-circle", Act::Properties));
         return;
     }
+    if (!g.undo.empty()) { g.menu.push_back(item(std::string(i18n::tr("Undo")) + ": " + i18n::tr(g.undo.back().label), "undo-left-round", Act::Undo)); }
+    if (!g.redo.empty()) g.menu.push_back(item(std::string(i18n::tr("Redo")) + ": " + i18n::tr(g.redo.back().label), "undo-right-round", Act::Redo));
+    if (!g.menu.empty()) g.menu.push_back(separatorItem());
     g.menu.push_back(item(i18n::tr("New folder"), "add-folder", Act::NewFolder));
     g.menu.push_back(item(i18n::tr("New file"), "document-add", Act::NewFile));
+    if (const auto files = templates(); !files.empty()) {
+        MenuItem fresh = item(i18n::tr("New from Template"), "documents", Act::None);
+        for (const auto& file : files) { fresh.children.push_back(item(file.stem().string(), "", Act::NewFromTemplate)); fresh.children.back().target = file.string(); }
+        g.menu.push_back(std::move(fresh));
+    }
     g.menu.push_back(separatorItem());
-    g.menu.push_back(item(i18n::tr("Paste"), "clipboard-add", Act::Paste, 0, !g.clip.empty()));
+    g.menu.push_back(item(i18n::tr(!canPaste() || clipHasFiles() ? "Paste" : "Paste as a File…"), "clipboard-add", Act::Paste, 0, canPaste()));
+    if (!g.clip.empty() && !g.clipCut) g.menu.push_back(item(i18n::tr("Paste as Link"), "link-round", Act::PasteLink));
     g.menu.push_back(item(i18n::tr("Copy Folder Path"), "link", Act::CopyFolderPath));
     MenuItem folder = item(i18n::tr("Folder Actions"), "folder-open", Act::None);
     addFolderActions(folder.children, false);
@@ -1193,10 +1243,13 @@ void buildMenu(bool onItem) {
         folder.children.push_back(item(i18n::tr("Add this folder to Places"), "bookmark", Act::AddPlace, 1));
     g.menu.push_back(std::move(folder));
     g.menu.push_back(folderColorMenu(pane().cwd, directoryIcon(pane().cwd)));
-    g.menu.push_back(item(i18n::tr("Select all"), "list-check", Act::SelectAll));
+    MenuItem select = item(i18n::tr("Select"), "list-check", Act::None);
+    select.children = {item(i18n::tr("Select all"), "", Act::SelectAll), item(i18n::tr("Invert Selection"), "", Act::InvertSelection), item(i18n::tr("Select Matching…"), "", Act::SelectMatching)};
+    g.menu.push_back(std::move(select));
     g.menu.push_back(separatorItem());
     g.menu.push_back(item(i18n::tr(pane().showHidden ? "Hide hidden files" : "Show hidden files"), "eye", Act::Hidden));
     g.menu.push_back(item(i18n::tr("Refresh"), "restart", Act::Refresh));
+    g.menu.push_back(item(i18n::tr("Properties"), "info-circle", Act::Properties));
 }
 // The menu of a row of the sidebar (a place of the user, the Trash, a drive...), or of the blank part of it (side == -1).
 void buildSideMenu(int side) {
@@ -1233,6 +1286,20 @@ void buildSideMenu(int side) {
     else if (g_sideRows[static_cast<size_t>(side)].path == trashFiles()) g.menu.push_back(item(i18n::tr("Empty the Trash"), "trash-bin-trash", Act::EmptyTrash));
     g.menu.push_back(separatorItem());
     g.menu.push_back(toggleView);
+}
+void openTabMenu(int i) {
+    if (i < 0 || i >= static_cast<int>(g.tabs.size()) || g.pick.on) return;
+    const int id = g.tabs[static_cast<size_t>(i)].id;
+    g.menu = {item(i18n::tr("Duplicate Tab"), "documents", Act::DuplicateTab), item(i18n::tr("Reopen Closed Tab"), "undo-left-round", Act::ReopenTab, 0, !g.closedTabs.empty()), separatorItem(),
+              item(i18n::tr("Close Tab"), "close-circle", Act::CloseTab, id), item(i18n::tr("Close Other Tabs"), "close-square", Act::CloseOtherTabs, id, g.tabs.size() > 1)};
+    g.menu[0].target = tabFolder(i);
+    g.menuSub = g.menuNested = -1;
+    g.menuOffset = 0;
+    g.subPending = -2;
+    g.menuOpen = true;
+    g.menuX = g.px;
+    g.menuY = g.py;
+    g.dirty = true;
 }
 void openMenu(bool onItem, int side = -2, bool address = false) {
     if (address) {
@@ -1332,7 +1399,7 @@ void runAct(const MenuItem& m) {
             const std::string& to = g.panes[1 - g.activePane].cwd;
             auto paths = selectedPaths();
             if (!paths.empty() && to != pane().cwd && to != trashFiles())
-                g.worker.submit({m.act == Act::CopyToPane ? Op::Copy : Op::Move, std::move(paths), to, {}});
+                work(m.act == Act::CopyToPane ? Op::Copy : Op::Move, std::move(paths), to, m.act == Act::CopyToPane ? "Copy" : "Move");
             break;
         }
         case Act::Cut: copySelection(true); break;
@@ -1351,7 +1418,7 @@ void runAct(const MenuItem& m) {
         }
         case Act::Duplicate: {
             auto paths = selectedPaths();
-            if (!paths.empty()) g.worker.submit({Op::Duplicate, std::move(paths), pane().cwd, {}});
+            if (!paths.empty()) work(Op::Duplicate, std::move(paths), pane().cwd, "Duplicate");
             break;
         }
         case Act::NewTab: {
@@ -1369,7 +1436,20 @@ void runAct(const MenuItem& m) {
             if (!path.empty()) launchDetached(g.terminal.c_str(), nullptr, path.c_str());
             break;
         }
-        case Act::Paste: pasteHere(); break;
+        case Act::Paste: pasteTo(pane().cwd); break;
+        case Act::PasteInto: pasteTo(m.target); break;
+        case Act::PasteLink: if (m.arg == 1) work(Op::Link, selectedPaths(), pane().cwd, "Create Link"); else pasteTo(pane().cwd, Op::Link); break;
+        case Act::Undo: takeBack(false); break;
+        case Act::Redo: takeBack(true); break;
+        case Act::Properties: openProperties(pane().selected.empty() ? std::vector<std::string>{pane().cwd} : selectedPaths()); break;
+        case Act::SelectMatching: openDialog(Dlg::SelectMatching); break;
+        case Act::InvertSelection: invertSelection(); break;
+        case Act::ShowTarget: showTarget(m.target); break;
+        case Act::NewFromTemplate: work(Op::Copy, {m.target}, pane().cwd, "New file"); break;
+        case Act::ReopenTab: reopenTab(); break;
+        case Act::DuplicateTab: openTab(m.target, true); break;
+        case Act::CloseTab: closeTab(tabIndex(m.arg)); break;
+        case Act::CloseOtherTabs: for (int i = static_cast<int>(g.tabs.size()) - 1; i >= 0; i--) if (g.tabs[static_cast<size_t>(i)].id != m.arg) closeTab(i); break;
         case Act::Rename: startRename(); break;
         case Act::Trash: trashSelection(); break;
         case Act::Delete: askDeleteForever(); break;
@@ -1404,7 +1484,7 @@ bool modActive(const char* name);
 struct FieldRef { std::string* text; size_t* caret; size_t* anchor; double x0; bool secret = false; };
 FieldRef fieldRef(int which) {
     if (which == 3) { Pane& p = pane(); return {&p.address.s, &p.address.cur, &p.addressAnchor, p.addressTextX - p.addressScroll}; }
-    Field& f = which == 1 ? pane().search : g.dialogField;
+    Field& f = which == 1 ? pane().search : which == 4 ? g.dialogField2 : g.dialogField;
     return {&f.s, &f.cur, &f.anchor, f.textX, which == 2 && g.dialog == Dlg::Unlock};
 }
 size_t fieldIndexAtPointer(const FieldRef& r) {
@@ -1506,7 +1586,7 @@ bool addressKey(uint32_t key, xkb_keysym_t sym, bool ctrl, bool shift) {
 
 // A key while a text field has the keyboard. True when it can repeat.
 bool fieldKey(uint32_t key, xkb_keysym_t sym, bool ctrl, bool shift) {
-    Field& f = g.focus == 1 ? pane().search : g.dialogField;
+    Field& f = g.focus == 1 ? pane().search : g.focus == 4 ? g.dialogField2 : g.dialogField;
     f.cur = std::min(f.cur, f.s.size());
     g.caretReset = Clock::now();
     g.dirty = true;
@@ -1521,6 +1601,7 @@ bool fieldKey(uint32_t key, xkb_keysym_t sym, bool ctrl, bool shift) {
             if (g.dialog != Dlg::None) commitDialog();
             else { g.focus = 0; if (pane().view.size() == 1) openEntry(0); }
             return false;
+        case XKB_KEY_Tab: case XKB_KEY_ISO_Left_Tab: if (g.dialog == Dlg::RenameMany && g.dialogTab == 1) g.focus = g.focus == 4 ? 2 : 4; return false;
         case XKB_KEY_Down: if (isSearch && !pane().view.empty()) { g.focus = 0; selectOnly(0); scrollToCursor(); } return false;
         default: break;
     }
@@ -1567,13 +1648,19 @@ bool handleKey(uint32_t key) {
         else if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) commitDialog();
         return false;
     }
+    if (g.dialog != Dlg::None && g.focus == 0) {  // a dialog without a field in use: nothing behind it gets the keys
+        if (sym == XKB_KEY_Escape) closeDialog();
+        else if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) commitDialog();
+        return false;
+    }
     if (g.menuOpen) { if (sym == XKB_KEY_Escape) closeMenu(); return false; }
     if (g.previewOpen) { previewKey(sym); return sym == XKB_KEY_Up || sym == XKB_KEY_Down; }
-    if (ctrl && (sym == XKB_KEY_q || (sym == XKB_KEY_w && g.tabs.size() == 1))) { g.running = false; return false; }
+    if (ctrl && (sym == XKB_KEY_q || (sym == XKB_KEY_w && g.tabs.size() == 1))) { requestClose(); return false; }
     if (g.dialog == Dlg::None && ctrl && !alt && !g.pick.on) {
         const int n = static_cast<int>(g.tabs.size());
         if (sym == XKB_KEY_t) { openTab(homeDir(), true); return false; }
         if (sym == XKB_KEY_w) { closeTab(g.tab); return false; }
+        if (sym == XKB_KEY_T) { reopenTab(); return false; }
         if (sym == XKB_KEY_Tab || sym == XKB_KEY_ISO_Left_Tab) { switchTab((g.tab + (shift ? n - 1 : 1)) % n); return false; }
     }
     if (g.pick.on && g.focus == 0 && sym == XKB_KEY_Escape) { g.running = false; return false; }
@@ -1582,7 +1669,7 @@ bool handleKey(uint32_t key) {
         return false;
     }
     if (g.pick.on && (sym == XKB_KEY_F3 || sym == XKB_KEY_F2 || sym == XKB_KEY_Delete ||
-        (ctrl && (sym == XKB_KEY_x || sym == XKB_KEY_v))))
+        (ctrl && (sym == XKB_KEY_x || sym == XKB_KEY_v || xkb_keysym_to_lower(sym) == XKB_KEY_z || sym == XKB_KEY_y))))
         return false;
     if (sym == XKB_KEY_F3) {
         if (ctrl && g.split) focusPane(1 - g.activePane);
@@ -1598,10 +1685,16 @@ bool handleKey(uint32_t key) {
     if (g.focus != 0) return fieldKey(key, sym, ctrl, shift);
     if (ctrl) {
         switch (sym) {
-            case XKB_KEY_a: case XKB_KEY_A: selectAll(); return false;
+            case XKB_KEY_a: case XKB_KEY_A: if (shift) invertSelection(); else selectAll(); return false;
+            case XKB_KEY_s: case XKB_KEY_S: openDialog(Dlg::SelectMatching); return false;
+            case XKB_KEY_z: case XKB_KEY_Z: takeBack(shift); return false;
+            case XKB_KEY_y: case XKB_KEY_Y: takeBack(true); return false;
+            case XKB_KEY_plus: case XKB_KEY_equal: case XKB_KEY_KP_Add: zoom(1); return false;
+            case XKB_KEY_minus: case XKB_KEY_KP_Subtract: zoom(-1); return false;
+            case XKB_KEY_0: case XKB_KEY_KP_0: zoom(0); return false;
             case XKB_KEY_c: case XKB_KEY_C: copySelection(false); return false;
             case XKB_KEY_x: case XKB_KEY_X: copySelection(true); return false;
-            case XKB_KEY_v: case XKB_KEY_V: pasteHere(); return false;
+            case XKB_KEY_v: case XKB_KEY_V: if (!g.pick.on) pasteTo(pane().cwd); return false;
             case XKB_KEY_h: case XKB_KEY_H: toggleHidden(); return false;
             case XKB_KEY_f: case XKB_KEY_F: g.focus = 1; pane().search.cur = pane().search.s.size(); pane().search.anchor = std::string::npos; g.caretReset = Clock::now(); g.dirty = true; return false;
             case XKB_KEY_r: case XKB_KEY_R: reload(true); return false;
@@ -1624,6 +1717,7 @@ bool handleKey(uint32_t key) {
         if (sym == XKB_KEY_Left) goBack();
         else if (sym == XKB_KEY_Right) goForward();
         else if (sym == XKB_KEY_Up) goUp();
+        else if (sym == XKB_KEY_Return && !g.pick.on) runAct(item("", "", Act::Properties));
         return false;
     }
     switch (sym) {
@@ -1729,7 +1823,7 @@ void updateCursor() {
         return;
     }
     switch (g.hoverId) {
-        case SearchField: case DialogField: case AddressField: case AddressBar: shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_TEXT; break;
+        case SearchField: case DialogField: case DialogField2: case AddressField: case AddressBar: shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_TEXT; break;
         case None: case Empty: case Scrim: case SideEmpty: break;
         case ScrollThumb: case ScrollTrack: break;  // (an arrow over the scroll bar, as everywhere)
         case MenuRow: case AddressHint: if (g.hoverArg >= 0) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER; break;
@@ -1818,6 +1912,10 @@ void onClick(uint32_t button) {
         if (g.hoverId == DialogOk) commitDialog();
         else if (g.hoverId == DialogCancel || (g.hoverId == Scrim && g.hoverArg == 0)) closeDialog();
         else if (g.hoverId == DialogField) { g.focus = 2; clickField(2); }
+        else if (g.hoverId == DialogField2) { g.focus = 4; clickField(4); }
+        else if (g.hoverId == DialogButton) sheetButton(g.hoverArg);
+        else if (g.hoverId == DialogTab) sheetTab(g.hoverArg);
+        else if (g.hoverId == DialogCheck) { g.dialogCheck[g.hoverArg] = !g.dialogCheck[g.hoverArg]; g.dirty = true; }
         return;
     }
     if (g.previewOpen) {
@@ -1844,6 +1942,7 @@ void onClick(uint32_t button) {
         if (g.hoverId == Item) { if (!pane().selected.count(entryAt(g.hoverArg).path)) selectOnly(g.hoverArg); openMenu(true); }
         else if (g.hoverId == AddressBar || g.hoverId == AddressField || g.hoverId == Crumb || g.hoverId == BtnCopyPath) openMenu(false, -2, true);
         else if (g.hoverId == PlaceRow) openMenu(false, g.hoverArg);
+        else if (g.hoverId == TabRow || g.hoverId == TabClose) openTabMenu(g.hoverArg);
         else if (g.hoverId == SideEmpty) openMenu(false, -1);
         else if (g.hoverId == Empty || g.hoverId == None) { pane().selected.clear(); pane().selectionDirty = true; openMenu(false); }
         return;
@@ -1860,7 +1959,7 @@ void onClick(uint32_t button) {
         case BtnBack: goBack(); break;
         case BtnForward: goForward(); break;
         case BtnUp: goUp(); break;
-        case BtnClose: g.running = false; break;
+        case BtnClose: requestClose(); break;
         case BtnMinimize: winctl::minimize(g.toplevel); break;
         case BtnMaximize: winctl::toggleMaximize(g.toplevel); break;
         case BtnNew: openDialog(Dlg::NewFolder, i18n::tr("New folder")); break;
@@ -1922,6 +2021,7 @@ void onClick(uint32_t button) {
             dragScrollTo();
             break;
         case StatusCancel: g.worker.cancelAll(); break;
+        case BtnPause: g.worker.paused = !g.worker.paused; g.dirty = true; break;
         case EmptyNewFile: openDialog(Dlg::NewFile, i18n::tr("New file")); break;
         case EmptyNewFolder: openDialog(Dlg::NewFolder, i18n::tr("New folder")); break;
         case DiskSpace: g.spaceAsPercent = !g.spaceAsPercent; g.dirty = true; saveViewPrefs(); break;
@@ -1966,6 +2066,7 @@ void onWheel(double v, bool horizontalAxis = false) {
         return;
     }
     if (g.dialog != Dlg::None) return;
+    if (modActive(XKB_MOD_NAME_CTRL) && !horizontalAxis) { if (v != 0) zoom(v < 0 ? 1 : -1); return; }
     if (g.split && g.hoverPane >= 0) g.hitPane = g.hoverPane;
     if (pane().card.contains(g.px, g.py) && (!horizontalAxis || horizontal())) {
         elasticWheel(pane().band, pane().scroll, pane().scrollMax, v * 3);
@@ -1974,8 +2075,10 @@ void onWheel(double v, bool horizontalAxis = false) {
     g.hitPane = -1;
 }
 
+#include "clip.h"
 #include "dnd.h"
 #include "preview.h"
+#include "actions.h"
 
 // ---- Wayland ---------------------------------------------------------------------------------------------------------------------------
 void onFrameDone(void*, wl_callback* cb, uint32_t) { wl_callback_destroy(cb); g.frameCallback = nullptr; }
@@ -2037,7 +2140,7 @@ void onTopConfigure(void*, xdg_toplevel*, int32_t w, int32_t h, wl_array* states
     if (w > 0 && h > 0) { g.width = std::max(kMinW, w); g.height = std::max(kMinH, h); }
     g.dirty = true;
 }
-void onTopClose(void*, xdg_toplevel*) { g.running = false; }
+void onTopClose(void*, xdg_toplevel*) { requestClose(); }
 const xdg_toplevel_listener kToplevelListener = {onTopConfigure, onTopClose, nullptr, nullptr};
 
 void onPEnter(void*, wl_pointer*, uint32_t serial, wl_surface*, wl_fixed_t x, wl_fixed_t y) { retireDrag(); g.enterSerial = serial; g.cursorShape = -1; g.inside = true; g.px = wl_fixed_to_double(x); g.py = wl_fixed_to_double(y); setHover(); }
@@ -2046,7 +2149,7 @@ void onPMotion(void*, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y) { g.px 
 void onPButton(void*, wl_pointer*, uint32_t serial, uint32_t, uint32_t button, uint32_t state) {
     if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
         retireDrag();  // normal pointer input has resumed, even if the target omitted its finish event
-        g.buttonSerial = serial;
+        g.buttonSerial = g.inputSerial = serial;
         onClick(button);
     } else if (button == 0x110) onRelease();
 }
@@ -2071,14 +2174,15 @@ void onKKeymap(void*, wl_keyboard*, uint32_t format, int32_t fd, uint32_t size) 
     }
     close(fd);
 }
-void onKKey(void*, wl_keyboard*, uint32_t, uint32_t, uint32_t key, uint32_t state) {
+void onKKey(void*, wl_keyboard*, uint32_t serial, uint32_t, uint32_t key, uint32_t state) {
+    g.inputSerial = serial;
     if (state == WL_KEYBOARD_KEY_STATE_RELEASED) { if (key == g.repeatKey) g.repeatKey = 0; return; }
     if (handleKey(key) && g.kbRate > 0) { g.repeatKey = key; g.repeatAt = Clock::now() + std::chrono::milliseconds(g.kbDelay); }
     else g.repeatKey = 0;
 }
 void onKMods(void*, wl_keyboard*, uint32_t, uint32_t dep, uint32_t lat, uint32_t lock, uint32_t group) { if (g.xkbState) xkb_state_update_mask(g.xkbState, dep, lat, lock, 0, 0, group); }
 void onKRepeat(void*, wl_keyboard*, int32_t rate, int32_t delay) { g.kbRate = rate; g.kbDelay = delay; }
-const wl_keyboard_listener kKeyboardListener = {onKKeymap, [](void*, wl_keyboard*, uint32_t, wl_surface*, wl_array*) {}, [](void*, wl_keyboard*, uint32_t, wl_surface*) { g.repeatKey = 0; closeMenu(); },  // (the window lost the keyboard: the menu goes away at once, like the menus of the other programs)
+const wl_keyboard_listener kKeyboardListener = {onKKeymap, [](void*, wl_keyboard*, uint32_t, wl_surface*, wl_array*) { g.focused = true; }, [](void*, wl_keyboard*, uint32_t, wl_surface*) { g.focused = false; g.repeatKey = 0; closeMenu(); },  // (the window lost the keyboard: the menu goes away at once, like the menus of the other programs)
                                                 onKKey, onKMods, onKRepeat};
 
 void onSeatCaps(void*, wl_seat* seat, uint32_t caps) {
@@ -2200,6 +2304,8 @@ void tick() {
     expireDragTransfers();
     applyPreviewResults();
     gitPoll();
+    workerNews();
+    if (g.dialog == Dlg::Properties && g.dialogTab == 2 && g.props) checkHash();
     drivesPoll();
     if (g.dndReadFd >= 0 && Clock::now() - g.dndReadAt > std::chrono::seconds(5)) dndReadDone();  // (the other program did not finish sending: what came is used)
     const auto now = Clock::now();
@@ -2320,6 +2426,7 @@ void teardown() {
     if (g.cursorDev) wp_cursor_shape_device_v1_destroy(g.cursorDev);
     g.volumes.stop();
     g.worker.shutdown();
+    keepClip();
     g.thumbs.shutdown();
     for (const Pane& p : g.panes) if (p.inotifyFd >= 0) close(p.inotifyFd);
     if (g.frameCallback) wl_callback_destroy(g.frameCallback);

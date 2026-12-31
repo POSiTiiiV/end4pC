@@ -378,31 +378,40 @@ struct Listing {
     uint64_t generation = 0;
 };
 
+bool readEntry(const fs::path& path, Entry& e) {
+    e.name = path.filename().string();
+    e.path = path.string();
+    e.hidden = !e.name.empty() && e.name[0] == '.';
+    struct stat st{}, lst{};
+    if (lstat(e.path.c_str(), &lst) != 0) return false;
+    e.link = S_ISLNK(lst.st_mode);
+    if (e.link) { if (stat(e.path.c_str(), &st) != 0) st = lst; } else st = lst;
+    e.dir = S_ISDIR(st.st_mode);
+    e.regular = S_ISREG(st.st_mode);
+    e.size = e.dir ? 0 : static_cast<uint64_t>(st.st_size);
+    e.mtime = st.st_mtime;
+    e.atime = st.st_atime;
+    struct statx extended{};
+    if (statx(AT_FDCWD, e.path.c_str(), AT_STATX_DONT_SYNC, STATX_BTIME, &extended) == 0 &&
+        (extended.stx_mask & STATX_BTIME)) e.created = timespec{extended.stx_btime.tv_sec, extended.stx_btime.tv_nsec};
+    if (e.dir) e.folderIcon = directoryIcon(e.path);
+    e.executable = e.regular && (st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH)) && access(e.path.c_str(), X_OK) == 0;
+    e.extension = extensionOf(e.name);
+    e.kind = kindOf(e.name, e.dir);
+    e.lower = lowerCase(e.name);
+    return true;
+}
 std::vector<Entry> readFolder(const std::string& dir, std::string& error) {
     std::vector<Entry> out;
+    // The names listed in a file called .hidden are hidden too, as in other file managers.
+    std::set<std::string> hidden;
+    std::ifstream list(fs::path(dir) / ".hidden");
+    for (std::string line; hidden.size() < 10000 && std::getline(list, line);) hidden.insert(line);
     std::error_code ec;
     for (fs::directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
         Entry e;
-        e.name = it->path().filename().string();
-        e.path = it->path().string();
-        e.hidden = !e.name.empty() && e.name[0] == '.';
-        struct stat st{}, lst{};
-        if (lstat(e.path.c_str(), &lst) != 0) continue;
-        e.link = S_ISLNK(lst.st_mode);
-        if (e.link) { if (stat(e.path.c_str(), &st) != 0) st = lst; } else st = lst;
-        e.dir = S_ISDIR(st.st_mode);
-        e.regular = S_ISREG(st.st_mode);
-        e.size = e.dir ? 0 : static_cast<uint64_t>(st.st_size);
-        e.mtime = st.st_mtime;
-        e.atime = st.st_atime;
-        struct statx extended{};
-        if (statx(AT_FDCWD, e.path.c_str(), AT_STATX_DONT_SYNC, STATX_BTIME, &extended) == 0 &&
-            (extended.stx_mask & STATX_BTIME)) e.created = timespec{extended.stx_btime.tv_sec, extended.stx_btime.tv_nsec};
-        if (e.dir) e.folderIcon = directoryIcon(e.path);
-        e.executable = e.regular && (st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH)) && access(e.path.c_str(), X_OK) == 0;
-        e.extension = extensionOf(e.name);
-        e.kind = kindOf(e.name, e.dir);
-        e.lower = lowerCase(e.name);
+        if (!readEntry(it->path(), e)) continue;
+        e.hidden |= hidden.count(e.name) > 0;
         out.push_back(std::move(e));
     }
     if (ec) error = ec.message();
@@ -884,27 +893,20 @@ std::string urlDecode(const std::string& s) {
     return out;
 }
 
-bool copyAny(const fs::path& from, const fs::path& to, std::string& error) {
-    std::error_code ec;
-    if (fs::is_directory(fs::symlink_status(from, ec))) {
-        const fs::path fromAbs = fs::weakly_canonical(from, ec), toAbs = fs::weakly_canonical(to, ec);
-        if (toAbs.string().rfind(fromAbs.string() + "/", 0) == 0) { error = "cannot copy a folder into itself"; return false; }
-        fs::copy(from, to, fs::copy_options::recursive | fs::copy_options::copy_symlinks, ec);
-    } else fs::copy(from, to, fs::copy_options::copy_symlinks, ec);
-    if (ec) { error = ec.message(); return false; }
-    return true;
+#include "transfer.h"
+
+bool moveAny(const fs::path& from, const fs::path& to, std::string& error, Transfer* via = nullptr) {
+    // Never over what is already there, even if it appeared after the name was chosen.
+    const int code = renameTo(from, to, false);
+    if (code == 0) return true;
+    if (code != EXDEV) { error = std::generic_category().message(code); return false; }
+    Transfer plain;
+    Transfer& t = via ? *via : plain;
+    if (t.one(from, to, true)) return true;
+    error = t.error;  // (empty: it was stopped)
+    return false;
 }
-bool moveAny(const fs::path& from, const fs::path& to, std::string& error) {
-    // RENAME_NOREPLACE: never overwrite what is already there, even if it appeared after the name was chosen.
-    if (renameat2(AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), RENAME_NOREPLACE) == 0) return true;
-    std::error_code ec(errno, std::generic_category());
-    if (ec != std::errc::cross_device_link) { error = ec.message(); return false; }
-    if (!copyAny(from, to, error)) return false;
-    fs::remove_all(from, ec);
-    if (ec) { error = ec.message(); return false; }
-    return true;
-}
-bool trashOne(const std::string& path, std::string& error) {
+bool trashOne(const std::string& path, std::string& error, std::string* where = nullptr, Transfer* via = nullptr) {
     std::error_code ec;
     fs::create_directories(trashFiles(), ec);
     fs::create_directories(trashInfo(), ec);
@@ -920,11 +922,15 @@ bool trashOne(const std::string& path, std::string& error) {
         std::strftime(date, sizeof date, "%Y-%m-%dT%H:%M:%S", &tmv);
         info << "[Trash Info]\nPath=" << urlEncodePath(path) << "\nDeletionDate=" << date << "\n";
     }
-    if (!moveAny(path, dest, error)) { fs::remove(trashInfo() + "/" + stored + ".trashinfo", ec); return false; }
+    if (!moveAny(path, dest, error, via)) {
+        if (!fs::exists(fs::symlink_status(dest, ec))) fs::remove(trashInfo() + "/" + stored + ".trashinfo", ec);  // (a part of a folder of another drive can be there)
+        return false;
+    }
+    if (where) *where = dest;
     return true;
 }
 // Back to where it was deleted from (read from the .trashinfo); false when that cannot be known.
-bool restoreOne(const std::string& storedPath, std::string& error) {
+bool restoreOne(const std::string& storedPath, std::string& error, std::string* where = nullptr, Transfer* via = nullptr) {
     const std::string stored = fs::path(storedPath).filename().string();
     std::ifstream f(trashInfo() + "/" + stored + ".trashinfo");
     std::string line, original;
@@ -933,7 +939,8 @@ bool restoreOne(const std::string& storedPath, std::string& error) {
     std::error_code ec;
     fs::create_directories(fs::path(original).parent_path(), ec);
     const std::string dest = freeName(fs::path(original).parent_path().string(), fs::path(original).filename().string());
-    if (!moveAny(storedPath, dest, error)) return false;
+    if (!moveAny(storedPath, dest, error, via)) return false;
+    if (where) *where = dest;
     fs::remove(trashInfo() + "/" + stored + ".trashinfo", ec);
     return true;
 }
@@ -999,39 +1006,135 @@ struct Cmd {
 };
 
 // One worker thread does the operations one after the other, with a line of status for the window.
-enum class Op { Copy, Duplicate, Move, Trash, Restore, Delete, EmptyTrash, Command, CopyText };
-struct Job { Op op; std::vector<std::string> paths; std::string dest; std::vector<Cmd> cmds; };
+enum class Op { Copy, Duplicate, Move, Trash, Restore, Delete, EmptyTrash, Command, CopyText, Link, Rename, Undo, PasteFiles, PasteData };
+struct Fd { int n; explicit Fd(int fd) : n(fd) {} Fd(const Fd&) = delete; ~Fd() { if (n >= 0) close(n); } };
+struct Job {
+    Op op;
+    std::vector<std::string> paths;
+    std::string dest;
+    std::vector<Cmd> cmds;
+    Undo undo = {};                                          // Op::Undo: what to take back. Op::Rename: the old and the new names
+    enum History { Fresh, Undoing, Redoing } history = Fresh;
+    std::shared_ptr<Fd> data = {}, action = {};              // Op::PasteFiles, Op::PasteData: what the program that owns the clipboard sends
+};
+
+// What another program sends through a pipe. False when it is too much or takes too long.
+bool readAll(int fd, std::string& out, size_t limit, const std::function<bool()>& stopped) {
+    const auto deadline = Clock::now() + std::chrono::seconds(20);
+    char buffer[65536];
+    while (!stopped() && Clock::now() < deadline) {
+        pollfd p{fd, POLLIN, 0};
+        if (poll(&p, 1, 100) <= 0) continue;
+        const ssize_t n = read(fd, buffer, sizeof buffer);
+        if (n < 0 && (errno == EINTR || errno == EAGAIN)) continue;
+        if (n <= 0) return n == 0;
+        if (out.size() + static_cast<size_t>(n) > limit) return false;
+        out.append(buffer, static_cast<size_t>(n));
+    }
+    return false;
+}
+
+// Gives many files new names at once, all or none. When a new name is the old one of another file (two that swap), all go through a temporary one.
+bool renameMany(const std::vector<std::pair<std::string, std::string>>& pairs, std::string& error) {
+    std::vector<std::pair<std::string, std::string>> done;
+    const auto step = [&](const std::string& from, const std::string& to, const std::string& name) {
+        const int code = renameTo(from, to, false);
+        if (code) { error = fs::path(name).filename().string() + ": " + std::generic_category().message(code); return false; }
+        done.emplace_back(from, to);
+        return true;
+    };
+    std::set<std::string> old;
+    for (const auto& pair : pairs) old.insert(pair.first);
+    const bool crossed = std::any_of(pairs.begin(), pairs.end(), [&](const auto& pair) { return old.count(pair.second) > 0; });
+    std::vector<std::string> waiting;
+    bool ok = true;
+    for (size_t i = 0; ok && i < pairs.size(); i++) {
+        waiting.push_back(crossed ? (fs::path(pairs[i].first).parent_path() / (".end4pC-" + std::to_string(getpid()) + "-" + std::to_string(i) + ".rename")).string() : pairs[i].first);
+        if (crossed) ok = step(pairs[i].first, waiting[i], pairs[i].first);
+    }
+    for (size_t i = 0; ok && i < pairs.size(); i++) ok = step(waiting[i], pairs[i].second, pairs[i].second);
+    if (!ok) for (auto it = done.rbegin(); it != done.rend(); ++it) renameTo(it->second, it->first, false);
+    return ok;
+}
 struct Worker {
     std::mutex mutex;
     std::condition_variable cv;
     std::deque<Job> jobs;
     std::string failure, label;
-    bool textCopied = false;
+    bool textCopied = false, clipMoved = false;  // clipMoved: files another program had cut are here now
     std::vector<std::string> outputs;  // what the commands made (the window selects it when it is ready)
     double fraction = -1;              // 0..1 of the command running; -1: it cannot tell (the bar just moves)
     int done = 0, total = 0;
     bool busy = false, changed = false, stop = false, running = false;
-    std::atomic<bool> cancel{false};
+    std::atomic<bool> cancel{false}, paused{false};
+    std::atomic<uint64_t> bytesDone{0}, bytesTotal{0};  // copies and moves to another drive
+    std::atomic<bool> pausable{false};
+    Clock::time_point startedAt{};
+    std::optional<ClashQuestion> question;  // a name is taken: the thread waits until the window puts an answer
+    std::optional<ClashAnswer> answer;
+    std::vector<std::pair<Undo, Job::History>> finished;  // for the window's undo and redo
     std::atomic<pid_t> child{0};
     std::thread thread;
     int wakeFd = -1;
 
     void start(int wake) { wakeFd = wake; thread = std::thread([this] { run(); }); }
     void shutdown() {
-        cancel = true;
+        { std::lock_guard<std::mutex> lock(mutex); stop = cancel = true; }
         if (pid_t c = child.load()) kill(c, SIGTERM);
-        { std::lock_guard<std::mutex> lock(mutex); stop = true; }
         cv.notify_all();
         if (thread.joinable()) thread.join();
     }
     void submit(Job j) {
-        { std::lock_guard<std::mutex> lock(mutex); jobs.push_back(std::move(j)); busy = true; cancel = false; changed = true; }
+        { std::lock_guard<std::mutex> lock(mutex); jobs.push_back(std::move(j)); busy = true; changed = true; }
         cv.notify_one();
     }
     void cancelAll() {
-        cancel = true;
-        { std::lock_guard<std::mutex> lock(mutex); jobs.clear(); }
+        { std::lock_guard<std::mutex> lock(mutex); cancel = true; jobs.clear(); }
+        cv.notify_all();
         if (pid_t c = child.load()) kill(c, SIGTERM);
+    }
+    // Asked by the thread between two pieces of work; while it is paused it waits here.
+    bool halted() {
+        if (paused) {
+            const auto since = Clock::now();
+            while (paused && !cancel) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            std::lock_guard<std::mutex> lock(mutex);
+            startedAt += Clock::now() - since;  // (the speed counts the time it worked)
+        }
+        return cancel;
+    }
+    ClashAnswer askClash(const ClashQuestion& q) {
+        std::unique_lock<std::mutex> lock(mutex);
+        const auto since = Clock::now();
+        question = q;
+        answer.reset();
+        changed = true;
+        wake();
+        cv.wait(lock, [this] { return cancel || answer; });
+        startedAt += Clock::now() - since;
+        question.reset();
+        changed = true;
+        return cancel ? ClashAnswer{Clash::Cancel} : *answer;
+    }
+    void reply(ClashAnswer a) {
+        { std::lock_guard<std::mutex> lock(mutex); if (question) answer = std::move(a); }
+        cv.notify_all();
+    }
+    // The files another program put on the clipboard: the list becomes a copy, or a move when they were cut there.
+    void readClipboard(Job& job) {
+        std::string list, action;
+        const auto stopped = [this] { return cancel.load(); };
+        const bool ok = readAll(job.data->n, list, 16u << 20, stopped);
+        if (job.action) readAll(job.action->n, action, 64, stopped);
+        job.op = action.rfind("1", 0) == 0 || list.rfind("cut\n", 0) == 0 ? Op::Move : Op::Copy;
+        std::istringstream in(ok ? list : "");
+        for (std::string line, path; std::getline(in, line);) {
+            while (!line.empty() && (line.back() == '\r' || line.back() == '\0')) line.pop_back();
+            if (uriDecode(line, path)) job.paths.push_back(path);
+        }
+        std::lock_guard<std::mutex> lock(mutex);
+        clipMoved |= job.op == Op::Move && !job.paths.empty();
+        if (job.paths.empty() && !cancel) failure = i18n::tr("The clipboard could not be read");
     }
     void wake() { const char c = 1; if (wakeFd >= 0 && write(wakeFd, &c, 1) < 0) {} }
 
@@ -1090,7 +1193,7 @@ struct Worker {
         return ok;
     }
 
-    bool copyText(const std::string& text) {
+    bool copyText(const std::string& text, const char* type = "text/plain;charset=utf-8") {
         // Use stdin so even a large selection is independent of the OS argument length limit.
         const int fd = memfd_create("fil3s-clipboard", MFD_CLOEXEC);
         if (fd < 0) return false;
@@ -1103,9 +1206,131 @@ struct Worker {
         }
         std::string error;
         const bool ok = done == text.size() && lseek(fd, 0, SEEK_SET) == 0 &&
-                        runCommand({{"wl-copy", "--type", "text/plain;charset=utf-8"}, "", "", "", 0, ""}, error, fd);
+                        runCommand({{"wl-copy", "--type", type}, "", "", "", 0, ""}, error, fd);
         close(fd);
         return ok;
+    }
+
+    // Everything that works on a list of files.
+    void files(Job& job) {
+        if (job.op == Op::PasteFiles) readClipboard(job);
+        Transfer t;
+        t.stopped = [this] { return halted(); };
+        t.ask = [this](const ClashQuestion& q) { return askClash(q); };
+        t.progress = [this](const std::string& name, uint64_t bytes) {
+            bytesDone += bytes;
+            std::lock_guard<std::mutex> lock(mutex);
+            if (label != name) { label = name; changed = true; }
+        };
+        Undo made{Undo::Made, {}, job.undo.label}, trashed{Undo::Trashed, {}, job.undo.label};
+        std::string error;
+        int failed = 0;
+        std::vector<std::string> paths = std::move(job.paths);
+        const auto each = [&](const std::vector<std::string>& items, const auto& act) {
+            { std::lock_guard<std::mutex> lock(mutex); total = static_cast<int>(items.size()); }
+            for (size_t i = 0; i < items.size() && !t.cancelled && !halted(); i++) {
+                const std::string name = fs::path(items[i]).filename().string();
+                { std::lock_guard<std::mutex> lock(mutex); label = name; changed = true; }
+                std::string why;
+                if (!act(i, why) && !why.empty() && failed++ == 0) error = name + ": " + why;
+                std::lock_guard<std::mutex> lock(mutex);
+                done++;
+            }
+        };
+        const auto trash = [&](size_t i, std::string& why) {
+            std::string where;
+            if (!trashOne(paths[i], why, &where, &t)) return false;
+            trashed.pairs.emplace_back(paths[i], where);
+            return true;
+        };
+        const auto restore = [&](size_t i, std::string& why) {
+            std::string where;
+            if (!restoreOne(paths[i], why, &where, &t)) return false;
+            made.pairs.emplace_back("", where);
+            return true;
+        };
+        const auto second = [&] { paths.clear(); for (const auto& pair : job.undo.pairs) paths.push_back(pair.second); };
+        switch (job.op) {
+            case Op::Copy: case Op::Move: case Op::Duplicate: {
+                const bool move = job.op == Op::Move;
+                struct stat from{}, to{};
+                pausable = true;
+                if (!move || (!paths.empty() && stat(job.dest.c_str(), &to) == 0 && lstat(paths[0].c_str(), &from) == 0 && from.st_dev != to.st_dev)) bytesTotal = measure(paths, t.stopped);
+                { std::lock_guard<std::mutex> lock(mutex); startedAt = Clock::now(); }
+                each(paths, [&](size_t i, std::string&) {
+                    const fs::path to = fs::path(job.dest) / fs::path(paths[i]).filename();
+                    t.last.clear();
+                    const bool ok = t.one(paths[i], to, move);
+                    if (!t.last.empty()) { std::lock_guard<std::mutex> lock(mutex); outputs.push_back(t.last); }
+                    return ok;
+                });
+                break;
+            }
+            case Op::Link:
+                each(paths, [&](size_t i, std::string& why) {
+                    const std::string to = freeName(job.dest, fs::path(paths[i]).filename().string());
+                    if (symlink(paths[i].c_str(), to.c_str()) != 0) { why = std::generic_category().message(errno); return false; }
+                    made.pairs.emplace_back("", to);
+                    std::lock_guard<std::mutex> lock(mutex);
+                    outputs.push_back(to);
+                    return true;
+                });
+                break;
+            case Op::Rename:
+                if (!renameMany(job.undo.pairs, error)) { failed = 1; break; }
+                t.moved = job.undo.pairs;
+                for (const auto& pair : t.moved) { std::lock_guard<std::mutex> lock(mutex); outputs.push_back(pair.second); }
+                break;
+            case Op::PasteData: {
+                std::string data;
+                GError* problem = nullptr;
+                if (!readAll(job.data->n, data, 512u << 20, t.stopped) || data.empty()) { failed = 1; error = i18n::tr("The clipboard could not be read"); break; }
+                const std::string to = freeName(fs::path(job.dest).parent_path().string(), fs::path(job.dest).filename().string());
+                if (!g_file_set_contents(to.c_str(), data.data(), static_cast<gssize>(data.size()), &problem)) { failed = 1; error = problem->message; g_clear_error(&problem); break; }
+                made.pairs.emplace_back("", to);
+                std::lock_guard<std::mutex> lock(mutex);
+                outputs.push_back(to);
+                break;
+            }
+            case Op::Undo:
+                second();
+                if (job.undo.kind == Undo::Made) each(paths, trash);
+                else if (job.undo.kind == Undo::Trashed) each(paths, restore);
+                else {  // back to where they were: into the folders that are there again, never over a file
+                    t.forFolders = ClashAnswer{Clash::Replace, true};
+                    t.forFiles = t.forMixed = ClashAnswer{Clash::Skip, true};
+                    auto back = job.undo.pairs;
+                    std::reverse(back.begin(), back.end());
+                    for (auto& pair : back) std::swap(pair.first, pair.second);
+                    if (std::string why; renameMany(back, why)) { t.moved = std::move(back); break; }  // (the only way for names that were swapped)
+                    paths.clear();
+                    for (const auto& pair : back) paths.push_back(pair.first);
+                    each(paths, [&](size_t i, std::string& why) {
+                        const fs::path to = back[i].second;
+                        std::error_code ec;
+                        fs::create_directories(to.parent_path(), ec);
+                        const int before = t.skipped;
+                        if (t.one(paths[i], to, true)) return true;
+                        if (t.skipped > before) why = std::generic_category().message(EEXIST);
+                        return false;
+                    });
+                }
+                break;
+            case Op::Trash: each(paths, trash); break;
+            case Op::Restore: each(paths, restore); made.pairs.clear(); break;
+            case Op::EmptyTrash: each(paths, [&](size_t i, std::string& why) { return deleteTrashEntry(paths[i], why); }); break;
+            default: each(paths, [&](size_t i, std::string& why) { return deleteForever(paths[i], why); }); break;
+        }
+        if (t.failed > 0 && failed == 0) error = t.error;
+        failed = std::max(failed, t.failed);
+        std::lock_guard<std::mutex> lock(mutex);
+        if (failed > 0) failure = error + (failed > 1 ? "  (+" + std::to_string(failed - 1) + ")" : "");
+        if (!t.made.empty()) made.pairs.insert(made.pairs.end(), t.made.begin(), t.made.end());
+        Undo moved{Undo::Moved, std::move(t.moved), job.undo.label};
+        if (job.op == Op::Trash || (job.op == Op::Undo && job.undo.kind == Undo::Made)) moved.pairs.clear();  // (the way of a file from another drive to the Trash)
+        if (job.op == Op::Restore || (job.op == Op::Undo && job.undo.kind == Undo::Trashed)) moved.pairs.clear();
+        for (Undo* u : {&moved, &made, &trashed}) if (!u->pairs.empty()) finished.emplace_back(std::move(*u), job.history);
+        changed = true;
     }
 
     void run() {
@@ -1118,6 +1343,7 @@ struct Worker {
                 job = std::move(jobs.front());
                 jobs.pop_front();
                 running = true;
+                cancel = false;
                 done = 0;
                 total = static_cast<int>(job.op == Op::Command ? job.cmds.size() : job.paths.size());
                 fraction = -1;
@@ -1151,34 +1377,11 @@ struct Worker {
                     else if (!ok && error != "cancelled") failure = cmd.label + ": " + error;
                     changed = true;
                 }
-            } else for (const std::string& p : job.paths) {
-                std::string error;
-                bool ok = true;
-                const std::string name = fs::path(p).filename().string();
-                std::string duplicate;
-                if (job.op == Op::Copy || job.op == Op::Duplicate) {
-                    const std::string to = freeName(job.dest, name);
-                    ok = copyAny(p, to, error);
-                    if (ok && job.op == Op::Duplicate) duplicate = to;
-                }
-                else if (job.op == Op::Move) {
-                    if (fs::path(p).parent_path() == fs::path(job.dest)) ok = true;  // already there
-                    else ok = moveAny(p, freeName(job.dest, name), error);
-                }
-                else if (job.op == Op::Trash) ok = trashOne(p, error);
-                else if (job.op == Op::Restore) ok = restoreOne(p, error);
-                else if (job.op == Op::EmptyTrash) ok = deleteTrashEntry(p, error);
-                else ok = deleteForever(p, error);
-                std::lock_guard<std::mutex> lock(mutex);
-                label = name;
-                if (!duplicate.empty()) outputs.push_back(std::move(duplicate));
-                done++;
-                if (!ok) failure = name + ": " + error;
-                changed = true;
-            }
+            } else files(job);
             {
                 std::lock_guard<std::mutex> lock(mutex);
-                running = false;
+                running = pausable = paused = false;
+                bytesDone = bytesTotal = 0;
                 busy = !jobs.empty();
                 fraction = -1;
                 changed = true;

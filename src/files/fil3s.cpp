@@ -8,19 +8,24 @@
 #include <cairo.h>
 #include <fcntl.h>
 #include <fnmatch.h>
+#include <grp.h>
 #include <limits.h>
+#include <linux/fs.h>
 #include <stdio.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <gio/gio.h>
 #include <librsvg/rsvg.h>
 #include <pango/pangocairo.h>
 #include <poll.h>
+#include <pwd.h>
 #include <sys/file.h>
 #include <sys/inotify.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 #include <wayland-client.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
@@ -37,6 +42,8 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -80,7 +87,7 @@ struct Field {
 constexpr int kDefaultW = 1180, kDefaultH = 720, kMinW = 760, kMinH = 480;
 constexpr double kPad = 16, kHeaderH = 56, kSideW = 248, kRadius = 28;
 
-enum Id { None, PreviewClose, PreviewOpen, PreviewPrev, PreviewNext, BtnBack, BtnForward, BtnUp, BtnClose, BtnMinimize, BtnMaximize, BtnSettings, BtnSort, BtnSplit, BtnSidebar, BtnNew, BtnNewTab, TabRow, TabClose, AddressBar, AddressField, AddressHint, BtnGo, BtnCopyPath, Crumb, SideEmpty, ScrollThumb, ScrollTrack, PlaceRow, Item, SearchField, SearchClear, MenuRow, DialogOk, DialogCancel, DialogField, Scrim, StatusCancel, PickOpen, DiskSpace, EmptyNewFile, EmptyNewFolder, BtnGit, GitBtn, GitCommit, Empty };
+enum Id { None, PreviewClose, PreviewOpen, PreviewPrev, PreviewNext, BtnBack, BtnForward, BtnUp, BtnClose, BtnMinimize, BtnMaximize, BtnSettings, BtnSort, BtnSplit, BtnSidebar, BtnNew, BtnNewTab, TabRow, TabClose, AddressBar, AddressField, AddressHint, BtnGo, BtnCopyPath, Crumb, SideEmpty, ScrollThumb, ScrollTrack, PlaceRow, Item, SearchField, SearchClear, MenuRow, DialogOk, DialogCancel, DialogField, DialogField2, DialogButton, DialogCheck, DialogTab, BtnPause, Scrim, StatusCancel, PickOpen, DiskSpace, EmptyNewFile, EmptyNewFolder, BtnGit, GitBtn, GitCommit, Empty };
 struct Hit { Rect r; int id, arg, pane; };
 
 struct AddressHintQuery {
@@ -106,7 +113,7 @@ struct AddressHints {
 enum class IconStyle { Classic, Manila, Tonal, Stack, Squircle, Expressive };  // how folders and files are drawn
 
 // One entry of the right-click menu; an entry with `children` opens a second panel beside it.
-enum class Act { AddPlace, RemovePlace, ResetPlaces, EjectDrive, TogglePlacesView, HideAppName, OpenPlace, Open, OpenWith, OtherApplications, RunExecutable, SetView, SetIconSize, SetSort, SortOrder, SetDefaultSort, DefaultSortOrder, FoldersFirst, HiddenLast, CopyToPane, MoveToPane, Cut, Copy, CopyPath, CopyFolderPath, EditLocation, CopyPlacePath, CopyNames, Duplicate, NewWindow, Terminal, Paste, Rename, Trash, Delete, Restore, EmptyTrash, NewTab, NewFolder, NewFile, Convert, Compress, Extract, ExtractHere, SelectAll, Refresh, Hidden, ToggleFavorite, FavoritesFirst, SetIconStyle, SetFolderColor, MenuBack, SaveFolderView, None };
+enum class Act { Undo, Redo, Properties, PasteInto, PasteLink, SelectMatching, InvertSelection, Zoom, ShowTarget, NewFromTemplate, ReopenTab, DuplicateTab, CloseOtherTabs, CloseTab, AddPlace, RemovePlace, ResetPlaces, EjectDrive, TogglePlacesView, HideAppName, OpenPlace, Open, OpenWith, OtherApplications, RunExecutable, SetView, SetIconSize, SetSort, SortOrder, SetDefaultSort, DefaultSortOrder, FoldersFirst, HiddenLast, CopyToPane, MoveToPane, Cut, Copy, CopyPath, CopyFolderPath, EditLocation, CopyPlacePath, CopyNames, Duplicate, NewWindow, Terminal, Paste, Rename, Trash, Delete, Restore, EmptyTrash, NewTab, NewFolder, NewFile, Convert, Compress, Extract, ExtractHere, SelectAll, Refresh, Hidden, ToggleFavorite, FavoritesFirst, SetIconStyle, SetFolderColor, MenuBack, SaveFolderView, None };
 struct MenuItem {
     std::string label;
     const char* icon = "";
@@ -121,7 +128,7 @@ struct MenuItem {
     bool checked = false;
     std::optional<Color> swatch;
 };
-enum class Dlg { None, NewFolder, NewFile, Rename, ConfirmDelete, ConfirmEmptyTrash, SaveAs, NewBranch, Unlock };
+enum class Dlg { None, NewFolder, NewFile, Rename, ConfirmDelete, ConfirmEmptyTrash, SaveAs, NewBranch, Unlock, Clash, StopWork, Properties, RenameMany, SelectMatching, PasteData };
 bool isDeleteConfirmation(Dlg dialog) {
     return dialog == Dlg::ConfirmDelete || dialog == Dlg::ConfirmEmptyTrash;
 }
@@ -133,6 +140,19 @@ struct Pick {
     std::vector<std::string> globs;  // the files that can be chosen (empty: any)
     std::vector<std::string> paths;  // what was chosen
     std::string replace;             // a file that exists and was asked to be replaced: asking again confirms it
+};
+
+// What the properties dialog shows. A thread measures while the dialog is open, and it can outlive it.
+struct Props {
+    std::vector<std::string> paths, shown;  // shown: the values of the rows on screen (a click copies one)
+    Entry entry;
+    struct stat info{};
+    std::string target, owner, group, opens;
+    std::atomic<uint64_t> bytes{0}, used{0}, files{0}, folders{0};
+    std::atomic<bool> measured{false}, cancel{false};
+    std::atomic<int> hashing{-1};
+    std::mutex mutex;  // for media and hashes
+    std::string media, hashes[3];
 };
 
 struct Buffer {
@@ -252,8 +272,21 @@ struct App {
     int focus = 0;
     bool caretOn = true;
     Clock::time_point caretReset = Clock::now();
-    std::vector<std::string> clip;
+    std::vector<std::string> clip;   // the files this window copied or cut (src/files/clip.h)
+    std::set<std::string> cutPaths;  // the same when they were cut: they are drawn faded
     bool clipCut = false;
+    wl_data_source* clipSource = nullptr;
+    wl_data_offer* selOffer = nullptr;  // the clipboard of another program
+    uint32_t inputSerial = 0;
+    bool focused = false;
+
+    std::vector<Undo> undo, redo;  // src/files/actions.h
+    ClashQuestion clash;
+    std::shared_ptr<Props> props;
+    std::vector<std::string> dialogPaths;
+    bool dialogCheck[2] = {false, false};
+    int dialogTab = 0;
+    std::vector<Tab> closedTabs;
 
     // The preview that Space opens (src/files/preview.h).
     textsel::Clicks fieldClicks;   // the clicks on a one-line field (double: a word, triple: all)
@@ -316,7 +349,7 @@ struct App {
     Clock::time_point subPendingAt{};
     Rect menuRect, subRect;
     Dlg dialog = Dlg::None;
-    Field dialogField;
+    Field dialogField, dialogField2;
     std::string dialogTarget;
     std::string toast;
     Clock::time_point toastAt{};
@@ -369,6 +402,7 @@ constexpr FileIconSize kFileIconSizes[] = {
 bool horizontal() { return pane().mode == ViewMode::Compact && !dashboardOpen(); }
 
 #include "ui.h"
+#include "sheets.h"
 #include "gitui.h"
 #include "window.h"
 }  // namespace

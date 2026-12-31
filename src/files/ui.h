@@ -787,7 +787,7 @@ void drawIllustration(cairo_t* cr, const Entry& e, double x, double y, double si
 constexpr double kHiddenInk = 0.48;
 void drawTile(cairo_t* cr, const Entry& e, double x, double y, double size, double radius, bool selectedNow) {
     (void)selectedNow;  // (the drawings stand out from the highlight of a selected cell by themselves)
-    const double opacity = e.hidden ? kHiddenInk : 1.0;
+    const double opacity = e.hidden || (!g.cutPaths.empty() && g.cutPaths.count(e.path)) ? kHiddenInk : 1.0;
     const bool thumbnail = canThumbnail(e);
     const bool isPicture = thumbnail && e.kind == Kind::Image;
     const auto thumbnailSurface = thumbnail ? g.thumbs.get(e.path) : nullptr;
@@ -1120,10 +1120,21 @@ void drawStatus(cairo_t* cr, const Rect& bar) {
         text(cr, summary, left, center - textHeight(summary, 13, false) / 2, 13, false, fg, 1, summaryRight - left);
 }
 
+// "1.2 GB of 4 GB  ·  310 MB/s  ·  9 s left"
+std::string speedText(uint64_t done, uint64_t total, double seconds) {
+    if (total == 0 || done == 0 || seconds < 0.8) return "";
+    const double speed = static_cast<double>(done) / seconds;
+    const long left = std::lround(static_cast<double>(total - std::min(done, total)) / std::max(1.0, speed));
+    char time[32];
+    if (left >= 3600) std::snprintf(time, sizeof time, "%ld h %ld min", left / 3600, left / 60 % 60);
+    else if (left >= 60) std::snprintf(time, sizeof time, "%ld min %ld s", left / 60, left % 60);
+    else std::snprintf(time, sizeof time, "%ld s", left);
+    return formatSize(done) + " / " + formatSize(total) + "  ·  " + formatSize(static_cast<uint64_t>(speed)) + "/s  ·  " + time + " " + i18n::tr("left");
+}
 void drawOperation(cairo_t* cr, const Rect& bar) {
     bool busy;
     std::string label;
-    double fraction;
+    double fraction, seconds;
     int done, total;
     {
         std::lock_guard<std::mutex> lock(g.worker.mutex);
@@ -1132,10 +1143,17 @@ void drawOperation(cairo_t* cr, const Rect& bar) {
         fraction = g.worker.fraction;
         done = g.worker.done;
         total = g.worker.total;
+        seconds = std::chrono::duration<double>(Clock::now() - g.worker.startedAt).count();
     }
     if (!busy) return;
-    const double bx = bar.x + 8, bw = bar.w - 60, by = bar.y + bar.h / 2;
-    text(cr, label + (total > 1 ? "  " + std::to_string(std::min(done + 1, total)) + "/" + std::to_string(total) : ""), bx, bar.y + 2, 12, false, color("on_surface_variant"), 0.95, bw);
+    const uint64_t bytes = g.worker.bytesDone, all = g.worker.bytesTotal;
+    if (all > 0) fraction = std::min(1.0, static_cast<double>(bytes) / static_cast<double>(all));
+    const bool pausable = g.worker.pausable, paused = g.worker.paused;
+    const double bx = bar.x + 8, bw = bar.w - (pausable ? 100 : 60), by = bar.y + bar.h / 2;
+    const std::string speed = paused ? std::string(i18n::tr("Paused")) : speedText(bytes, all, seconds);
+    const double sw = speed.empty() ? 0 : std::min(bw * 0.6, textWidth(speed, 12, false) + 4);
+    text(cr, label + (total > 1 ? "  " + std::to_string(std::min(done + 1, total)) + "/" + std::to_string(total) : ""), bx, bar.y + 2, 12, false, color("on_surface_variant"), 0.95, bw - sw - 12);
+    if (sw > 0) text(cr, speed, bx + bw - sw, bar.y + 2, 12, false, color("on_surface_variant"), 0.95, sw, 2);
     src(cr, color("secondary_container"));
     rrect(cr, bx, by + 6, bw, 6, 3);
     cairo_fill(cr);
@@ -1146,6 +1164,7 @@ void drawOperation(cairo_t* cr, const Rect& bar) {
         rrect(cr, bx + pos, by + 6, seg, 6, 3);
     }
     cairo_fill(cr);
+    if (pausable) discButton(cr, {bar.x + bar.w - 84, bar.y + (bar.h - 36) / 2, 36, 36}, BtnPause, paused ? "play" : "pause");
     discButton(cr, {bar.x + bar.w - 44, bar.y + (bar.h - 36) / 2, 36, 36}, StatusCancel, "close-circle", false, true);
 }
 
@@ -1467,8 +1486,9 @@ void drawMenu(cairo_t* cr, int W, int H) {
     }
 }
 
+bool drawSheet(cairo_t* cr, int W, int H);  // the larger ones, in sheets.h
 void drawDialog(cairo_t* cr, int W, int H) {
-    if (g.dialog == Dlg::None) return;
+    if (g.dialog == Dlg::None || drawSheet(cr, W, H)) return;
     src(cr, color("on_surface"), 0.0);
     cairo_set_source_rgba(cr, 0, 0, 0, 0.32);
     cairo_rectangle(cr, 0, 0, W, H);
@@ -1487,6 +1507,8 @@ void drawDialog(cairo_t* cr, int W, int H) {
         case Dlg::NewFile: title = i18n::tr("New file"); okLabel = i18n::tr("Create"); break;
         case Dlg::Rename: title = i18n::tr("Rename"); okLabel = i18n::tr("Rename"); break;
         case Dlg::SaveAs: title = i18n::tr("Save"); okLabel = i18n::tr("Save"); break;
+        case Dlg::SelectMatching: title = i18n::tr("Select matching"); okLabel = i18n::tr("Select"); break;
+        case Dlg::PasteData: title = i18n::tr("Paste as a file"); okLabel = i18n::tr("Paste"); break;
         case Dlg::NewBranch: title = i18n::tr("New branch"); okLabel = i18n::tr("Create"); break;
         case Dlg::Unlock: title = i18n::tr("Unlock drive"); okLabel = i18n::tr(g.unlocking ? "Unlocking…" : "Unlock"); break;
         case Dlg::ConfirmEmptyTrash: title = i18n::tr("Empty the Trash"); okLabel = title; break;
@@ -1494,7 +1516,7 @@ void drawDialog(cairo_t* cr, int W, int H) {
     }
     text(cr, title, x + 24, y + 22, 24, true, color("on_surface"));
     if (g.dialog == Dlg::Unlock) drawPassphrase(cr, {x + 24, y + 76, w - 48, 52}, g.dialogField);
-    else if (field) drawField(cr, {x + 24, y + 76, w - 48, 52}, DialogField, g.dialogField, 2, "", false, false);
+    else if (field) drawField(cr, {x + 24, y + 76, w - 48, 52}, DialogField, g.dialogField, 2, g.dialog == Dlg::SelectMatching ? "*.jpg" : "", false, false);
     else text(cr, i18n::tr(emptyTrash ? "All items in the Trash will be permanently deleted." :
                                        "The selected items will be deleted for good. This cannot be undone."),
               x + 24, y + 70, 15, false, color("on_surface_variant"), 1, w - 48, 0, true);

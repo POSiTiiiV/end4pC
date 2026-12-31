@@ -220,6 +220,8 @@ if 'fil3s' in apps
     install: false)
   test('files-tabs', executable('files-tabs-test', 'tests/files/test_tabs.cpp', generated,
     dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, gio], install: false), timeout: 30)
+  test('files-transfer', executable('files-transfer-test', 'tests/files/test_transfer.cpp', generated,
+    dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads, gio], install: false), timeout: 60)
   test('files-drives', executable('files-drives-test', 'tests/files/test_drives.cpp', dependencies: [gio, threads], install: false), timeout: 30)
   test('files-git', executable('files-git-test', 'tests/files/test_git.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 

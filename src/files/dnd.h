@@ -5,7 +5,6 @@
 #pragma once
 
 constexpr uint32_t kDndCopy = WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY, kDndMove = WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE;
-const char* const kUriList = "text/uri-list";
 const char* const kTabMime = "application/x-end4pc-fil3s-tab";  // a tab of Files, see tabText
 
 // ---- a tab as text -----------------------------------------------------------------------------------------------------------------------
@@ -126,28 +125,7 @@ void onSourceTarget(void*, wl_data_source* source, const char* mime) {
 void onSourceSend(void*, wl_data_source* source, const char* mime, int32_t fd) {
     const auto transfer = g.dragTransfers.find(source);
     if ((std::strcmp(mime, kUriList) != 0 && std::strcmp(mime, kTabMime) != 0) || transfer == g.dragTransfers.end()) { close(fd); return; }
-    // A slow or abandoned reader must not block the Wayland event loop.
-    const int flags = fcntl(fd, F_GETFL);
-    if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) { close(fd); return; }
-    std::thread([fd, data = transfer->second.data] {
-        const auto deadline = Clock::now() + std::chrono::seconds(10);
-        for (size_t done = 0; done < data.size();) {
-            const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
-            if (left <= 0) break;
-            const ssize_t n = write(fd, data.data() + done, data.size() - done);
-            if (n < 0 && errno == EINTR) continue;
-            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-                pollfd p{fd, POLLOUT, 0};
-                const int ready = poll(&p, 1, static_cast<int>(left));
-                if (ready > 0 && (p.revents & POLLOUT) && !(p.revents & (POLLERR | POLLHUP))) continue;
-                if (ready < 0 && errno == EINTR) continue;
-                break;
-            }
-            if (n <= 0) break;
-            done += static_cast<size_t>(n);
-        }
-        close(fd);
-    }).detach();
+    sendData(fd, transfer->second.data);
 }
 // A tab let go where no Files takes it (on the desktop, on another program, on the files below the strip) gets a window of its own.
 // shortcut: a compositor that cancels drags with Esc also ends here, tell the two apart with dnd_drop_performed if one ever does.
@@ -305,7 +283,7 @@ void performDrop(const std::vector<std::string>& given, const std::string& dest,
         struct stat from{}, to{};
         if (stat(paths.front().c_str(), &from) == 0 && stat(dest.c_str(), &to) == 0 && from.st_dev != to.st_dev) action = kDndCopy;  // another drive: copy, do not take it away
     }
-    g.worker.submit({action == kDndMove ? Op::Move : Op::Copy, paths, dest, {}});
+    work(action == kDndMove ? Op::Move : Op::Copy, paths, dest, action == kDndMove ? "Move" : "Copy");
 }
 
 void finishOffer(wl_data_offer* offer, uint32_t action) {
@@ -418,5 +396,5 @@ void onDndDrop(void*, wl_data_device*) {
     g.dndActive = false;
     wl_display_flush(g.display);
 }
-void onDndSelection(void*, wl_data_device*, wl_data_offer* o) { if (o) { g.offers.erase(o); wl_data_offer_destroy(o); } }  // (the clipboard of other programs: not used here)
+void onDndSelection(void*, wl_data_device*, wl_data_offer* o) { clipOffered(o); }
 const wl_data_device_listener kDataDeviceListener = {onDataOffer, onDndEnter, onDndLeave, onDndMotion, onDndDrop, onDndSelection};
