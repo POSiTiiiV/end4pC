@@ -358,15 +358,30 @@ void amDrawRow(App& app, cairo_t* cr, PangoLayout* layout, const AudioMenu::Item
     amPieces(cr, layout, pieces, {tx, cy + 2, textEnd - tx, 22}, app.color("on_surface_variant"), 1);
 }
 
-std::shared_ptr<cairo_surface_t> amAppIcon(App& app, const std::string& name) {
-    if (name.empty()) return nullptr;
+std::shared_ptr<cairo_surface_t> amAppIcon(App& app, const AudioApp& stream) {
+    const std::string key = stream.icon + "\n" + stream.name;
     AudioMenu& A = app.amenu;
-    if (auto hit = A.icons.find(name); hit != A.icons.end()) return hit->second;
+    if (auto hit = A.icons.find(key); hit != A.icons.end()) return hit->second;
     std::shared_ptr<cairo_surface_t> surf;
-    const std::string path = lookupIcon(name, picturePx(28));
+    const int size = picturePx(28);
+    std::string path;
+    if (!stream.icon.empty()) path = lookupIcon(stream.icon, size);
+    if (path.empty() && !stream.name.empty()) {
+        const std::string name = lowerCopy(stream.name);
+        const std::string id = lowerCopy(stream.icon);
+        ensureApps(app);
+        for (const AppEntry& entry : app.apps) {
+            const std::string entryId = lowerCopy(entry.id), wmClass = lowerCopy(entry.wmClass);
+            if (lowerCopy(entry.name) != name && wmClass != name && entryId != name &&
+                (id.empty() || (entryId != id && wmClass != id))) continue;
+            path = lookupIcon(entry.icon, size);
+            if (!path.empty()) break;
+        }
+        if (path.empty()) path = lookupIcon(name, size);
+    }
     if (!path.empty())
         if (cairo_surface_t* raw = loadIconScaled(path, 28)) surf = std::shared_ptr<cairo_surface_t>(raw, cairo_surface_destroy);
-    A.icons[name] = surf;
+    A.icons[key] = surf;
     return surf;
 }
 
@@ -378,7 +393,7 @@ void amDrawAppRow(App& app, cairo_t* cr, PangoLayout* layout, const AudioMenu::I
     roundedRect(cr, box.x, box.y, box.w, box.h, 22);
     setSource(cr, app.color("secondary_container"));
     cairo_fill(cr);
-    if (auto icon = amAppIcon(app, a.icon)) {
+    if (auto icon = amAppIcon(app, a)) {
         paintPictureBox(cr, icon.get(), box.x + 8, box.y + 8, 28);
     } else {
         drawIcon(cr, "speaker", box.x + 10, box.y + 10, 24, app.color("on_secondary_container"));

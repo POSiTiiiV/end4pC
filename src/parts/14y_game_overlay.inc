@@ -12,6 +12,7 @@ enum GameId { GhNone = 0, GhTaskbar, GhClose, GhHead, GhVolTrack, GhVolMute, GhR
 constexpr bool kGameFpsReady = false;
 const char* const kGameNames[kGwCount] = {"Resources", "Volume", "Recorder", "Notes", "FPS", "Crosshair"};
 const char* const kGameIcons[kGwCount] = {"cpu", "volume-loud", "videocamera-record", "notebook-minimalistic", "playback-speed", "target"};
+const char* const kGameHeaderIcons[kGwCount] = {"chart-square", "tuning", "record-circle", "pen-new-square", "playback-speed", "target"};
 
 double gameEase(double p) { p = std::clamp(p, 0.0, 1.0); return 1 - std::pow(1 - p, 4); }  // (fast start, long landing)
 
@@ -79,9 +80,14 @@ double gameCardH(const GameOverlay& G, int w) {
 
 Rect gameCardRect(const GameOverlay& G, int w) { return {G.wx[w], G.wy[w], w == GwNotes ? G.nw : kGameCardW, gameCardH(G, w)}; }
 
-Rect gameTaskbarRect(const App& app, const GameOverlay& G) {
+constexpr double kGameStatusGap = 10, kGameBatteryIcon = 24, kGameBatteryGap = 5, kGameStatusPad = 14, kGameDividerW = 1;
+constexpr int kGameStatusText = 21;
+
+Rect gameTaskbarRect(const GameOverlay& G, double clockW, double batteryTextW) {
     const int buttons = kGwCount - (kGameFpsReady ? 0 : 1);
-    const double w = 8 * 2 + buttons * kGameBtn + (buttons - 1) * 4 + 12 + 1 + 12 + 70 + (app.batPresent ? 60 : 0);
+    const double clockX = 8 + buttons * (kGameBtn + 4) + 8 + 13;
+    const double batteryW = batteryTextW > 0 ? 2 * kGameStatusGap + kGameDividerW + kGameBatteryIcon + kGameBatteryGap + batteryTextW : 0;
+    const double w = clockX + clockW + batteryW + kGameStatusPad;
     return {(G.W - w) / 2, kGameBarY, w, kGameBtn + 16};
 }
 
@@ -126,7 +132,7 @@ const Bar* gameOutputBar(App& app) {
 #include "14yb_game_fps.inc"
 
 // ---- the volume card as a mixer: output / input, the devices to switch to, and the volume of each app ------------------------------------
-constexpr double kMixTabH = 40, kMixTile = 84, kMixDevH = 52, kMixDevRow = 40, kMixAppH = 76, kMixNoteH = 52, kMixGap = 8, kMixAppGap = 6, kMixFooterH = 32;
+constexpr double kMixTabH = 40, kMixTile = 84, kMixDevH = 52, kMixDevRow = 40, kMixAppH = 62, kMixNoteH = 52, kMixGap = 8, kMixAppGap = 6, kMixFooterH = 32;
 constexpr size_t kMixMaxApps = 4;
 
 // The devices (indexes into app.amenu.devs) the current tab can switch to.
@@ -215,7 +221,7 @@ void drawGameCard(App& app, cairo_t* cr, PangoLayout* L, int w, std::vector<Game
     setSource(cr, app.color("surface_container"), 0.98);
     cairo_fill(cr);
     const bool ghost = (w == GwNotes && g_gn.ghostDraw) || (w == GwFps && g_gf.ghostDraw);  // (pinned, the overlay closed: only the box)
-    // the header: an M3 shape badge with the icon, a title and a line under it, and the close button; the header drags the card
+    // The icon and title form the draggable header, next to the card controls.
     const double headRight = w == GwNotes || w == GwFps ? 112 : 64;
     if (!ghost) hits.push_back({{r.x, r.y, r.w - headRight, kGameCardPad + kGameBadge + 8}, GhHead, w});
     const double hx = r.x + 16, hy = r.y + kGameCardPad;
@@ -223,11 +229,9 @@ void drawGameCard(App& app, cairo_t* cr, PangoLayout* L, int w, std::vector<Game
         shapePath(cr, kM3IconShape, hx, hy, kGameBadge);
         setSource(cr, app.color("primary_container"));
         cairo_fill(cr);
-        drawIcon(cr, kGameIcons[w], hx + (kGameBadge - 24) / 2, hy + (kGameBadge - 24) / 2, 24, app.color("on_primary_container"));
-        const char* sub = w == GwResources ? "Live" : w == GwVolume ? (G.mixTab == 1 ? "Input" : app.muted ? "Muted" : "Output") : w == GwNotes ? (g_gn.dirty ? "Saving..." : "Saved") : w == GwFps ? "Live" : (app.recording ? "Recording" : "Ready");
-        const double tx = hx + kGameBadge + 14, tw = r.w - (w == GwNotes || w == GwFps ? 180 : 120);
-        clkText(cr, L, i18n::tr(kGameNames[w]), 16, true, tx, hy + 14, ink, 1, tw);
-        clkText(cr, L, i18n::tr(sub), 12.5, false, tx, hy + 33, app.recording && w == GwRecorder ? app.color("error") : dim, 1, tw);
+        drawIcon(cr, kGameHeaderIcons[w], hx + (kGameBadge - 24) / 2, hy + (kGameBadge - 24) / 2, 24, app.color("on_primary_container"));
+        const double tx = hx + kGameBadge + 14;
+        clkText(cr, L, i18n::tr(kGameNames[w]), 16, true, tx, hy + kGameBadge / 2, ink, 1, r.x + r.w - headRight - tx);
         const Rect x{r.x + r.w - 16 - 40, hy + 2, 40, 40};
         hits.push_back({x, GhClose, w});
         cairo_arc(cr, x.x + 20, x.y + 20, 20, 0, 2 * M_PI);
@@ -309,9 +313,7 @@ void drawGameCard(App& app, cairo_t* cr, PangoLayout* L, int w, std::vector<Game
                 const Color fg = app.color(on ? "on_secondary_container" : "on_surface_variant");
                 const std::string label = i18n::tr(t == 0 ? "Output" : "Input");
                 const int lw = clkTextWidth(L, label, 14, true);
-                const double x0 = b.x + (b.w - 24 - lw) / 2;
-                drawIcon(cr, t == 0 ? "volume-loud" : "microphone", x0, b.y + (b.h - 18) / 2, 18, fg);
-                clkText(cr, L, label, 14, true, x0 + 24, b.y + b.h / 2.0, fg, 1);
+                clkText(cr, L, label, 14, true, b.x + (b.w - lw) / 2, b.y + b.h / 2.0, fg, 1);
             }
         }
         y += kMixTabH + kMixGap;
@@ -344,11 +346,7 @@ void drawGameCard(App& app, cairo_t* cr, PangoLayout* L, int w, std::vector<Game
             tile(h);
             hits.push_back({{bx, y, bw, kMixDevH}, GhMixDev, 0});
             if (G.hover == GhMixDev * 10) { roundedRect(cr, bx, y, bw, kMixDevH, 20); setSource(cr, ink, 0.06); cairo_fill(cr); }
-            cairo_arc(cr, bx + 12 + 16, y + kMixDevH / 2, 16, 0, 2 * M_PI);
-            setSource(cr, app.color("tertiary_container"));
-            cairo_fill(cr);
-            drawIcon(cr, input ? "microphone" : "volume-loud", bx + 12 + 7, y + kMixDevH / 2 - 9, 18, app.color("on_tertiary_container"));
-            clkText(cr, L, title, 14, true, bx + 12 + 32 + 12, y + kMixDevH / 2.0, ink, 1, bw - 12 - 32 - 12 - 44);
+            clkText(cr, L, title, 14, true, bx + kGameMeterInset, y + kMixDevH / 2.0, ink, 1, bw - kGameMeterInset - 44);
             drawIcon(cr, G.mixDevOpen ? "alt-arrow-up" : "alt-arrow-down", bx + bw - 14 - 20, y + (kMixDevH - 20) / 2, 20, dim);
             if (G.mixDevOpen) {
                 for (size_t j = 0; j < devs.size(); j++) {
@@ -387,30 +385,37 @@ void drawGameCard(App& app, cairo_t* cr, PangoLayout* L, int w, std::vector<Game
             for (size_t i = G.mixFirstApp; i < end; i++) {
                 const AudioApp& a = A.apps[i];
                 tile(kMixAppH);
-                const Rect badge{bx + kGameMeterInset, y + 10, 32, 32};
+                const Rect badge{bx + kGameMeterInset, y + 8, 24, 24};
                 const double badgeCenter = badge.y + badge.h / 2;
                 hits.push_back({badge, GhMixAppMute, static_cast<int>(i)});
-                cairo_arc(cr, badge.x + 16, badge.y + 16, 16, 0, 2 * M_PI);
+                cairo_arc(cr, badge.x + 12, badgeCenter, 12, 0, 2 * M_PI);
                 setSource(cr, app.color(a.muted ? "error_container" : "secondary_container"));
                 cairo_fill(cr);
-                if (G.mixMuteHover == static_cast<int>(i)) { cairo_arc(cr, badge.x + 16, badge.y + 16, 16, 0, 2 * M_PI); setSource(cr, app.color("on_secondary_container"), 0.12); cairo_fill(cr); }
+                if (G.mixMuteHover == static_cast<int>(i)) {
+                    cairo_arc(cr, badge.x + 12, badgeCenter, 12, 0, 2 * M_PI);
+                    setSource(cr, app.color("on_secondary_container"), 0.12);
+                    cairo_fill(cr);
+                }
+                if (auto icon = amAppIcon(app, a))
+                    paintPictureBox(cr, icon.get(), badge.x + 3, badge.y + 3, 18);
+                else
+                    drawIcon(cr, "speaker", badge.x + 4, badge.y + 4, 16, app.color("on_secondary_container"));
                 if (a.muted) {
-                    drawIcon(cr, "volume-cross", badge.x + 7, badge.y + 7, 18, app.color("on_error_container"));
-                } else {
-                    const unsigned char lead = a.name.empty() ? 0 : static_cast<unsigned char>(a.name[0]);
-                    const size_t lead_len = lead < 0x80 ? 1 : (lead >> 5) == 6 ? 2 : (lead >> 4) == 14 ? 3 : 4;  // (one letter, whatever the script)
-                    std::string letter = a.name.empty() ? "?" : a.name.substr(0, lead_len);
-                    for (char& c : letter) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-                    const int lw = clkTextWidth(L, letter, 15, true);
-                    clkText(cr, L, letter, 15, true, badge.x + (32 - lw) / 2.0, badge.y + 16, app.color("on_secondary_container"), 1);
+                    const double cx = badge.x + badge.w - 2, cy = badge.y + badge.h - 2;
+                    cairo_new_sub_path(cr);
+                    cairo_arc(cr, cx, cy, 7, 0, 2 * M_PI);
+                    setSource(cr, app.color("error_container"));
+                    cairo_fill(cr);
+                    drawIcon(cr, "volume-cross", cx - 5, cy - 5, 10, app.color("on_error_container"));
                 }
                 const std::string pct = std::to_string(a.vol) + "%";
-                const int pw = clkTextWidth(L, pct, 13, true);
-                clkText(cr, L, a.name, 14, true, badge.x + 32 + 10, badgeCenter, ink, 1, bw - 2 * kGameMeterInset - 32 - 10 - pw - 8);
-                clkText(cr, L, pct, 13, true, bx + bw - kGameMeterInset - pw, badgeCenter, dim, 1);
-                const double sx = badge.x, sw = bw - 2 * kGameMeterInset, cy = y + kMixAppH - 19;
-                hits.push_back({{sx - 8, cy - 13, sw + 16, 28}, GhMixApp, static_cast<int>(i)});
-                gameSlider(app, cr, sx, cy, sw, volFrac(app, a.vol), volLoud(a.vol) && !a.muted, a.muted, 10);
+                const int pw = clkTextWidth(L, pct, 12.5, true);
+                const double nameX = badge.x + badge.w + 9, pctX = bx + bw - kGameMeterInset - pw;
+                clkText(cr, L, a.name, 13, true, nameX, badgeCenter, ink, 1, pctX - nameX - 8);
+                clkText(cr, L, pct, 12.5, true, pctX, badgeCenter, dim, 1);
+                const double sx = badge.x, sw = bw - 2 * kGameMeterInset, cy = y + kMixAppH - 16;
+                hits.push_back({{sx - 8, cy - 10, sw + 16, 25}, GhMixApp, static_cast<int>(i)});
+                gameSlider(app, cr, sx, cy, sw, volFrac(app, a.vol), volLoud(a.vol) && !a.muted, a.muted, 8);
                 y += kMixAppH + (i + 1 < end ? kMixAppGap : 0);
             }
             if (maxFirst) {
@@ -497,7 +502,10 @@ void drawGame(App& app) {
     cairo_translate(cr, -W / 2.0, -H / 2.0);
     cairo_push_group(cr);
     {  // the taskbar
-        const Rect t = gameTaskbarRect(app, G);
+        const double clockW = clkTextWidth(L, app.clockTime, kGameStatusText, true);
+        const std::string battery = app.batPresent ? std::to_string(app.batPct) + "%" : "";
+        const double batteryTextW = battery.empty() ? 0 : clkTextWidth(L, battery, kGameStatusText, true);
+        const Rect t = gameTaskbarRect(G, clockW, batteryTextW);
         roundedRect(cr, t.x, t.y, t.w, t.h, 26);
         setSource(cr, app.color("surface_container"), 0.97);
         cairo_fill_preserve(cr);
@@ -518,15 +526,22 @@ void drawGame(App& app) {
             x += kGameBtn + 4;
         }
         x += 8;
-        setSource(cr, app.color("outline_variant"));
-        cairo_rectangle(cr, x, t.y + 14, 1, t.h - 28);
-        cairo_fill(cr);
+        const auto divider = [&](double dx) {
+            setSource(cr, app.color("outline_variant"));
+            cairo_rectangle(cr, std::round(dx), t.y + 14, kGameDividerW, t.h - 28);
+            cairo_fill(cr);
+        };
+        divider(x);
         x += 13;
-        clkText(cr, L, app.clockTime, 21, true, x, t.y + t.h / 2.0, app.color("on_surface"), 1);
-        if (app.batPresent) {
-            const std::string b = std::to_string(app.batPct) + "%";
-            const int tw = clkTextWidth(L, b, 14, true);
-            clkText(cr, L, b, 14, true, t.x + t.w - 16 - tw, t.y + t.h / 2.0, app.color(app.batCharging ? "primary" : "on_surface_variant"), 1);
+        const double cy = t.y + t.h / 2;
+        const Color ink = app.color("on_surface");
+        clkText(cr, L, app.clockTime, kGameStatusText, true, x, cy, ink, 1);
+        if (!battery.empty()) {
+            const double separatorX = x + clockW + kGameStatusGap;
+            const double bx = separatorX + kGameDividerW + kGameStatusGap;
+            divider(separatorX);
+            drawIcon(cr, batteryIconName(app), bx, cy - kGameBatteryIcon / 2, kGameBatteryIcon, ink);
+            clkText(cr, L, battery, kGameStatusText, true, bx + kGameBatteryIcon + kGameBatteryGap, cy, ink, 1);
         }
     }
     for (int w = 0; w < GwCrosshair; w++) if (G.open[w]) drawGameCard(app, cr, L, w, hits);
