@@ -1,5 +1,6 @@
 
 constexpr double kClkW = 388, kClkPad = 12, kClkHeroH = 188, kClkTabsH = 38, kClkBodyH = 290, kClkGap = 8, kClkRadius = 28, kClkRoom = 40;
+constexpr double kClkResBodyH = 200;
 constexpr double kClkH = kClkPad + kClkHeroH + kClkGap + kClkTabsH + kClkGap + kClkBodyH + kClkPad;
 inline double clkCardH(const ClockPanel& P) { return P.cardH > 0 ? P.cardH : kClkH; }
 constexpr int kClkSurfW = static_cast<int>(kClkW + 2 * kClkRoom), kClkSurfH = static_cast<int>(kClkH + 2 * kClkRoom);
@@ -1103,15 +1104,41 @@ void clkResTile(ClkCtx& X, double x, double y, double w, double h, const char* l
     if (!unit.empty()) X.literal(unit, 15, false, x + 20 + tw, y + h - 30, X.app.color("on_surface_variant"), 0.9);
 }
 
-void clkResBar(ClkCtx& X, double x, double y, double w, double h, const char* label, double fraction, const char* accent) {
-    clkAiTile(X, x, y, w, h, label);
-    const double bx = x + 16, bw = w - 32, by = y + h - 40;
-    roundedRect(X.cr, bx, by, bw, 16, 8);
+void clkResMeter(ClkCtx& X, double x, double y, double w, double fraction, const char* accent) {
+    const double pct = std::clamp(fraction, 0.0, 1.0);
+    roundedRect(X.cr, x, y, w, 6, 3);
     setSource(X.cr, X.app.color("surface_container_highest"));
     cairo_fill(X.cr);
-    roundedRect(X.cr, bx, by, std::max(16.0, bw * std::clamp(fraction, 0.0, 1.0)), 16, 8);
-    setSource(X.cr, X.app.color(accent));
-    cairo_fill(X.cr);
+    if (pct > 0) {
+        roundedRect(X.cr, x, y, std::max(6.0, w * pct), 6, 3);
+        setSource(X.cr, X.app.color(accent));
+        cairo_fill(X.cr);
+    }
+}
+
+void clkResBar(ClkCtx& X, double x, double y, double w, double h, const char* label, double fraction, const char* accent, bool showPercent = false) {
+    clkAiTile(X, x, y, w, h, label);
+    if (showPercent)
+        X.literal(std::to_string(static_cast<int>(std::lround(std::clamp(fraction, 0.0, 1.0) * 100))) + "%", 22, true,
+                  x + 16, y + h - 40, X.app.color("on_surface"), 1.0);
+    clkResMeter(X, x + 16, y + h - 20, w - 32, fraction, accent);
+}
+
+void clkResCapacity(ClkCtx& X, double x, double y, double w, double h, const char* label,
+                    double usedGb, double totalGb, double fraction, const char* accent,
+                    const std::string& detail = {}) {
+    const double used = std::clamp(fraction, 0.0, 1.0);
+    const double textX = x + 16, textW = w - 32, valueY = y + h - 46;
+    const Color ink = X.app.color("on_surface"), dim = X.app.color("on_surface_variant");
+    clkAiTile(X, x, y, w, h, label);
+    const std::string percent = std::to_string(static_cast<int>(std::lround(used * 100))) + "%";
+    const int usedW = X.literal(clkGb(usedGb), 32, false, textX, valueY, ink, 1.0, 0, 0, true);
+    X.literal("/ " + clkGb(totalGb) + " GB", 14, false, textX + usedW + 6, valueY + 3, dim, 0.9);
+    if (!detail.empty()) X.literal(detail, 13, false, textX, valueY + 3, dim, 0.9, textW, 2);
+    const int percentW = X.textRaw(percent, 12, true);
+    const double meterY = y + h - 17;
+    clkResMeter(X, textX, meterY, textW - percentW - 10, used, accent);
+    X.literal(percent, 12, true, textX + textW - percentW, meterY + 3, dim, 0.95);
 }
 
 void clkResBody(ClkCtx& X, double x, double y, double w, double h, int tab) {
@@ -1124,10 +1151,12 @@ void clkResBody(ClkCtx& X, double x, double y, double w, double h, int tab) {
         clkResTile(X, x, y, tw, th, "Temperature", app.res.tempC >= 0 ? std::to_string(static_cast<int>(std::lround(app.res.tempC))) : "–", app.res.tempC >= 0 ? "°C" : "");
         clkAiTile(X, x2, y, tw, th, "Cores");
         const size_t n = std::max<size_t>(1, P.cores.size());
-        const double areaX = x2 + 16, areaW = tw - 32, areaH = th - 52, bw = (areaW - (n - 1) * 4.0) / n;
+        const double areaX = x2 + 16, areaW = tw - 32, areaH = th - 50;
+        const double coreGap = std::min(4.0, areaW / (2 * n));
+        const double bw = (areaW - (n - 1) * coreGap) / n;
         for (size_t i = 0; i < P.cores.size(); i++) {
             const double bh = std::max(5.0, areaH * std::clamp(P.cores[i], 0.0, 1.0));
-            roundedRect(cr, areaX + i * (bw + 4), y + th - 16 - bh, bw, bh, std::min(bw / 2, 5.0));
+            roundedRect(cr, areaX + i * (bw + coreGap), y + th - 16 - bh, bw, bh, std::min(bw / 2, 5.0));
             setSource(cr, app.color(P.cores[i] >= 0.9 ? "error" : "primary"));
             cairo_fill(cr);
         }
@@ -1135,11 +1164,11 @@ void clkResBody(ClkCtx& X, double x, double y, double w, double h, int tab) {
         clkResTile(X, x, y2, tw, th, "Uptime", days > 0 ? std::to_string(days) + "d " + std::to_string(hours) + "h" : std::to_string(hours) + "h " + std::to_string(mins) + "m", "");
         clkResTile(X, x2, y2, tw, th, "Processes", std::to_string(P.procs), "");
     } else if (tab == 1) {
-        clkResTile(X, x, y, tw, th, "Used", clkGb(app.res.ramUsedGb), "GB");
-        clkResTile(X, x2, y, tw, th, "Free", clkGb(P.ramFreeGb), "GB");
-        clkAiTile(X, x, y2, tw, th, "Swap");
-        clkAiRing(X, x + tw / 2, y2 + th / 2 + 10, std::min(th / 2 - 26, 46.0), app.res.swap, app.res.swap >= 0.85 ? "error" : "tertiary");
-        clkResTile(X, x2, y2, tw, th, "Swap used", clkGb(P.swapUsedGb), "GB");
+        const std::string available = std::string(i18n::tr("Available")) + " " + clkGb(P.ramFreeGb) + " GB";
+        clkResCapacity(X, x, y, w, th, "Memory", app.res.ramUsedGb, app.res.ramTotalGb, app.res.ram,
+                       app.res.ram >= 0.85 ? "error" : "primary", available);
+        clkResCapacity(X, x, y2, w, th, "Swap", P.swapUsedGb, P.swapTotalGb, app.res.swap,
+                       app.res.swap >= 0.85 ? "error" : "tertiary");
     } else if (tab == 2 && P.volumes.size() > 1) {  // several disks: one row each, with how full it is
         const size_t n = std::min<size_t>(P.volumes.size(), 4);
         const double rowH = (h - gap * (n - 1)) / n;
@@ -1149,24 +1178,18 @@ void clkResBody(ClkCtx& X, double x, double y, double w, double h, int tab) {
             roundedRect(cr, x, ry, w, rowH, 22);
             setSource(cr, app.color("surface_container_high"));
             cairo_fill(cr);
-            X.literal(v.name, 15, true, x + 16, ry + 24, app.color("on_surface"), 1.0);
+            const double labelY = ry + rowH / 2 - 7;
             const std::string amount = clkGb(v.usedGb) + " / " + clkGb(v.totalGb) + " GB";
             const int aw = X.textRaw(amount, 13, false);
-            X.literal(amount, 13, false, x + w - 16 - aw, ry + 24, app.color("on_surface_variant"), 0.95);
-            const double bx = x + 16, bw = w - 32, by = ry + rowH - 16 - 14;
-            roundedRect(cr, bx, by, bw, 14, 7);
-            setSource(cr, app.color("surface_container_highest"));
-            cairo_fill(cr);
-            roundedRect(cr, bx, by, std::max(14.0, bw * fraction), 14, 7);
-            setSource(cr, app.color(fraction >= 0.9 ? "error" : "primary"));
-            cairo_fill(cr);
+            X.literal(v.name, 15, true, x + 16, labelY, app.color("on_surface"), 1.0, w - 44 - aw, 0, true);
+            X.literal(amount, 13, false, x + w - 16 - aw, labelY, app.color("on_surface_variant"), 0.95);
+            clkResMeter(X, x + 16, ry + rowH / 2 + 7, w - 32, fraction, fraction >= 0.9 ? "error" : "primary");
         }
     } else if (tab == 2) {
         clkResTile(X, x, y, tw, th, "Used", clkGb(app.res.diskUsedGb), "GB");
         clkResTile(X, x2, y, tw, th, "Free", clkGb(std::max(0.0, app.res.diskTotalGb - app.res.diskUsedGb)), "GB");
         clkResTile(X, x, y2, tw, th, "Total", clkGb(app.res.diskTotalGb), "GB");
-        clkAiTile(X, x2, y2, tw, th, "Occupied");
-        clkAiRing(X, x2 + tw / 2, y2 + th / 2 + 10, std::min(th / 2 - 26, 46.0), app.res.disk, app.res.disk >= 0.9 ? "error" : "primary");
+        clkResBar(X, x2, y2, tw, th, "Occupied", app.res.disk, app.res.disk >= 0.9 ? "error" : "primary", true);
     } else {
         std::string value, unit;
         clkRate(P.netDown, value, unit);
@@ -1366,6 +1389,7 @@ double clkStyleH(const App& app, const ClockPanel& P) {
 
 double clkWantedH(const App& app, const ClockPanel& P) {
     if (P.kind == 6) return clkStyleH(app, P);
+    if (P.kind == 3) return kClkH - kClkBodyH + kClkResBodyH;
     if (P.kind == 2) {
         if (clkAiKind(app, P) == 1)
             return 2 * kClkPad + clkCodexHeroHeight(app, P) + (aiShown(app).size() > 1 ? kClkGap + kClkTabsH : 0);
@@ -1589,7 +1613,8 @@ void clkPaintCard(ClkCtx& X) {
     if (P.kind == 2) heroH = aiKind == 1 ? clkCodexHeroHeight(X.app, X.P) : kClaudeHeroH;
     const double tabsY = kClkPad + heroH + kClkGap, bodyW = kClkW - 2 * kClkPad;
     const bool noTabs = P.kind == 4 || P.kind == 5 || (P.kind == 2 && aiShown(X.app).size() < 2);
-    const double bodyY = noTabs ? tabsY : tabsY + kClkTabsH + kClkGap, bodyH = noTabs ? kClkBodyH + kClkTabsH + kClkGap : kClkBodyH;
+    const double bodyY = noTabs ? tabsY : tabsY + kClkTabsH + kClkGap;
+    const double bodyH = P.kind == 3 ? kClkResBodyH : noTabs ? kClkBodyH + kClkTabsH + kClkGap : kClkBodyH;
     if (!noTabs) clkTabs(X, kClkPad, tabsY);
     if (P.kind == 2 && aiKind == 1) return;
     if (P.kind == 4) { clkBatBody(X, kClkPad, bodyY, bodyW, bodyH); return; }
