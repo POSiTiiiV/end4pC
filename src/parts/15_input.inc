@@ -679,7 +679,15 @@ void pointerAxisStep(App* app, bool down) {
     if (app->onCap) { capWindowScroll(*app, value); return; }
     if (app->onOv) { ovScroll(*app, down ? 1 : -1); return; }
     if (app->onFq) { fqScroll(*app, down ? 1 : -1); return; }
-    if (app->onGame) { if (app->game.open[GwNotes] && g_gn.panel.contains(app->pointerX, app->pointerY)) gameNotesScroll(*app, value > 0 ? 1 : -1); return; }
+    if (app->onGame) {
+        GameHit hit;
+        gameHitAt(app->game, app->pointerX, app->pointerY, &hit);
+        if (hit.id == GhMixList || hit.id == GhMixPage || hit.id == GhMixApp || hit.id == GhMixAppMute)
+            gameMixScroll(*app, value);
+        else if (app->game.open[GwNotes] && g_gn.panel.contains(app->pointerX, app->pointerY))
+            gameNotesScroll(*app, value);
+        return;
+    }
     if (app->onAmenu) { audioMenuScroll(*app, value > 0 ? 1 : -1); return; }
     if (app->onBtMenu) return;
     if (app->onIsland) { islandToggleView(*app); return; }
