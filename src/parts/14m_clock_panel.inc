@@ -600,10 +600,14 @@ void clkWxToday(ClkCtx& X, double x, double y, double w, const std::tm& nowTm) {
     const double sy = ty + tilesH + gap;
     clkWxCard(X, x, sy, w, sunH);
     if (wx.sunrise < 0 || wx.sunset <= wx.sunrise) return;
-    const double x0 = x + 28, x1 = x + w - 28, base = sy + sunH - 24, peak = 26;
+    const double inset = 16, iconSize = 18, labelGap = 6, markerRadius = 8;
+    const double labelY = sy + sunH - 20;
+    const double x0 = x + inset + iconSize / 2, x1 = x + w - inset - iconSize / 2;
+    const double base = labelY - iconSize / 2 - markerRadius - 6, peak = 16;
     const auto at = [&](double t, double& px, double& py) { px = x0 + t * (x1 - x0); py = base - std::sin(M_PI * t) * peak; };
     const double nowMin = nowTm.tm_hour * 60 + nowTm.tm_min, frac = std::clamp((nowMin - wx.sunrise) / double(wx.sunset - wx.sunrise), 0.0, 1.0);
     const bool daytime = nowMin >= wx.sunrise && nowMin <= wx.sunset;
+    cairo_save(cr);
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
     cairo_set_line_width(cr, 2.5);
     const double dashes[2] = {0.1, 7};
@@ -625,14 +629,16 @@ void clkWxToday(ClkCtx& X, double x, double y, double w, const std::tm& nowTm) {
         double px, py;
         at(frac, px, py);
         cairo_new_path(cr);
-        cairo_arc(cr, px, py, 8, 0, 2 * M_PI);
+        cairo_arc(cr, px, py, markerRadius, 0, 2 * M_PI);
         setSource(cr, X.app.color("tertiary"));
         cairo_fill(cr);
     }
-    drawIcon(cr, "sunrise", x + 16, sy + sunH - 30, 18, X.app.color("on_surface_variant"), false);
-    X.literal(clkMinutesText(X.app, wx.sunrise), 13, true, x + 38, sy + sunH - 20, X.app.color("on_surface"), 0.9);
-    drawIcon(cr, "sunset", x + w - 34, sy + sunH - 30, 18, X.app.color("on_surface_variant"), false);
-    X.literal(clkMinutesText(X.app, wx.sunset), 13, true, x, sy + sunH - 20, X.app.color("on_surface"), 0.9, w - 40, 2);
+    cairo_restore(cr);
+    const double iconY = labelY - iconSize / 2, labelInset = inset + iconSize + labelGap;
+    drawIcon(cr, "sunrise", x + inset, iconY, iconSize, X.app.color("on_surface_variant"), false);
+    X.literal(clkMinutesText(X.app, wx.sunrise), 13, true, x + labelInset, labelY, X.app.color("on_surface"), 0.9);
+    drawIcon(cr, "sunset", x + w - inset - iconSize, iconY, iconSize, X.app.color("on_surface_variant"), false);
+    X.literal(clkMinutesText(X.app, wx.sunset), 13, true, x, labelY, X.app.color("on_surface"), 0.9, w - labelInset, 2);
 }
 
 void clkWxWeek(ClkCtx& X, double x, double y, double w) {
