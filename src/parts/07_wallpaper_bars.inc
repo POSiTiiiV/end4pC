@@ -319,7 +319,7 @@ void transitionWallpaperOnBar(App& app, Bar& bar, const std::string& fromPath, c
     if (!bar.wpSurface || bar.wpW == 0 || bar.wpH == 0) return;
     bar.wpJob.reset();  // (what is playing goes on until the next pictures are there)
     if (fromPath != toPath && bar.cwpFull) { cairo_surface_destroy(bar.cwpFull); bar.cwpFull = nullptr; }
-    if (kind == "none" || fromPath.empty() || (fromPath == toPath && oldCollage == nowCollage) || g_wpWakeWrite < 0) {
+    if (kind == "none" || bar.covered == 2 || fromPath.empty() || (fromPath == toPath && oldCollage == nowCollage) || g_wpWakeWrite < 0) {
         cancelWallpaperAnim(bar);
         drawWallpaper(bar, app);
         return;
@@ -800,6 +800,7 @@ void setBarSlideTarget(Bar& bar, bool hide, std::chrono::steady_clock::time_poin
     if (!hide) {
         bar.hidden = false;
         draw(bar);
+        syncCava(*bar.app);
         bar.slideStart = std::chrono::steady_clock::now();
     }
 }
@@ -836,6 +837,7 @@ void barHideTick(App& app, std::chrono::steady_clock::time_point now, int& timeo
             bar->slideStart = {};
             bar->hidden = bar->slideOut;
             draw(*bar);
+            syncCava(app);
         } else {
             draw(*bar);
             wakeIn(16);
@@ -868,7 +870,7 @@ void applyFrame(Bar& bar) {
     bar.configured = false;
     bar.autoHideApplied = app.cfg.barAutoHide;
     bar.hidden = bar.autoHideApplied;
-    bar.hiddenDrawn = false;
+    bar.hiddenDrawn = bar.drawn = false;
     bar.hideAt = {};
     bar.edgeHovered = false;
     bar.heldBySearch = false;
@@ -1070,7 +1072,7 @@ void applyConfig(App& app) {
         }
 #endif
     }
-    videoPauseSync(app, true);  // (the pause settings may have changed)
+    videoPauseSync(app);  // (the pause settings may have changed)
     applyCorners(app);
     app.dtp.dirty = true;
     {
@@ -1209,6 +1211,7 @@ void applyConfig(App& app) {
         }
     }
     drawAll(app);
+    syncCava(app);
 }
 
 void createBar(App& app, wl_output* output, uint32_t name) {

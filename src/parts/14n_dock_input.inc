@@ -433,7 +433,7 @@ void dockWTick(App& app, std::chrono::steady_clock::time_point now, int& timeout
         if (now >= D.hideAt) { D.hideArmed = false; dockHide(app); }
         else wakeAt(D.hideAt);
     }
-    if (D.slideTarget < 0.5 && !app.onDock) {
+    if (D.slideTarget < 0.5 && !app.onDock && !dockCovered(app)) {
         if (now >= D.nextRefresh) { dockRebuild(app); dockRedraw(app); }
         wakeAt(D.nextRefresh);
     }

@@ -356,7 +356,7 @@ void kpEvent(App& app, const OnlineEvent& ev) {
             again = true;
         } else if (what == "search") again = true;
         else if (what == "reload") again = keep = true;
-        else if (what == "close") { videoPauseSync(app, false); retractSelector(app); return; }
+        else if (what == "close") { videoPauseSync(app); retractSelector(app); return; }
     }
     if (!sel.open()) return;
     if (sel.previewing && !sel.previewReady && ev.id == sel.previewId && (lines.empty() || lines[0][0] != "progress")) {  // the script ended without a photo

@@ -51,6 +51,11 @@ void syncCatcher(App& app) {
 
     const bool pinnedMediaOnly = app.mediaPinned && app.media.open() && !(app.sel.open() || app.launcher.open() || app.power.open() || app.cc.open() || app.panel.open() || app.clockP.open() || app.tmenu.open() || app.amenu.open() || app.btMenu.open() || app.dmenu.open());
     const bool want = anyPopupOpen(app) && !pinnedMediaOnly;
+    if (want != app.popupUp) {  // (the bar can show around a popup over a fullscreen window)
+        app.popupUp = want;
+        for (auto& bar : app.bars) if (bar->covered == 2) draw(*bar);
+        syncCava(app);
+    }
     if (app.deskEditControlsHidden != want) {
         app.deskEditControlsHidden = want;
         for (DeskWidget* widget : deskList(app))

@@ -7,7 +7,6 @@
 #   video_wallpaper.sh hide           stop the video but remember it (a picture is being previewed; restore brings it back)
 #   video_wallpaper.sh restore        play again what was playing (at login or after the shell restarts)
 #   video_wallpaper.sh pause|resume   stop / continue the player (the shell does it: fullscreen window, battery, lock screen)
-#   video_wallpaper.sh covered        print 1 when every screen has an exclusive fullscreen window (not a maximized one), else 0
 # The shell keeps drawing its own wallpaper (the still) underneath; mpvpaper covers it. A transition to a video plays in the shell, up to the still, and
 # the waiting player takes over at its end. One from a video starts with the picture the player shows, asked over $sock (videoFrame in src/parts/05_icons_tray_quick.inc).
 set -u
@@ -53,15 +52,6 @@ play() {  # FILE [more options]
     setsid -f mpvpaper -f -o "$opts${2:+ $2}" ALL "$1" >/dev/null 2>&1
 }
 
-# 1 when every screen has an exclusive fullscreen window (Hyprland: 1 is maximized, the wallpaper still shows around it), else 0.
-covered() {
-    command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || { echo 0; return; }
-    local m c
-    m="$(hyprctl -j monitors 2>/dev/null)"; c="$(hyprctl -j clients 2>/dev/null)"
-    [ -n "$m" ] && [ -n "$c" ] || { echo 0; return; }
-    jq -n --argjson m "$m" --argjson c "$c" '($m | map(.activeWorkspace.id)) as $ws | if ($ws | length) > 0 and all($ws[]; . as $w | any($c[]; .mapped and .fullscreen >= 2 and .workspace.id == $w)) then 1 else 0 end'
-}
-
 case "${1:-}" in
     still) [ -f "${2:-}" ] || exit 1; still "$2" ;;
     start) [ -f "${2:-}" ] || exit 1; mkdir -p "$state"; realpath "$2" > "$remembered"; play "$(realpath "$2")" ;;
@@ -70,7 +60,6 @@ case "${1:-}" in
     hide) stop_player ;;
     pause) tell STOP ;;
     resume) tell CONT ;;
-    covered) covered ;;
     restore) [ -f "$remembered" ] || exit 0; [ -z "$(ours)" ] || exit 0; f="$(cat "$remembered")"; [ -f "$f" ] && play "$f" ;;
     *) echo "usage: video_wallpaper.sh still|start|prepare FILE | stop | hide | restore" >&2; exit 2 ;;
 esac

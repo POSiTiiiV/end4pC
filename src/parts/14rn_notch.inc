@@ -25,7 +25,7 @@ int notchTick(App& app, std::chrono::steady_clock::time_point now) {
     static uint64_t seen = ~0ull;
     static std::chrono::steady_clock::time_point last{}, blinkAt{};
     static std::minstd_rand dice{std::random_device{}()};
-    if (!islandActive(app) || app.barHidden) return -1;
+    if (!islandActive(app) || !anyBarSeen(app)) return -1;
     int next = -1;
     const auto in = [&](double seconds) { const int ms = std::max(1, static_cast<int>(std::ceil(seconds * 1000))); next = next < 0 ? ms : std::min(next, ms); };
     bool redraw = false;

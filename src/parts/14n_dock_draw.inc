@@ -338,9 +338,13 @@ void dockSetInput(App& app) {
     wl_region_destroy(region);
 }
 
+bool dockCovered(const App& app) {
+    return std::ranges::any_of(app.bars, [&](const auto& b) { return b->output == app.dock.output && b->covered == 2; });
+}
+
 void dockRedraw(App& app) {
     DockState& D = app.dock;
-    if (!D.open() || !D.configured || D.w <= 0 || D.h <= 0) return;
+    if (!D.open() || dockCovered(app) || !D.configured || D.w <= 0 || D.h <= 0) return;
     const int W = D.w, H = D.h;
     hidpi::Frame hf;
     if (!hidpi::begin(hf, W, H, D.scale.factor(), "end4pC-dock")) return;

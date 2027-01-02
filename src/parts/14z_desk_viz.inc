@@ -27,7 +27,10 @@ bool deskVizLoad(App& app) {
     return on;
 }
 
-bool deskVizWanted(const App& app) { return app.dv.surface && app.dv.configured && !app.dv.covered; }
+bool deskVizWanted(const App& app) {
+    const Bar* home = widgetBar(const_cast<App&>(app));
+    return app.dv.surface && app.dv.configured && !(home && home->covered);
+}
 
 void freeDeskVizBuffers(DeskViz& V) {
     for (int i = 0; i < 2; i++) {
@@ -376,34 +379,6 @@ void deskVizIdle(App& app) {
     deskVizDraw(app);
 }
 
-// ---- a fullscreen window on the screen of the visualizer: it stops (asked after the events that can change it) ------------------
-bool deskVizCoveredNow(App& app) {
-    const Bar* home = widgetBar(app);
-    const std::string conn = home ? home->connector : "";
-    if (wmKind() == Wm::Mango) {
-        const std::string out = captureArgv({"bash", "-c",
-            "mmsg get all-clients 2>/dev/null | jq -r --arg n \"$1\" "
-            "'any(.clients[]; (.monitor == $n or $n == \"\") and .is_fullscreen and .is_visible)'",
-            "sh", conn});
-        return out.rfind("true", 0) == 0;
-    }
-    if (wmKind() != Wm::Hyprland) return false;
-    const std::string out = captureArgv({"bash", "-c",
-        "m=$(hyprctl -j monitors 2>/dev/null); hyprctl -j clients 2>/dev/null | jq -r --argjson m \"${m:-[]}\" --arg n \"$1\" "
-        "'($m | map(select(.name == $n or $n == \"\")) | .[0].activeWorkspace.id // -1) as $w | any(.[]; .mapped and .fullscreen > 0 and .workspace.id == $w)'",
-        "sh", conn});
-    return out.rfind("true", 0) == 0;
-}
-void deskVizCheckCovered(App& app) {
-    DeskViz& V = app.dv;
-    if (!V.surface) return;
-    const bool now = deskVizCoveredNow(app);
-    if (now == V.covered) return;
-    V.covered = now;
-    if (!now) { V.idleDrawn = false; syncCava(app); deskVizDraw(app); }
-    else syncCava(app);
-}
-
 // ---- the surface -------------------------------------------------------------------------------------------------------------------------
 // The ring is a widget of its own: it keeps its place (ringL, ringT: margins from the screen corner) and, with the widgets unlocked, is dragged
 // by hand. The other designs fill an edge of the screen and let every click through.
@@ -516,7 +491,6 @@ void deskVizOpen(App& app) {
     const Bar* home = widgetBar(app);
     V.output = home ? home->output : nullptr;
     V.enabled = true;
-    V.covered = false;
     V.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, V.scale, V.surface, [&app] { deskVizDraw(app); });
     V.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, V.surface, V.output,
@@ -528,7 +502,6 @@ void deskVizOpen(App& app) {
     deskVizLayout(app);
     deskVizSave(app, true);
     V.sig.clear();
-    deskVizCheckCovered(app);
     syncCava(app);
     if (wmKind() == Wm::Kde) deskWidgetsToFront(app);
 }

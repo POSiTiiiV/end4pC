@@ -447,6 +447,11 @@ void layoutBar(Bar& bar) {
 }
 
 bool hasSlot(const Bar& bar, const char* m) { return bar.slot.count(m) > 0; }
+// Nobody sees the bar: a fullscreen window or the lock screen is over it, or it has slid out. What moves in it waits. (With a
+// popup open it can show over a fullscreen window.)
+bool barCovered(const Bar& bar) { return bar.covered == 2 && !bar.app->popupUp; }
+bool barSeen(const Bar& bar) { return bar.surface && !bar.hidden && !barCovered(bar); }
+bool anyBarSeen(const App& app) { return std::ranges::any_of(app.bars, [](const auto& b) { return barSeen(*b); }); }
 double slotX(const Bar& bar, const char* m) {
     auto it = bar.slot.find(m);
     return it == bar.slot.end() ? -10000 : it->second;

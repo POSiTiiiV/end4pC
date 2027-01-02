@@ -567,6 +567,7 @@ int main(int argc, char** argv) {
     refreshMonitorWorkspaces(app);
     syncWallpaperPalette(app);
     refreshWsApps(app);
+    coverSync(app);
     timersLoad();
     clkRestore(app.timer);
     timeZoneSync(app);  // (the zone it starts with is the one to compare with)
@@ -679,23 +680,24 @@ int main(int argc, char** argv) {
             else wakeIn(before + std::chrono::seconds(2));
         }
         wakeIn(sysHistoryTick(app, before));
-        const bool barResources = inBarLayout(app, "resources") && !resItems(app).empty();
-        if (barResources || app.resW.open()) {
+        const bool barResources = anyBarSeen(app) && inBarLayout(app, "resources") && !resItems(app).empty();
+        const bool cardResources = app.resW.open() && !deskCovered(app);
+        if (barResources || cardResources) {
             const bool onBattery = app.batPresent && !app.batPlugged;
             const auto interval = std::chrono::milliseconds(onBattery ? std::max(app.cfg.resInterval, 10000) : app.cfg.resInterval);
             if (app.resLast == std::chrono::steady_clock::time_point{} || before >= app.resLast + interval ||
-                (app.resW.open() && !app.resW.primed)) {
+                (cardResources && !app.resW.primed)) {
                 app.resLast = before;
                 const bool changed = updateResources(app);
                 if (changed && barResources) {
                     for (auto& bar : app.bars)
                         if (sideBar(app) || hasSlot(*bar, "resources")) draw(*bar);
                 }
-                if (app.resW.open()) resWSync(app);
+                if (cardResources) resWSync(app);
             }
             wakeIn(app.resLast + interval);
         } else app.resLast = {};
-        if (netSpeedShown(app) && networkInLayout(app)) {
+        if (anyBarSeen(app) && netSpeedShown(app) && networkInLayout(app)) {
             const auto interval = std::chrono::milliseconds(1000);
             if (app.netPrevAt == std::chrono::steady_clock::time_point{} || before >= app.netPrevAt + interval) {
                 if (updateNetSpeed(app)) drawAll(app);
@@ -753,7 +755,7 @@ int main(int argc, char** argv) {
                 drawAll(app);
             } else {
                 recLast = {};
-                if (target > 0) {
+                if (target > 0 && anyBarSeen(app)) {
                     static long lastSec = -1;
                     const long sec = static_cast<long>(std::chrono::duration<double>(before - g_recStartAt).count());
                     if (sec != lastSec) { lastSec = sec; drawAll(app); }
@@ -831,19 +833,14 @@ int main(int argc, char** argv) {
             else { const int ms = static_cast<int>((3.4 - age) * 1000) + 5; timeoutMs = timeoutMs < 0 ? ms : std::min(timeoutMs, ms); }
         }
         if (app.dmenu.open() && app.dmenu.configured && (dmStep(app) || app.dmenu.animating)) { drawDesktopMenu(app); timeoutMs = 16; }
-        mediaWTick(app, before, timeoutMs);
+        if (!deskCovered(app)) for (auto* tick : {mediaWTick, resWTick, calWTick, clockWTick, userWTick, timersWTick}) tick(app, before, timeoutMs);
         windowArtTick(app, before, timeoutMs);
         barMediaTick(app, before, timeoutMs);
-        resWTick(app, before, timeoutMs);
-        calWTick(app, before, timeoutMs);
         googleTick(app, before, timeoutMs);
-        clockWTick(app, before, timeoutMs);
         dockWTick(app, before, timeoutMs);
         barHideTick(app, before, timeoutMs);
         deskGlideTick(app, before, timeoutMs);
         tileEditTick(app, before, timeoutMs);
-        userWTick(app, before, timeoutMs);
-        timersWTick(app, before, timeoutMs);
         identifyTick(before, timeoutMs);
         if (app.launcher.sliding) timeoutMs = 16;
         if ((app.sel.open() && (app.sel.modeT != app.sel.modeTarget || app.sel.navAnim.moving())) || (app.osd.open() && std::abs(app.osd.shown - app.osd.target) > 0.003)) timeoutMs = 16;
@@ -946,7 +943,8 @@ int main(int argc, char** argv) {
                 const auto tickNow = std::chrono::steady_clock::now();
                 bool bat = false;
                 if (tickNow - lastBattery >= std::chrono::seconds(295)) { lastBattery = tickNow; bat = updateBattery(app); }
-                videoPauseSync(app, false);
+                coverSync(app);
+                videoPauseSync(app);
                 timeZoneSync(app);
                 const bool clk = updateClock(app);
                 ccRunScript("night-apply");
@@ -1068,7 +1066,7 @@ int main(int argc, char** argv) {
         }
         if (upower.bus) {
             while (sd_bus_process(upower.bus, nullptr) > 0) {}
-            if (upower.battery) { upower.battery = false; if (updateBattery(app)) { videoPauseSync(app, false); drawAll(app); } }
+            if (upower.battery) { upower.battery = false; if (updateBattery(app)) { videoPauseSync(app); drawAll(app); } }
             if (upower.devices) {  // a mouse, a keyboard, a headset: ask again in a moment (a burst of signals is one question)
                 upower.devices = false;
                 if (app.periphSignalDue == std::chrono::steady_clock::time_point{}) app.periphSignalDue = std::chrono::steady_clock::now() + std::chrono::seconds(2);
@@ -1087,7 +1085,7 @@ int main(int argc, char** argv) {
             }
         }
         if (fds[23].revents & POLLIN) {
-            if (powerEventsPending(powerFd) && updateBattery(app)) { videoPauseSync(app, false); drawAll(app); }
+            if (powerEventsPending(powerFd) && updateBattery(app)) { videoPauseSync(app); drawAll(app); }
         }
         if (fds[9].revents & POLLIN) {
             char junk[4096];

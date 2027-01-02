@@ -36,7 +36,8 @@ void windowArtTick(App& app, std::chrono::steady_clock::time_point now, int& tim
         cairo_surface_destroy(out);
         if (written) windowArtShow(app, true);
     }
-    const bool playing = app.musicStatus == "Playing" || !g_windowArt;
+    const bool seen = anyBarSeen(app) || app.ic.open() || app.media.open() || (app.mediaW.open() && !deskCovered(app));
+    const bool playing = seen && (app.musicStatus == "Playing" || !g_windowArt);
     if (now >= next && playing) {
         next = now + std::chrono::seconds(2);
         if (!win) {

@@ -268,7 +268,7 @@ void handleClient(App& app, int listenFd) {
         applyTheme(app, path.empty() ? app.wallpaper : path);
         reply = "ok";
     }
-    else if (cmd == "videosync") { videoPauseSync(app, true); reply = "ok"; }
+    else if (cmd == "videosync") { coverSync(app); videoPauseSync(app); reply = "ok"; }
     else if (cmd == "tzsync") { timeZoneSync(app); reply = "ok"; }
     else if (cmd.rfind("wallpaper ", 0) == 0) {
         changeWallpaper(app, cmd.substr(10));
@@ -524,6 +524,7 @@ void handleClient(App& app, int listenFd) {
             app.barHidden = hide;
             for (auto& b : app.bars) applyFrame(*b);
             drawAll(app);
+            syncCava(app);
         }
         reply = app.barHidden ? "closed" : "open";
     }
@@ -758,7 +759,7 @@ void handleClient(App& app, int listenFd) {
 
 // ---- the video wallpaper stops when nobody sees it (scripts/video_wallpaper.sh, mpvpaper) -------------------------------------------------------
 // A stopped mpvpaper (SIGSTOP) keeps its last picture on the screen and costs nothing. Stops: every screen has a fullscreen window (Hyprland),
-// the computer runs on battery, the lock screen is up. askCovered: ask the compositor again (after the events that can change it).
+// the computer runs on battery, the lock screen is up.
 bool videoWallpaperOn() { return access((stateDir() + "/video-wallpaper.txt").c_str(), F_OK) == 0; }
 bool lockScreenUp() {
     const char* rt = std::getenv("XDG_RUNTIME_DIR");
@@ -787,18 +788,38 @@ bool timeZoneSync(App& app) {
     return true;
 }
 
-void videoPauseSync(App& app, bool askCovered) {
+// What covers each screen: asked after the compositor events that can change it, when the lock screen comes or goes, and once a minute. What is hidden
+// is not drawn and its clocks stop; it is drawn again the moment it can be seen. Other screens go on.
+// shortcut: Hyprland and MangoWC only, the others need their own question here.
+void coverSync(App& app) {
+    std::map<std::string, int> modes;
+    if (wmKind() == Wm::Hyprland) modes = wsmon::fullscreenModes(hyprRequest("j/monitors"), hyprRequest("j/clients"));
+    else if (wmKind() == Wm::Mango) {
+        std::istringstream names(captureArgv({"bash", "-c", "mmsg get all-clients 2>/dev/null | jq -r '.clients[] | select(.is_fullscreen and .is_visible) | .monitor' 2>/dev/null"}));
+        for (std::string name; std::getline(names, name);) modes[name] = 2;
+    }
+    const bool locked = lockScreenUp();
+    std::vector<std::pair<Bar*, int>> changed;
+    for (auto& b : app.bars) {
+        const auto it = modes.find(b->connector);
+        const int now = locked ? 2 : it == modes.end() ? 0 : it->second;
+        if (now != b->covered) changed.emplace_back(b.get(), std::exchange(b->covered, now));
+    }
+    syncCava(app);
+    for (const auto& [bar, before] : changed) {
+        if (before == 2) {
+            draw(*bar);
+            if (app.dock.open() && app.dock.output == bar->output) { dockRebuild(app); dockRedraw(app); }
+        }
+        if (bar == widgetBar(app) && bar->covered < before) deskRedrawAll(app);
+    }
+}
+
+void videoPauseSync(App& app) {
     if (!videoWallpaperOn()) { app.videoPaused = false; return; }
     if (app.videoOld || !app.videoNext.empty()) return;  // (a transition: videoStep)
-    if (askCovered && app.cfg.videoPauseFullscreen && wmKind() == Wm::Hyprland)
-        app.videoCovered = captureArgv({assetsDir() + "/../scripts/video_wallpaper.sh", "covered"}).rfind("1", 0) == 0;
-    else if (askCovered && app.cfg.videoPauseFullscreen && wmKind() == Wm::Mango)  // covered: every screen has a fullscreen window
-        app.videoCovered = captureArgv({"bash", "-c",
-            "m=$(mmsg get all-monitors 2>/dev/null); c=$(mmsg get all-clients 2>/dev/null); "
-            "jq -n --argjson m \"${m:-null}\" --argjson c \"${c:-null}\" '($m.monitors // [] | map(.name)) as $ms"
-            " | if ($ms | length) > 0 and all($ms[]; . as $n | any(($c.clients // [])[]; .monitor == $n and .is_fullscreen and .is_visible)) then 1 else 0 end' 2>/dev/null"}).rfind("1", 0) == 0;
     const bool onBattery = app.cfg.videoPauseBattery && app.batPresent && !app.batCharging;
-    const bool covered = app.cfg.videoPauseFullscreen && app.videoCovered;
+    const bool covered = app.cfg.videoPauseFullscreen && !app.bars.empty() && std::ranges::all_of(app.bars, [](const auto& b) { return b->covered == 2; });
     const bool want = onBattery || covered || lockScreenUp() || youtubeUp();  // (the YouTube wallpaper covers it)
     if (want == app.videoPaused) return;
     app.videoPaused = want;
@@ -982,8 +1003,7 @@ bool readWmEvents(App& app, int fd, std::string& pending, std::string& hyprActiv
         changed = refreshMonitorWorkspaces(app) || changed;
     if (app.ov.surface && changed) ovWorkspaceChanged(app);
     if (app.ov.surface && (ev.occupied || ev.window || ev.title)) ovSoon(app, ev.occupied || ev.window);
-    if (ev.covered && app.dv.surface) deskVizCheckCovered(app);
-    if (ev.covered) videoPauseSync(app, true);
+    if (ev.covered || ev.monitors) { coverSync(app); videoPauseSync(app); }
     if (ev.reread) {
         const int id = wmActiveWorkspace();
         if (id > 0 && id != app.workspace) { app.workspace = id; changed = true; }

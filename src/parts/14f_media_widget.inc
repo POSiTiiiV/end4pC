@@ -285,7 +285,7 @@ void barMediaTick(App& app, std::chrono::steady_clock::time_point now, int& time
     static std::chrono::steady_clock::time_point nextDraw{}, nextPoll{};
     static std::string key;
     bool shown = false;
-    for (const auto& b : app.bars) shown = shown || hasSlot(*b, "media");
+    for (const auto& b : app.bars) shown = shown || (barSeen(*b) && hasSlot(*b, "media"));
     if (!shown || !musicProgress(app) || app.musicStatus.empty()) return;
     const std::string now_key = app.musicTitle + "\x1f" + app.musicArtist;
     if (now_key != key || now >= nextPoll) {

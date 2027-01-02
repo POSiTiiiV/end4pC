@@ -3614,7 +3614,7 @@ void paintHorizontalBar(Bar& bar, cairo_t* cr) {
 }
 
 void draw(Bar& bar) {
-    if (!bar.configured || bar.width == 0 || (bar.hidden && bar.hiddenDrawn)) return;
+    if (!bar.configured || bar.width == 0 || (bar.hidden && bar.hiddenDrawn) || (bar.drawn && barCovered(bar))) return;
     App& app = *bar.app;
     const bool side = sideBar(app);
     const int span = bar.height + bar.extra;
@@ -3682,6 +3682,7 @@ void draw(Bar& bar) {
     if (!buffer) return;
     wl_buffer_add_listener(buffer, &kBufferListener, &bar);
     bar.buffer = buffer;
+    bar.drawn = true;
     updateBlurRegion(app, bar.surface, bar.blur, w, h, [&](cairo_t* mask) {
         if (bar.hidden) return;
         translateBarSlide(mask, bar, offset);

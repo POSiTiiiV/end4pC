@@ -143,6 +143,25 @@ static void floatingWindowsLeaveRoom() {
     CHECK(tiledWorkspaces("[]").empty());
 }
 
+static void fullscreenPerScreen() {
+    const char* monitors = R"([
+        {"name":"DP-1","activeWorkspace":{"id":1,"name":"1"},"specialWorkspace":{"id":0,"name":""}},
+        {"name":"DP-2","activeWorkspace":{"id":2,"name":"2"},"specialWorkspace":{"id":0,"name":""}},
+        {"name":"DP-3","activeWorkspace":{"id":3,"name":"3"},"specialWorkspace":{"id":-98,"name":"special:notes"}},
+        {"name":"DP-4","activeWorkspace":{"id":4,"name":"4"},"specialWorkspace":{"id":0,"name":""}},
+        {"name":"DP-5","activeWorkspace":{"id":1,"name":"1"},"specialWorkspace":{"address":"special:empty","type":"special","name":"special:empty"}}
+    ])";
+    CHECK(fullscreenModes(monitors, R"([
+        {"mapped":true,"fullscreen":2,"title":"{\"fullscreen\":0}","workspace":{"id":1,"name":"1"}},
+        {"mapped":true,"fullscreen":0,"workspace":{"id":1,"name":"1"}},
+        {"mapped":true,"fullscreen":1,"workspace":{"id":2,"name":"2"}},
+        {"mapped":true,"fullscreen":3,"workspace":{"id":-98,"name":"special:notes"}},
+        {"mapped":false,"fullscreen":2,"workspace":{"id":4,"name":"4"}},
+        {"mapped":true,"fullscreen":2,"workspace":{"id":9,"name":"9"}}
+    ])") == (std::map<std::string, int>{{"DP-1", 2}, {"DP-2", 1}, {"DP-3", 2}, {"DP-4", 0}, {"DP-5", 0}}));
+    CHECK(fullscreenModes("", "").empty());
+}
+
 int main() {
     groups();
     parsing();
@@ -150,6 +169,7 @@ int main() {
     specialLaunchTarget();
     occupiedSpecialWorkspaces();
     floatingWindowsLeaveRoom();
+    fullscreenPerScreen();
     std::printf("%d checks, %d failed\n", g_run, g_fail);
     return g_fail ? 1 : 0;
 }

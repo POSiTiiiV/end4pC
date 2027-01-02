@@ -152,6 +152,8 @@ struct Bar {
     bool autoHideApplied = false;
     bool hidden = false;
     bool hiddenDrawn = false;
+    int covered = 0;     // 1: a maximized window hides the desktop of its screen, 2: a fullscreen one (or the lock screen) the bar too (coverSync)
+    bool drawn = false;  // (on the surface it has now: the popups need its layout)
     std::chrono::steady_clock::time_point hideAt{};
     Strip revealEdge;
     bool edgeHovered = false;
@@ -1725,7 +1727,6 @@ struct DeskViz {
     zwlr_layer_surface_v1* layer = nullptr;
     wl_output* output = nullptr;
     bool enabled = false, configured = false;
-    bool covered = false;                // a window is fullscreen on its screen: nothing is drawn
     int W = 0, H = 0;
     cairo_surface_t* cs[2] = {nullptr, nullptr};
     wl_buffer* buf[2] = {nullptr, nullptr};
@@ -1996,12 +1997,12 @@ struct App {
     bool batPresent = false;
     int batPct = 0;
     bool batCharging = false, batPlugged = false;
+    bool popupUp = false;  // a popup is open, a pinned media panel aside (kept by syncCatcher)
     bool videoPaused = false;   // mpvpaper has been stopped (SIGSTOP) by videoPauseSync
     pid_t videoOld = 0;         // the player that goes once the transition away from its video is on the screen
     std::shared_ptr<VideoShot> videoShot;
     std::string videoNext;      // the video that starts when the transition to its first picture ends
     bool videoWaits = false;    // its player has been started, and waits
-    bool videoCovered = false;  // every screen has a fullscreen window (asked on the compositor events)
     std::string batFake;
     std::chrono::steady_clock::time_point statusLast{};
     Config cfg;
@@ -2272,14 +2273,14 @@ void deskVizFrame(App& app, std::chrono::steady_clock::time_point now);
 void deskVizIdle(App& app);
 bool deskVizWanted(const App& app);
 void deskVizReopen(App& app);
-void videoPauseSync(App& app, bool askCovered);
+void videoPauseSync(App& app);
+void coverSync(App& app);
 bool videoWallpaperOn();
 int unixAddr(sockaddr_un& a, const std::string& path);
 bool youtubeUp();
 void toggleSettings(const std::string& row = {});  // row ("Page/key"): opens at it, also when Settings is open
 void widgetPlacesRun(App& app, const std::string& verb, const std::string& old = {});
 bool timeZoneSync(App& app);  // the computer's time zone changed: the clocks follow it at once
-void deskVizCheckCovered(App& app);
 void deskRedrawAll(App& app);
 void mediaWTick(App& app, std::chrono::steady_clock::time_point now, int& timeoutMs);
 void mediaWApply(App& app);

@@ -175,6 +175,26 @@ inline std::set<int> tiledWorkspaces(std::string_view json) {
     return ids;
 }
 
+// How much of each screen a window fills (from "j/monitors" and "j/clients"): 1 maximized (the bar stays), 2 exclusive fullscreen. An open special
+// workspace decides alone: over a fullscreen window Hyprland shows the bar again.
+inline std::map<std::string, int> fullscreenModes(std::string_view monitors, std::string_view clients) {
+    const auto special = [](std::string name) { return "special:" + detail::specialLabel(std::move(name)); };
+    std::map<std::string, int> byWorkspace;  // (by name: newer versions give a special workspace no number)
+    detail::forObjects(clients, [&](std::string_view obj) {
+        if (detail::field(obj, "mapped").starts_with("false")) return;
+        const auto name = detail::stringField(detail::objectField(obj, "workspace"), "name");
+        int& mode = byWorkspace[detail::isSpecial(name) ? special(name) : name];
+        mode = std::max(mode, std::min(2, detail::intField(obj, "fullscreen")));
+    });
+    std::map<std::string, int> out;
+    detail::forObjects(monitors, [&](std::string_view obj) {
+        const auto open = detail::stringField(detail::objectField(obj, "specialWorkspace"), "name");
+        const auto it = byWorkspace.find(open.empty() ? detail::stringField(detail::objectField(obj, "activeWorkspace"), "name") : special(open));
+        out[detail::stringField(obj, "name")] = it == byWorkspace.end() ? 0 : it->second;
+    });
+    return out;
+}
+
 inline size_t closedSpecialCount(const MonitorWorkspaces& monitors, const std::set<std::string>& occupied) {
     return std::count_if(occupied.begin(), occupied.end(), [&](const auto& name) {
         return !monitors.openSpecialKeys.contains(name);

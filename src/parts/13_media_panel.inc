@@ -323,7 +323,7 @@ void startCava(App& app) {
     M.cavaBuf.clear();
 }
 
-bool barVizWanted(const App& app) { return inBarLayout(app, "visualizer") || (islandActive(app) && islandShowsMusic(app)); }
+bool barVizWanted(const App& app) { return anyBarSeen(app) && (inBarLayout(app, "visualizer") || (islandActive(app) && islandShowsMusic(app))); }
 bool vizWanted(const App& app) { return app.musicStatus == "Playing" && (barVizWanted(app) || deskVizWanted(app) || dashShows("media")); }
 
 void killCava(App& app) {

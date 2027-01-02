@@ -160,8 +160,11 @@ void deskDrawGuides(App& app, const DeskWidget& d, cairo_t* cr, int gap) {
     g_object_unref(lay);
 }
 
+bool deskCovered(App& app) { const Bar* home = widgetBar(app); return home && home->covered == 2; }
+
 void deskDraw(App& app, DeskWidget& d, bool force) {
     if (!d.open() || !d.configured || d.w <= 0 || d.h <= 0) return;
+    if (deskCovered(app)) return;  // (coverSync draws it again)
     if (d.full && !d.fullReady) return;
     if (d.settling && !force) {
         if (std::chrono::steady_clock::now() - d.settlingSince < std::chrono::milliseconds(400)) return;
