@@ -1754,6 +1754,8 @@ struct GameOverlay {  // the game overlay (SUPER + G)
     // the volume card is a small mixer: the output or the input tab, the list of devices (opened on demand) and the volume of each app
     int mixTab = 0, mixDrag = -1, mixDevHover = -1;  // mixTab: 0 output, 1 input; mixDrag: the app slider being dragged (-2: the microphone)
     bool mixDevOpen = false;
+    size_t mixFirstApp = 0;
+    int mixMuteHover = -1;
     double volH = 180;                               // the height of that card: it grows with the apps and the device list
     std::chrono::steady_clock::time_point nextAudio{}, lastMixSet{};
     int W = 0, H = 0, hover = 0, dragW = -1;

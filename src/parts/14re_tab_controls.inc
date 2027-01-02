@@ -247,7 +247,7 @@ void ctList(DashCtx& X) {
         ctRound(X, x + 12, y + 6, 40, 40, a.muted ? 12 : 20, a.muted ? "error_container" : "secondary_container");
         ctRound(X, x + 12, y + 6, 40, 40, 20, "on_surface", X.hot(kCtAppMute + i) ? 0.08 : 0);
         if (a.muted) drawIcon(X.cr, "volume-cross", x + 22, y + 16, 20, app.color("on_error_container"), true);
-        else if (auto icon = amAppIcon(app, a.icon)) paintPictureBox(X.cr, icon.get(), x + 20, y + 14, 24);
+        else if (auto icon = amAppIcon(app, a)) paintPictureBox(X.cr, icon.get(), x + 20, y + 14, 24);
         else drawIcon(X.cr, "volume-loud", x + 22, y + 16, 20, app.color("on_secondary_container"), true);
         const double sx = x + 62, bw = w - 62 - 18;
         X.textIn(a.name, 12, true, sx, y + 14, "on_surface", bw - 46, a.corked ? 0.6 : 1);
