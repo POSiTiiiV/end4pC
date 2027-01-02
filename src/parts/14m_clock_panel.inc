@@ -1,6 +1,7 @@
 
 constexpr double kClkW = 388, kClkPad = 12, kClkHeroH = 188, kClkTabsH = 38, kClkBodyH = 290, kClkGap = 8, kClkRadius = 28, kClkRoom = 40;
-constexpr double kClkResHeroH = 164, kClkResBodyH = 200;
+constexpr double kClkCompactHeroH = 164, kClkResBodyH = 200;
+constexpr double kClkWxTileH = 92, kClkWxBodyH = kClkBodyH + 14;
 constexpr double kClkH = kClkPad + kClkHeroH + kClkGap + kClkTabsH + kClkGap + kClkBodyH + kClkPad;
 inline double clkCardH(const ClockPanel& P) { return P.cardH > 0 ? P.cardH : kClkH; }
 constexpr int kClkSurfW = static_cast<int>(kClkW + 2 * kClkRoom), kClkSurfH = static_cast<int>(kClkH + 2 * kClkRoom);
@@ -507,44 +508,53 @@ std::string clkMinutesText(const App& app, int minutes) {
     return clockTimeString(app, tm);
 }
 
-void clkWxReloadButton(ClkCtx& X, double x, double y, const Color& ink) {
+void clkHeroActionIcon(ClkCtx& X, int action, const std::string& icon, double x, double y, int size,
+                       const Color& ink, bool filled = false, double angle = 0) {
+    X.hit(action, x - 6, y - 6, size + 12, size + 12);
+    const bool hot = X.hot(action);
     cairo_t* cr = X.cr;
-    const double w = kClkW - 2 * kClkPad, d = 36, bx = x + w - 16 - d, by = y + kClkHeroH - 14 - d;
-    X.hit(ClkWxReload, bx, by, d, d);
-    cairo_new_path(cr);
-    cairo_arc(cr, bx + d / 2, by + d / 2, d / 2, 0, 2 * M_PI);
-    setSource(cr, ink, X.hot(ClkWxReload) ? 0.26 : 0.14);
-    cairo_fill(cr);
     cairo_save(cr);
-    cairo_translate(cr, bx + d / 2, by + d / 2);
-    if (X.P.wxRefreshing) cairo_rotate(cr, std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() * 6.0);
-    drawIcon(cr, "refresh", -10, -10, 20, ink, false);
+    cairo_rectangle(cr, x, y, size, size);
+    cairo_clip(cr);
+    if (!hot) cairo_push_group(cr);
+    cairo_translate(cr, x + size / 2.0, y + size / 2.0);
+    cairo_rotate(cr, angle);
+    drawIcon(cr, icon, -size / 2.0, -size / 2.0, size, ink, filled);
+    if (!hot) {
+        cairo_pop_group_to_source(cr);
+        cairo_paint_with_alpha(cr, 0.64);
+    }
     cairo_restore(cr);
 }
 
 void clkWxHero(ClkCtx& X, double x, double y) {
     cairo_t* cr = X.cr;
     const WeatherData& wx = X.P.wx;
-    const double w = kClkW - 2 * kClkPad, h = kClkHeroH;
+    const double w = kClkW - 2 * kClkPad, h = kClkCompactHeroH;
     cairo_save(cr);
     roundedRect(cr, x, y, w, h, 24);
     setSource(cr, X.app.color("primary_container"));
     cairo_fill_preserve(cr);
     cairo_clip(cr);
-    clockCookiePath(cr, 9, x + w - 196, y - 34, 236);
+    constexpr double cookieSize = 236;
+    const double cookieX = x + w - 196, cookieY = y - 34;
+    clockCookiePath(cr, 9, cookieX, cookieY, cookieSize);
     setSource(cr, X.app.color("primary"), 0.2);
     cairo_fill(cr);
     const Color ink = X.app.color("on_primary_container");
+    std::string label, icon;
+    if (wx.ok) weatherDescribe(wx.code, wx.day, label, icon);
+    const bool reloadIcon = !wx.ok || X.P.wxRefreshing;
+    const int iconSize = reloadIcon ? 48 : 80;
+    const double inset = (cookieSize - iconSize) / 2;
+    const double angle = X.P.wxRefreshing
+        ? std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() * 6.0 : 0;
+    clkHeroActionIcon(X, ClkWxReload, reloadIcon ? "refresh" : icon, cookieX + inset, cookieY + inset, iconSize, ink, !reloadIcon, angle);
+    cairo_restore(cr);
     if (!wx.ok) {
-        cairo_restore(cr);
         X.text("Loading…", 15, false, x + 20, y + h / 2, ink, 0.8);
-        clkWxReloadButton(X, x, y, ink);
         return;
     }
-    std::string label, icon;
-    weatherDescribe(wx.code, wx.day, label, icon);
-    drawIcon(cr, icon, x + w - 78 - 40, y + 84 - 40, 80, ink, true);
-    cairo_restore(cr);
     cairo_push_group(cr);
     drawIcon(cr, "gps", x + 20, y + 26 - 9, 18, ink, false);
     cairo_pop_group_to_source(cr);
@@ -560,8 +570,6 @@ void clkWxHero(ClkCtx& X, double x, double y) {
     setSource(cr, ink, 0.14);
     cairo_fill(cr);
     X.literal(chip, 13, true, x + 32, y + 140, ink, 0.95);
-    X.literal("H " + clkDeg(wx.hi) + "  ·  L " + clkDeg(wx.lo), 13, false, x + 22, y + 172, ink, 0.75);
-    clkWxReloadButton(X, x, y, ink);
 }
 
 void clkWxCard(ClkCtx& X, double x, double y, double w, double h) {
@@ -573,8 +581,8 @@ void clkWxCard(ClkCtx& X, double x, double y, double w, double h) {
 void clkWxToday(ClkCtx& X, double x, double y, double w, const std::tm& nowTm) {
     cairo_t* cr = X.cr;
     const WeatherData& wx = X.P.wx;
-    if (!wx.ok) { X.text("Loading…", 14, false, x, y + kClkBodyH / 2, X.app.color("on_surface_variant"), 0.8, w, 1); return; }
-    const double gap = 8, hourlyH = 120, tilesH = 78, sunH = kClkBodyH - hourlyH - tilesH - 2 * gap;
+    if (!wx.ok) { X.text("Loading…", 14, false, x, y + kClkWxBodyH / 2, X.app.color("on_surface_variant"), 0.8, w, 1); return; }
+    const double gap = 8, hourlyH = 120, tilesH = kClkWxTileH, sunH = kClkWxBodyH - hourlyH - tilesH - 2 * gap;
     clkWxCard(X, x, y, w, hourlyH);
     const double colW = w / 5;
     for (int i = 0; i < 5; i++) {
@@ -594,14 +602,14 @@ void clkWxToday(ClkCtx& X, double x, double y, double w, const std::tm& nowTm) {
     for (int i = 0; i < 3; i++) {
         const double tx = x + i * (tw + gap);
         clkWxCard(X, tx, ty, tw, tilesH);
-        drawIcon(cr, tiles[i].icon, tx + (tw - 22) / 2, ty + 9, 22, X.app.color("primary"), false);
-        X.literal(tiles[i].value, 16, true, tx, ty + 46, X.app.color("on_surface"), 1.0, tw, 1);
-        X.text(tiles[i].label, 11, false, tx, ty + 65, X.app.color("on_surface_variant"), 0.9, tw, 1);
+        X.text(tiles[i].label, 12, false, tx, ty + 19, X.app.color("on_surface_variant"), 0.95, tw, 1);
+        drawIcon(cr, tiles[i].icon, tx + (tw - 22) / 2, ty + 35, 22, X.app.color("primary"), false);
+        X.literal(tiles[i].value, 16, true, tx, ty + 73, X.app.color("on_surface"), 1.0, tw, 1);
     }
     const double sy = ty + tilesH + gap;
     clkWxCard(X, x, sy, w, sunH);
     if (wx.sunrise < 0 || wx.sunset <= wx.sunrise) return;
-    const double inset = 16, iconSize = 18, labelGap = 6, markerRadius = 8;
+    const double inset = 16, iconSize = 22, labelGap = 6, markerRadius = 8;
     const double labelY = sy + sunH - 20;
     const double x0 = x + inset + iconSize / 2, x1 = x + w - inset - iconSize / 2;
     const double base = labelY - iconSize / 2 - markerRadius - 6, peak = 16;
@@ -636,18 +644,18 @@ void clkWxToday(ClkCtx& X, double x, double y, double w, const std::tm& nowTm) {
     }
     cairo_restore(cr);
     const double iconY = labelY - iconSize / 2, labelInset = inset + iconSize + labelGap;
-    drawIcon(cr, "sunrise", x + inset, iconY, iconSize, X.app.color("on_surface_variant"), false);
-    X.literal(clkMinutesText(X.app, wx.sunrise), 13, true, x + labelInset, labelY, X.app.color("on_surface"), 0.9);
-    drawIcon(cr, "sunset", x + w - inset - iconSize, iconY, iconSize, X.app.color("on_surface_variant"), false);
-    X.literal(clkMinutesText(X.app, wx.sunset), 13, true, x, labelY, X.app.color("on_surface"), 0.9, w - labelInset, 2);
+    drawIcon(cr, "sunrise", x + inset, iconY, iconSize, X.app.color("primary"), false);
+    X.literal(clkMinutesText(X.app, wx.sunrise), 13, true, x + labelInset, labelY, X.app.color("on_surface"), 0.95);
+    drawIcon(cr, "sunset", x + w - inset - iconSize, iconY, iconSize, X.app.color("tertiary"), false);
+    X.literal(clkMinutesText(X.app, wx.sunset), 13, true, x, labelY, X.app.color("on_surface"), 0.95, w - labelInset, 2);
 }
 
 void clkWxWeek(ClkCtx& X, double x, double y, double w) {
     cairo_t* cr = X.cr;
     const WeatherData& wx = X.P.wx;
-    if (!wx.ok || wx.nDays == 0) { X.text("Loading…", 14, false, x, y + kClkBodyH / 2, X.app.color("on_surface_variant"), 0.8, w, 1); return; }
+    if (!wx.ok || wx.nDays == 0) { X.text("Loading…", 14, false, x, y + kClkWxBodyH / 2, X.app.color("on_surface_variant"), 0.8, w, 1); return; }
     const int n = wx.nDays;
-    const double gap = 5, rowH = (kClkBodyH - (n - 1) * gap) / n;
+    const double gap = 5, rowH = (kClkWxBodyH - (n - 1) * gap) / n;
     double lo = wx.days[0].lo, hi = wx.days[0].hi;
     for (int i = 0; i < n; i++) { lo = std::min(lo, wx.days[i].lo); hi = std::max(hi, wx.days[i].hi); }
     const double span = std::max(1.0, hi - lo), barX = x + 196, barW = w - 196 - 66;
@@ -1039,7 +1047,7 @@ void clkResHero(ClkCtx& X, double x, double y, int tab) {
     cairo_t* cr = X.cr;
     const App& app = X.app;
     const ClockPanel& P = X.P;
-    const double w = kClkW - 2 * kClkPad, h = kClkResHeroH;
+    const double w = kClkW - 2 * kClkPad, h = kClkCompactHeroH;
     constexpr double cookieSize = 236, iconSize = 64;
     const double cookieX = x + w - 166, cookieY = y - 34;
     double pct = 0;
@@ -1071,18 +1079,7 @@ void clkResHero(ClkCtx& X, double x, double y, int tab) {
     const Color ink = app.color("on_primary_container");
     const double iconInset = (cookieSize - iconSize) / 2;
     const double iconX = cookieX + iconInset, iconY = cookieY + iconInset;
-    X.hit(ClkTasks, iconX - 6, iconY - 6, iconSize + 12, iconSize + 12);
-    const bool hot = X.hot(ClkTasks);
-    if (!hot) {
-        cairo_rectangle(cr, iconX, iconY, iconSize, iconSize);
-        cairo_clip(cr);
-        cairo_push_group(cr);
-    }
-    drawIcon(cr, icon, iconX, iconY, iconSize, ink, false);
-    if (!hot) {
-        cairo_pop_group_to_source(cr);
-        cairo_paint_with_alpha(cr, 0.64);
-    }
+    clkHeroActionIcon(X, ClkTasks, icon, iconX, iconY, iconSize, ink);
     cairo_restore(cr);
     X.literal(title, 14, true, x + 20, y + 26, ink, 0.92);
     constexpr double numberPx = 64, unitPx = 22, valueGap = 6, cookieGap = 14;
@@ -1399,7 +1396,8 @@ double clkStyleH(const App& app, const ClockPanel& P) {
 
 double clkWantedH(const App& app, const ClockPanel& P) {
     if (P.kind == 6) return clkStyleH(app, P);
-    if (P.kind == 3) return kClkH - kClkHeroH - kClkBodyH + kClkResHeroH + kClkResBodyH;
+    if (P.kind == 1) return kClkH - kClkHeroH - kClkBodyH + kClkCompactHeroH + kClkWxBodyH;
+    if (P.kind == 3) return kClkH - kClkHeroH - kClkBodyH + kClkCompactHeroH + kClkResBodyH;
     if (P.kind == 2) {
         if (clkAiKind(app, P) == 1)
             return 2 * kClkPad + clkCodexHeroHeight(app, P) + (aiShown(app).size() > 1 ? kClkGap + kClkTabsH : 0);
@@ -1619,12 +1617,12 @@ void clkPaintCard(ClkCtx& X) {
     else if (P.kind == 5) clkKbdHero(X, kClkPad, kClkPad);
     else if (P.kind == 2) clkAiHero(X, kClkPad, kClkPad, aiKind);
     else clkHero(X, kClkPad, kClkPad, tm);
-    double heroH = P.kind == 3 ? kClkResHeroH : kClkHeroH;
+    double heroH = P.kind == 1 || P.kind == 3 ? kClkCompactHeroH : kClkHeroH;
     if (P.kind == 2) heroH = aiKind == 1 ? clkCodexHeroHeight(X.app, X.P) : kClaudeHeroH;
     const double tabsY = kClkPad + heroH + kClkGap, bodyW = kClkW - 2 * kClkPad;
     const bool noTabs = P.kind == 4 || P.kind == 5 || (P.kind == 2 && aiShown(X.app).size() < 2);
     const double bodyY = noTabs ? tabsY : tabsY + kClkTabsH + kClkGap;
-    const double bodyH = P.kind == 3 ? kClkResBodyH : noTabs ? kClkBodyH + kClkTabsH + kClkGap : kClkBodyH;
+    const double bodyH = P.kind == 1 ? kClkWxBodyH : P.kind == 3 ? kClkResBodyH : noTabs ? kClkBodyH + kClkTabsH + kClkGap : kClkBodyH;
     if (!noTabs) clkTabs(X, kClkPad, tabsY);
     if (P.kind == 2 && aiKind == 1) return;
     if (P.kind == 4) { clkBatBody(X, kClkPad, bodyY, bodyW, bodyH); return; }
@@ -1636,7 +1634,7 @@ void clkPaintCard(ClkCtx& X) {
         }
         if (P.kind == 3) { clkResBody(X, kClkPad, bodyY, bodyW, bodyH, tab); return; }
         cairo_save(cr);
-        cairo_rectangle(cr, kClkPad - 2, bodyY - 2, bodyW + 4, kClkBodyH + 4);
+        cairo_rectangle(cr, kClkPad - 2, bodyY - 2, bodyW + 4, bodyH + 4);
         cairo_clip(cr);
         if (P.kind == 1) { if (tab == 0) clkWxToday(X, kClkPad, bodyY, bodyW, tm); else clkWxWeek(X, kClkPad, bodyY, bodyW); }
         else if (tab == 0) clkCalendar(X, kClkPad, bodyY, bodyW, tm);
