@@ -716,6 +716,7 @@ void pointerAxisStep(App* app, bool down) {
         gameHitAt(app->game, app->pointerX, app->pointerY, &hit);
         if (hit.id == GhMixList || hit.id == GhMixPage || hit.id == GhMixApp || hit.id == GhMixAppMute)
             gameMixScroll(*app, value);
+        else if (hit.id == GhPad) { if (padScroll(value)) drawGame(*app); }
         else if (app->game.open[GwNotes] && g_gn.panel.contains(app->pointerX, app->pointerY))
             gameNotesScroll(*app, value);
         return;

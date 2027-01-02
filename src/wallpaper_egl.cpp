@@ -1,4 +1,5 @@
 #include "wallpaper_egl.h"
+#include "egl_share.h"
 #include "wallpaper_kinds.h"
 #include "wallpaper_pace.h"
 
@@ -202,19 +203,11 @@ bool compatibleImage(cairo_surface_t* surface, int w, int h) {
            cairo_image_surface_get_stride(surface) % 4 == 0;
 }
 
-// All renderers of a program share one EGL display: the last one closes it.
-std::mutex g_displayLock;
-int g_displayUsers = 0;
-
 }  // namespace
 
 EglRenderer::EglRenderer(wl_display* display) {
-    const std::lock_guard lock(g_displayLock);
-    display_ = eglGetPlatformDisplay(EGL_PLATFORM_WAYLAND_KHR, display, nullptr);
-    if (display_ == EGL_NO_DISPLAY || !eglInitialize(display_, nullptr, nullptr)) return;
-    initialized_ = true;
-    g_displayUsers++;
-    if (!eglBindAPI(EGL_OPENGL_ES_API)) return;
+    display_ = eglshare::open(display);
+    if (display_ == EGL_NO_DISPLAY || !eglBindAPI(EGL_OPENGL_ES_API)) return;
     constexpr EGLint attributes[]{EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
                                   EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_DEPTH_SIZE, 16, EGL_NONE};  // (depth: for the reliefs of wallpaper_subject.h)
     EGLint count = 0;
@@ -225,8 +218,7 @@ EglRenderer::EglRenderer(wl_display* display) {
 
 EglRenderer::~EglRenderer() {
     if (context_ != EGL_NO_CONTEXT) eglDestroyContext(display_, context_);
-    const std::lock_guard lock(g_displayLock);
-    if (initialized_ && --g_displayUsers == 0) eglTerminate(display_);
+    eglshare::close(display_);
 }
 
 bool EglRenderer::initializeProgram() {

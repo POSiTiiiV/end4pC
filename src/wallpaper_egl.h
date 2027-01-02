@@ -43,7 +43,6 @@ private:
     EGLContext context_ = EGL_NO_CONTEXT;
     GLuint program_ = 0;
     GLint progress_ = -1, mode_ = -1, logicalSize_ = -1, panelTransform_ = -1, accent_ = -1;
-    bool initialized_ = false;
     bool programTried_ = false;
 };
 

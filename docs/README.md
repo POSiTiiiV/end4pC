@@ -10,6 +10,7 @@
 | [Files](fil3s.md) | The file manager: places, thumbnails, conversions, archives, trash |
 | [Text](t3xt.md) | The text editor: tabs, sidebar, find and replace, syntax highlighting |
 | [Terminal](t3rminal.md) | The terminal: tabs in a rail, split panes, the colours of the shell |
+| [The gamepad](gamepad.md) | The 3D controller, its settings, and the service that keeps it connected to games |
 | [Calculator](calculat3.md) | The calculator: basic, scientific, programming and unit modes, history, variables and functions |
 | [Disk Manager](part3d.md) | The disk manager: disks, partitions and bootable USB drives from an ISO |
 | [Viewer](view3r.md) | The PDF viewer: search, links, outline, thumbnails, text selection |

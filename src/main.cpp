@@ -35,6 +35,8 @@
 #include "mediacommand.h"
 #include "tools_tabs.h"
 #include "whentext.h"
+#include "gamepad3d.h"
+#include "padd/padmap.h"
 #include <pango/pangocairo.h>
 #include "shellfont.h"
 #include "wallpaper_art.h"
@@ -1268,6 +1270,7 @@ int main(int argc, char** argv) {
 #ifdef END4PC_HAVE_WALLPAPER_EGL
     app.wallpaperEgl.reset();
 #endif
+    padShow(false);
     wl_display_disconnect(app.display);
     return 0;
 }

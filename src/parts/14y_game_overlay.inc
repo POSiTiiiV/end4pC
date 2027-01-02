@@ -3,16 +3,17 @@
 // comes from end-4's overlay: the content zooms in from 108% to 100% while the dimming fades in.
 constexpr double kGameZoom = 1.08, kGameZoomMs = 320, kGameDimMs = 200, kGameCloseMs = 180, kGameDim = 0.5;
 constexpr double kGameBarY = 50, kGameBtn = 44, kGameCardW = 340, kGameRadius = 28;
+constexpr double kGamePadW = 366;  // the controller card
 constexpr int kGameCross = 56, kGameCrossHit = 40;
 
 struct GameHit { Rect r; int id = 0, arg = 0; };
 enum GameId { GhNone = 0, GhTaskbar, GhClose, GhHead, GhVolTrack, GhVolMute, GhRecord, GhShot, GhNoteText, GhNoteCopy, GhResize, GhPin,
-              GhMixTab, GhMixDev, GhMixPick, GhMixApp, GhMixAppMute, GhMicMute, GhMicTrack, GhCrosshair, GhMixList, GhMixPage };
+              GhMixTab, GhMixDev, GhMixPick, GhMixApp, GhMixAppMute, GhMicMute, GhMicTrack, GhCrosshair, GhMixList, GhMixPage, GhPad };
 // The FPS card is parked: no way of counting the frames of another window was accurate enough (see 14yb_game_fps.inc), so it has no button yet.
 constexpr bool kGameFpsReady = false;
-const char* const kGameNames[kGwCount] = {"Resources", "Volume", "Recorder", "Notes", "FPS", "Crosshair"};
-const char* const kGameIcons[kGwCount] = {"cpu", "volume-loud", "videocamera-record", "notebook-minimalistic", "playback-speed", "target"};
-const char* const kGameHeaderIcons[kGwCount] = {"chart-square", "tuning", "record-circle", "pen-new-square", "playback-speed", "target"};
+const char* const kGameNames[kGwCount] = {"Resources", "Volume", "Recorder", "Notes", "FPS", "Controller", "Crosshair"};
+const char* const kGameIcons[kGwCount] = {"cpu", "volume-loud", "videocamera-record", "notebook-minimalistic", "playback-speed", "gamepad", "target"};
+const char* const kGameHeaderIcons[kGwCount] = {"chart-square", "tuning", "record-circle", "pen-new-square", "playback-speed", "gamepad", "target"};
 
 double gameEase(double p) { p = std::clamp(p, 0.0, 1.0); return 1 - std::pow(1 - p, 4); }  // (fast start, long landing)
 
@@ -28,6 +29,7 @@ void freeGameBuffers(GameOverlay& G) {
         G.cs[i] = nullptr;
         G.buf[i] = nullptr;
         G.busy[i] = false;
+        G.drawnIn[i] = -1;
     }
     if (G.mem[0]) munmap(G.mem[0], G.memSize);
     G.mem[0] = G.mem[1] = nullptr;
@@ -69,16 +71,18 @@ const wl_callback_listener kGameFrame = {gameFrameDone};
 constexpr double kGameTile = 84, kGameTileGap = 8, kGameTempH = 52, kGameCardPad = 12, kGameBadge = 44;
 constexpr double kGameMeterInset = 14;
 constexpr double kGameFpsH = kGameCardPad + kGameBadge + 12 + 84 + 8 + 104 + kGameCardPad;  // the FPS card: head, the number, the graph
+double gamePadH(const GameOverlay& G) { return 656 + std::clamp(G.H - 910.0, 0.0, 80.0); }  // the controller card without its head: a larger model where there is room
 double gameCardH(const GameOverlay& G, int w) {
     if (w == GwNotes) return G.nh;
     if (w == GwFps) return kGameFpsH;
     const double head = kGameCardPad + kGameBadge + 12;
     if (w == GwResources) return head + (G.gpuRow ? 4 : 3) * (kGameTile + kGameTileGap) + kGameTempH + kGameCardPad;
     if (w == GwVolume) return G.volH;
+    if (w == GwController) return head + gamePadH(G) + kGameCardPad;
     return head + 2 * 56 + kGameTileGap + kGameCardPad;  // recorder
 }
 
-Rect gameCardRect(const GameOverlay& G, int w) { return {G.wx[w], G.wy[w], w == GwNotes ? G.nw : kGameCardW, gameCardH(G, w)}; }
+Rect gameCardRect(const GameOverlay& G, int w) { return {G.wx[w], G.wy[w], w == GwNotes ? G.nw : w == GwController ? kGamePadW : kGameCardW, gameCardH(G, w)}; }
 
 constexpr double kGameStatusGap = 10, kGameBatteryIcon = 24, kGameBatteryGap = 5, kGameStatusPad = 14, kGameDividerW = 1;
 constexpr int kGameStatusText = 21;
@@ -255,6 +259,7 @@ void drawGameCard(App& app, cairo_t* cr, PangoLayout* L, int w, std::vector<Game
         setSource(cr, app.color("surface_container_high"));
         cairo_fill(cr);
     };
+    if (w == GwController) { gamePadPaint(app, cr, L, bx, y, hits); return; }
     if (w == GwNotes) {
         drawGameNotes(app, cr, L, r, hits);
         return;
@@ -455,7 +460,7 @@ void drawGameCard(App& app, cairo_t* cr, PangoLayout* L, int w, std::vector<Game
 void drawGame(App& app) {
     GameOverlay& G = app.game;
     if (!G.surface || !G.configured || G.W <= 0) return;
-    const bool partial = G.partialRequest && G.pendValid;
+    const bool partial = G.partialRequest && G.pendValid, pad = std::exchange(G.padDraw, false);
     G.partialRequest = false;
     if (G.framePending) {  // one redraw per frame: this one waits for the compositor
         G.dirty = true;
@@ -488,6 +493,12 @@ void drawGame(App& app) {
         G.wy[w] = std::clamp(r.y, 0.0, std::max(0.0, H - r.h));
     }
     cairo_t* cr = mkcr(G.cs[idx]);
+    if (!pad) G.draws++;
+    else if (G.drawnIn[idx] == G.draws) {
+        cairo_rectangle(cr, std::floor(G.pendX0) - 1, std::floor(G.pendY0) - 1, std::ceil(G.pendX1 - G.pendX0) + 3, std::ceil(G.pendY1 - G.pendY0) + 3);
+        cairo_clip(cr);
+    }
+    G.drawnIn[idx] = G.draws;
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
     cairo_set_source_rgba(cr, 0, 0, 0, 0);
     cairo_paint(cr);
@@ -703,6 +714,8 @@ void closeGameNow(App& app, bool reopening) {
     G.framePending = G.dirty = G.pendValid = G.partialRequest = false;
     freeGameBuffers(G);
     app.onGame = false;
+    if (std::exchange(G.padOn, false)) padShow(false);
+    G.padHover = G.padHeld = -1;
     g_gn.selDrag = false;
     G.rsMode = 0;
     G.mixDrag = -1;
@@ -722,6 +735,8 @@ void onGameConfigure(void* d, zwlr_layer_surface_v1* layer, uint32_t serial, uin
         G.t0 = std::chrono::steady_clock::now();
         if (!G.placed) {  // first time: the cards sit in a row under the taskbar
             for (int i = 0; i < GwNotes; i++) { G.wx[i] = 60 + i * (kGameCardW + 24); G.wy[i] = 150; }
+            G.wx[GwController] = std::max(0.0, G.W - kGamePadW - 60);
+            G.wy[GwController] = 150;
             G.placed = true;
         }
         gnPlace(*app);
@@ -800,7 +815,22 @@ void tickGame(App& app, std::chrono::steady_clock::time_point now) {
         updateResources(app);
         redraw = true;
     }
-    if (redraw) drawGame(app);
+    if (const bool on = !G.closing && G.open[GwController]; on != G.padOn) { G.padOn = on; padShow(on); }
+    if (G.padOn && now >= G.nextPad) {
+        G.nextPad = now + std::chrono::milliseconds(16);
+        G.padNews |= padTick(app);
+    }
+    if (redraw) { G.padNews = false; drawGame(app); }
+    else if (G.padNews && !G.framePending && !G.dirty) {
+        const Rect r = gameCardRect(G, GwController);
+        G.pendX0 = r.x;
+        G.pendY0 = r.y;
+        G.pendX1 = r.x + r.w;
+        G.pendY1 = r.y + r.h;
+        G.padNews = false;
+        G.pendValid = G.partialRequest = G.padDraw = true;
+        drawGame(app);
+    }
 }
 int gameCursorShape(const App& app) {
     const int over = app.game.hover;
@@ -816,7 +846,7 @@ std::chrono::steady_clock::time_point gameWake(const App& app) {
     const GameOverlay& G = app.game;
     if (!G.surface || !G.configured) return std::chrono::steady_clock::time_point::max();
     if (G.animating || G.closing) return std::chrono::steady_clock::now() + frameStep();
-    return std::min(G.nextRes, gameNotesWake());
+    return std::min({G.nextRes, gameNotesWake(), G.padOn || G.open[GwController] ? G.nextPad : G.nextRes});
 }
 
 // ---- input --------------------------------------------------------------------------------------------------------------------------
@@ -908,8 +938,18 @@ void gameAudioLoaded(App& app) {
     if (G.surface && !G.closing && G.open[GwVolume] && G.mixDrag == -1) drawGame(app);
 }
 
+// The pointer as the body of the controller card sees it.
+void gamePadDrag(App& app, int id, bool done) {
+    padDrag(id, app.pointerX - app.game.wx[GwController] - kGameCardPad, app.pointerY - app.game.wy[GwController] - (kGameCardPad + kGameBadge + 12), done);
+}
+
 void gameMotion(App& app) {
     GameOverlay& G = app.game;
+    if (G.padHeld >= 0) {
+        gamePadDrag(app, G.padHeld, false);
+        G.padNews = true;  // (tickGame draws it)
+        return;
+    }
     if (g_gn.selDrag) {
         gnDragSelect(app);
         drawGame(app);
@@ -967,7 +1007,8 @@ void gameMotion(App& app) {
     int deviceHover = -1;  // the row of the device list under the pointer
     if (under.id == GhMixPick) { const auto devs = gameMixDevices(app); for (size_t j = 0; j < devs.size(); j++) if (devs[j] == under.arg) deviceHover = static_cast<int>(j); }
     const int muteHover = under.id == GhMixAppMute ? under.arg : -1;
-    if (over != G.hover || deviceHover != G.mixDevHover || muteHover != G.mixMuteHover) { G.hover = over; G.mixDevHover = deviceHover; G.mixMuteHover = muteHover; drawGame(app); updateCursor(app); }
+    const int padHover = under.id == GhPad ? under.arg : -1;
+    if (over != G.hover || deviceHover != G.mixDevHover || muteHover != G.mixMuteHover || padHover != G.padHover) { G.hover = over; G.padHover = padHover; G.mixDevHover = deviceHover; G.mixMuteHover = muteHover; drawGame(app); updateCursor(app); }
 }
 
 void gameButton(App& app, uint32_t button, bool pressed) {
@@ -975,6 +1016,13 @@ void gameButton(App& app, uint32_t button, bool pressed) {
     if (button != BTN_LEFT && button != BTN_RIGHT) return;
     if (!pressed) {
         if (button != BTN_LEFT) return;
+        if (const int id = std::exchange(G.padHeld, -1); id >= 0) {
+            gamePadDrag(app, id, true);
+            GameHit h;
+            if (gameHitAt(G, app.pointerX, app.pointerY, &h) && h.id == GhPad && h.arg == id) padClick(id);
+            drawGame(app);
+            return;
+        }
         const bool was = G.dragW >= 0 || G.volDrag || G.rsMode != 0 || g_gn.selDrag || G.mixDrag != -1;
         if (G.mixDrag != -1) {  // the last value goes out whatever the pace of the drag was
             for (const GameHit& h : G.hits)
@@ -1036,6 +1084,7 @@ void gameButton(App& app, uint32_t button, bool pressed) {
         case GhMixTab: G.mixTab = h.arg; G.mixDevOpen = false; G.nextAudio = {}; break;
         case GhMixDev: G.mixDevOpen = !G.mixDevOpen; G.mixDevHover = -1; break;
         case GhMixPick: gameMixPick(app, h.arg); break;
+        case GhPad: G.padHeld = h.arg; gamePadDrag(app, h.arg, false); break;
         case GhMixPage: gameMixScroll(app, h.arg == 0 ? -1 : 1); return;
         case GhMixAppMute: gameMixAppMute(app, h.arg); break;
         case GhMixApp: G.mixDrag = h.arg; gameMixSet(app, app.pointerX, h, true); break;

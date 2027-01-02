@@ -1,0 +1,14 @@
+# end4pC gamepad (docs/gamepad.md). After 70-uaccess.rules and before 73-seat-late.rules, which hands the devices to the user.
+
+# The Cosmic Byte Blitz as an Xbox pad: the kernel's driver does not know its number. "ff" keeps the driver off its keyboard and mouse.
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", ATTR{bInterfaceClass}=="ff", ATTR{bInterfaceSubClass}=="5d", ATTRS{idVendor}=="0281", RUN+="/bin/sh -c '[ -e /sys%p/driver ] || { modprobe xpad; echo 0281 $attr{idProduct} ff > /sys/bus/usb/drivers/xpad/new_id; }'"
+
+# While end4pC-padd feeds its virtual pad (the flag), games must not see the real one too.
+ACTION=="remove", GOTO="end4pc_pad_end"
+TEST!="/run/end4pC-pad/hide", GOTO="end4pc_pad_end"
+DEVPATH=="/devices/virtual/input/*", GOTO="end4pc_pad_end"
+SUBSYSTEM=="input", KERNEL=="event*|js*", ATTRS{id/vendor}=="0281", MODE:="0600", TAG-="uaccess"
+SUBSYSTEM=="input", KERNEL=="event*|js*", ATTRS{id/vendor}=="054c", ATTRS{id/product}=="09cc", MODE:="0600", TAG-="uaccess"
+SUBSYSTEM=="input", KERNEL=="event*|js*", ATTRS{id/vendor}=="057e", ATTRS{id/product}=="2009", MODE:="0600", TAG-="uaccess"
+SUBSYSTEM=="hidraw", KERNELS=="*:054C:09CC.*|*:057E:2009.*", MODE:="0600", TAG-="uaccess"
+LABEL="end4pc_pad_end"

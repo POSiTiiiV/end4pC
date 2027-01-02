@@ -9,9 +9,11 @@ struct DashCtx {
     cairo_t* cr;
     PangoLayout* L;
     double w, h;
-    void hit(int id, double x, double y, double rw, double rh) const { g_dash.hits.push_back({id, {kDashPad + x, kDashTop + y, rw, rh}}); }
-    bool hot(int id) const { return app.ic.hover == id; }
-    bool down(int id) const { return app.ic.pressed == id; }
+    std::function<void(int, const Rect&)> sink = nullptr;  // drawn somewhere else (the game overlay): where its hits go, and the ids under the pointer there
+    int over = -1, held = -1;
+    void hit(int id, double x, double y, double rw, double rh) const { if (sink) sink(id, {x, y, rw, rh}); else g_dash.hits.push_back({id, {kDashPad + x, kDashTop + y, rw, rh}}); }
+    bool hot(int id) const { return (sink ? over : app.ic.hover) == id; }
+    bool down(int id) const { return (sink ? held : app.ic.pressed) == id; }
     int text(const std::string& s, double px, bool bold, double x, double cy, const char* role, double alpha = 1, double boxW = 0, int align = 0) const {
         return clkText(cr, L, s, px, bold, x, cy, app.color(role), alpha, boxW, align);
     }
@@ -108,9 +110,10 @@ bool dashFieldKey(App& app, DashField& F, uint32_t key) {
 #include "14re_tab_controls.inc"
 #include "14re_tab_wallpapers.inc"
 #include "14re_tab_ai.inc"
+#include "14re_tab_controller.inc"
 
 const std::vector<DashTab>& dashAllTabs() {
-    static const std::vector<DashTab> all = {kDashHome, kDashMedia, kDashCalendar, kDashTasks, kDashFocus, kDashWeather, kDashSystem, kDashNotes, kDashPhone, kDashShelf, kDashClipboard, kDashNotifications, kDashControls, kDashWallpapers, kDashAi};
+    static const std::vector<DashTab> all = {kDashHome, kDashMedia, kDashCalendar, kDashTasks, kDashFocus, kDashWeather, kDashSystem, kDashNotes, kDashPhone, kDashShelf, kDashClipboard, kDashNotifications, kDashControls, kDashWallpapers, kDashAi, kDashController};
     return all;
 }
 

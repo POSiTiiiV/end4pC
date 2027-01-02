@@ -1,0 +1,35 @@
+[Unit]
+Description=end4pC gamepad: one controller that stays, whatever the real one does
+Documentation=https://github.com/POSiTiiiV/end4pC/blob/main/docs/gamepad.md
+After=systemd-udevd.service
+
+[Service]
+ExecStart=/usr/local/bin/end4pC-padd
+Restart=on-failure
+RestartSec=1
+RuntimeDirectory=end4pC-pad
+StateDirectory=end4pC-pad
+# It needs /dev/uinput, the input devices, and to write two settings below /sys; nothing else.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+DevicePolicy=closed
+DeviceAllow=/dev/uinput rw
+DeviceAllow=char-input rw
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

@@ -51,10 +51,13 @@ endforeach
 wallpaper_egl_deps = [dependency('egl', version: '>=1.5', required: false), dependency('glesv2', required: false),
                       dependency('wayland-egl', required: false)]
 wallpaper_egl_sources = []
+gamepad3d_sources = []
 wallpaper_egl_args = []
 if wallpaper_egl_deps[0].found() and wallpaper_egl_deps[1].found() and wallpaper_egl_deps[2].found()
   wallpaper_egl_sources = files('src/wallpaper_egl.cpp')
   wallpaper_egl_args = ['-DEND4PC_HAVE_WALLPAPER_EGL']
+  gamepad3d_sources = files('src/gamepad3d.cpp')
+  executable('pad-picture', 'tests/padd/pad_picture.cpp', gamepad3d_sources, dependencies: [wallpaper_egl_deps, pangocairo], install: false, build_by_default: false)
   test('wallpaper', executable('wallpaper-test', 'tests/wallpaper/test_effects.cpp', dependencies: wallpaper_egl_deps, install: false))
 else
   wallpaper_egl_deps = []
@@ -67,10 +70,17 @@ test('thumb', find_program('python3'), args: ['-I', files('tests/test_thumb.py')
 test('kinds', executable('kinds-test', 'tests/wallpaper/test_kinds.cpp', install: false))
 test('picker', executable('picker-test', 'tests/wallpaper/test_picker.cpp', cpp_args: ['-O1'], install: false))
 gio = dependency('gio-2.0')
-executable('end4pC', 'src/main.cpp', 'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', generated, wallpaper_egl_sources,
+executable('end4pC', 'src/main.cpp', 'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', generated, wallpaper_egl_sources, gamepad3d_sources,
   cpp_args: wallpaper_egl_args + capture_png_args + (udev.found() ? ['-DEND4PC_HAVE_UDEV'] : []),
   dependencies: [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, capture_png, rsvg, xkb, sdbus, threads, udev, gio] + wallpaper_egl_deps,
   install: false)
+
+# The gamepad service (installer/gamepad, docs/gamepad.md).
+test('padmap', executable('padmap-test', 'tests/padd/test_padmap.cpp', install: false))
+if udev.found()
+  padd = executable('end4pC-padd', 'src/padd/padd.cpp', dependencies: udev, install: false)
+  test('padd', find_program('python3'), args: ['-I', files('tests/padd/test_padd.py'), padd], timeout: 60, is_parallel: false)
+endif
 
 executable('end4pC-settings', 'src/settings.cpp', generated, wallpaper_egl_sources,
   cpp_args: wallpaper_egl_args,

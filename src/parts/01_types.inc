@@ -1716,7 +1716,7 @@ struct QrState {  // the card that shows a QR code made from a link or a text
     int share = -1;     // the server of a file sent to the phone lives as long as this pipe is open
     std::string name;   // that file
 };
-enum GameWidget { GwResources, GwVolume, GwRecorder, GwNotes, GwFps, GwCrosshair, kGwCount };
+enum GameWidget { GwResources, GwVolume, GwRecorder, GwNotes, GwFps, GwController, GwCrosshair, kGwCount };
 struct GameHit;
 // The visualizer of the desktop: one background-layer surface under the widgets, with no input, fed by the same cava stream as the bar's.
 struct DeskViz {
@@ -1792,6 +1792,11 @@ struct GameOverlay {  // the game overlay (SUPER + G)
     bool busy[2] = {false, false};
     size_t memSize = 0;
     int bufW = 0, bufH = 0, lastBuf = 1;
+    // the controller card (14re_tab_controller.inc) moves 60 times a second: then only the card is drawn, if the buffer has the newest of the rest
+    bool padOn = false, padNews = false, padDraw = false;
+    int padHover = -1, padHeld = -1;
+    std::chrono::steady_clock::time_point nextPad{};
+    int draws = 0, drawnIn[2] = {-1, -1};
     bool framePending = false, dirty = false, needFull = false, partialRequest = false, pendValid = false;
     double pendX0 = 0, pendY0 = 0, pendX1 = 0, pendY1 = 0;
 };
@@ -2211,6 +2216,12 @@ void gameMotion(App& app);
 void gameButton(App& app, uint32_t button, bool pressed);
 void drawGame(App& app);
 void tickGame(App& app, std::chrono::steady_clock::time_point now);
+void gamePadPaint(App& app, cairo_t* cr, PangoLayout* L, double x, double y, std::vector<struct GameHit>& hits);  // (these five: 14re_tab_controller.inc)
+bool padTick(App& app);
+void padShow(bool on);
+void padClick(int id);
+void padDrag(int id, double x, double y, bool done);
+bool padScroll(int dir);
 void tickFps(App& app, std::chrono::steady_clock::time_point now);
 std::chrono::steady_clock::time_point fpsWake(const App& app);
 std::chrono::steady_clock::time_point gameWake(const App& app);
