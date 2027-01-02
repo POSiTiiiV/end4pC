@@ -13,14 +13,15 @@
 namespace padmap {
 
 // How the pad introduces itself. The Blitz picks one of these itself, from the way the computer asks (docs/gamepad.md).
-enum class Mode { None, Xbox, PlayStation, Nintendo, Android };
+enum class Mode { None, Xbox, PlayStation, Nintendo, Android, DInput };  // (the service leaves the last two alone)
 inline const char* name(Mode m) {
-    constexpr const char* names[] = {"none", "xbox", "playstation", "nintendo", "android"};
+    constexpr const char* names[] = {"none", "xbox", "playstation", "nintendo", "android", "dinput"};
     return names[static_cast<int>(m)];
 }
 struct Id { uint16_t vendor, product; Mode mode; const char* link; };  // product 0: any; link "": ask the bus
 constexpr Id kIds[] = {{0x0281, 0x0112, Mode::Xbox, "dongle"}, {0x0281, 0x0080, Mode::Xbox, "cable"}, {0x0281, 0, Mode::Xbox, ""}, {0x054c, 0x09cc, Mode::PlayStation, "cable"},
-                       {0x057e, 0x2009, Mode::Nintendo, "dongle"}, {0x20bc, 0x5001, Mode::Android, "dongle"}, {0x05ac, 0x033e, Mode::Android, "cable"}};
+                       {0x057e, 0x2009, Mode::Nintendo, "dongle"}, {0x20bc, 0x5001, Mode::Android, "dongle"}, {0x05ac, 0x033e, Mode::Android, "cable"},
+                       {0x2564, 0x0578, Mode::DInput, "cable"}};
 inline const Id* idOf(uint16_t vendor, uint16_t product) {
     for (const Id& i : kIds) if (i.vendor == vendor && (!i.product || i.product == product)) return &i;
     return nullptr;

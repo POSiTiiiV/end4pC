@@ -5,6 +5,9 @@ struct PadUi {
     int fd = -1;                             // the service's pad, or the real one without the service
     padmap::Mode readAs = padmap::Mode::None, mode = padmap::Mode::None;
     std::string link;
+    std::pair<padmap::Mode, std::string> told, found;  // mode and link, as the service says and as /sys does
+    std::chrono::steady_clock::time_point wrongSince{};  // not in the mode that was chosen (Xbox or Console)
+    bool replug = false;                     // and it will not go there by itself
     bool service = false, bridged = false;   // the service answers; fd is its virtual pad
     padmap::Settings set;
     std::vector<std::string> ask;            // commands for the service that wait
@@ -69,8 +72,8 @@ void padHeard(const std::string& text) {
     if (text.empty()) return;
     std::istringstream in(text);
     for (std::string k, v; in >> k >> v;) {
-        if (k == "link") g_pad.link = v;
-        else if (k == "mode") { for (const auto m : {padmap::Mode::None, padmap::Mode::Xbox, padmap::Mode::PlayStation, padmap::Mode::Nintendo, padmap::Mode::Android}) if (v == padmap::name(m)) g_pad.mode = m; }
+        if (k == "link") g_pad.told.second = v;
+        else if (k == "mode") { for (const auto m : {padmap::Mode::None, padmap::Mode::Xbox, padmap::Mode::PlayStation, padmap::Mode::Nintendo}) if (v == padmap::name(m)) g_pad.told.first = m; }
         else if (g_pad.ask.empty() && !g_pad.held) padmap::set(g_pad.set, k, v);  // (what was just changed here has not reached it yet)
     }
 }
@@ -84,25 +87,27 @@ void padForget() {
 void padFind() {
     std::error_code ec;
     std::string virt, real;
+    const bool test = std::getenv("END4PC_PAD_SOCKET") != nullptr;  // (only made-up pads, as the service does)
     padmap::Mode mode = padmap::Mode::None;
     std::string link;
     const auto line = [](const std::string& path) { std::ifstream f(path); std::string s; std::getline(f, s); return s; };
     for (const auto& e : std::filesystem::directory_iterator("/sys/class/input", ec)) {
         const std::string name = e.path().filename().string(), dir = e.path().string() + "/device/";
         if (name.rfind("event", 0) != 0) continue;
-        if (line(dir + "phys") == (std::getenv("END4PC_PAD_SOCKET") ? "end4pC-padd-test" : "end4pC-padd")) { virt = "/dev/input/" + name; continue; }
+        if (line(dir + "phys") == (test ? "end4pC-padd-test" : "end4pC-padd")) { virt = "/dev/input/" + name; continue; }
         const padmap::Id* id = padmap::idOf(static_cast<uint16_t>(std::strtoul(line(dir + "id/vendor").c_str(), nullptr, 16)), static_cast<uint16_t>(std::strtoul(line(dir + "id/product").c_str(), nullptr, 16)));
         const std::string label = line(dir + "name");
-        if (!id || label.find("Touchpad") != label.npos || label.find("Motion") != label.npos || label.find("IMU") != label.npos) continue;
+        if (test && label.rfind("fake pad", 0) != 0) continue;
+        if (!id || label.find("Touchpad") != label.npos || label.find("Motion") != label.npos || label.find("IMU") != label.npos || label.find("Keyboard") != label.npos || label.find("Mouse") != label.npos) continue;
         real = "/dev/input/" + name;
         mode = id->mode;
         link = line(dir + "id/bustype") == "0005" ? "bluetooth" : id->link;
     }
-    if (!g_pad.service || mode == padmap::Mode::Android) { g_pad.mode = mode; g_pad.link = link; }  // (the service leaves the Android mode alone)
+    g_pad.found = {mode, link};
     const std::string& node = virt.empty() ? real : virt;
     if (node == g_pad.node) return;
     padForget();
-    if (node.empty() || (virt.empty() && mode == padmap::Mode::Android)) return;
+    if (node.empty() || (virt.empty() && mode >= padmap::Mode::Android)) return;
     g_pad.node = node;
     g_pad.fd = ::open(node.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     g_pad.bridged = !virt.empty();
@@ -126,9 +131,9 @@ bool padTick(App& app) {
     P.last = now;
     bool news = false;
     if (dashReady(P.job)) {
-        const auto before = std::tuple(P.service, P.mode, P.link, padmap::text(P.set));
+        const auto before = std::pair(P.service, padmap::text(P.set));
         padHeard(P.job.get());
-        news = before != std::tuple(P.service, P.mode, P.link, padmap::text(P.set));
+        news = before != std::pair(P.service, padmap::text(P.set));
     }
     if (!P.job.valid() && (!P.ask.empty() || now >= P.nextAsk)) {
         std::string say = "status";
@@ -138,10 +143,15 @@ bool padTick(App& app) {
     }
     if (now >= P.nextFind) {  // (also while one is open: the service may have come or gone)
         P.nextFind = now + std::chrono::milliseconds(1000);
-        const auto before = std::pair(P.mode, P.link);
         padFind();
-        news |= before != std::pair(P.mode, P.link);
     }
+    // The Blitz looks at the computer once, when it gets power, and few ports can switch that off: after a choice the plug has to be pulled.
+    const auto before = std::tuple(P.mode, P.link, P.replug);
+    std::tie(P.mode, P.link) = P.service && (P.told.first != padmap::Mode::None || P.found.first < padmap::Mode::Android) ? P.told : P.found;
+    const bool wrong = P.service && P.link != "bluetooth" && P.mode != padmap::Mode::None && P.mode < padmap::Mode::Android && (P.mode == padmap::Mode::Xbox) != (P.set.host == "xbox");
+    if (!wrong) P.wrongSince = now;
+    P.replug = now - P.wrongSince > std::chrono::seconds(2);
+    news |= before != std::tuple(P.mode, P.link, P.replug);
     padmap::State s;
     if (P.fd >= 0 && !padmap::read(P.fd, P.readAs, s)) padForget();
     if (P.bridged) {  // what the thumbs do, not what the game gets: swapping twice undoes it
@@ -199,12 +209,15 @@ std::string padModeName() {
     case padmap::Mode::PlayStation: return i18n::tr("PS4 mode");
     case padmap::Mode::Nintendo: return i18n::tr("Nintendo mode");
     case padmap::Mode::Android: return i18n::tr("Android mode");
+    case padmap::Mode::DInput: return i18n::tr("D-input mode");
     default: return i18n::tr("No controller");
     }
 }
 std::string padModeNote() {
     if (g_pad.mode == padmap::Mode::None) return i18n::tr(g_pad.bridged ? "Asleep: press HOME, the game keeps it" : "Press HOME to switch it on");
     if (g_pad.mode == padmap::Mode::Android) return i18n::tr("Hold X + HOME for 3 seconds");
+    if (g_pad.mode == padmap::Mode::DInput) return i18n::tr("Hold SELECT + HOME for 3 seconds");
+    if (g_pad.replug) return i18n::tr(g_pad.link == "dongle" ? "Unplug the dongle and plug it in again" : "Unplug the cable and plug it in again");
     return i18n::tr(g_pad.link == "cable" ? "Cable" : g_pad.link == "dongle" ? "USB dongle" : g_pad.link == "bluetooth" ? "Bluetooth" : "USB");
 }
 
@@ -337,7 +350,7 @@ void padPaintColumn(DashCtx& X, double x, double y, double h) {
         const bool console = P.set.host == "console";
         padChoice(X, x + 10, cy + 10, w - 20, kPadHostXbox, {"Xbox", "Console"}, console);
         X.textIn(i18n::tr(console ? "Nintendo on the dongle, PS4 on the cable" : "An Xbox controller on dongle and cable"), 12, false, x + 14, cy + 66, "on_surface", w - 28);
-        X.textIn(i18n::tr(console ? "Games still see one Xbox controller" : "What nearly every game expects"), 11, false, x + 14, cy + 83, "on_surface_variant", w - 28);
+        X.textIn(P.replug ? padModeNote() : i18n::tr(console ? "Games still see one Xbox controller" : "What nearly every game expects"), 11, P.replug, x + 14, cy + 83, P.replug ? "primary" : "on_surface_variant", w - 28);
     } else {
         X.textIn(i18n::tr("The settings need the controller service"), 13, true, x + 14, cy + 20, "on_surface", w - 28);
         X.textIn(i18n::tr("Paste the command into a terminal, once"), 12, false, x + 14, cy + 40, "on_surface_variant", w - 28);

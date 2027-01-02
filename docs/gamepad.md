@@ -15,7 +15,7 @@ Games hold on to the controller they found when they started. A wireless one tha
 
 | Setting | |
 |-|-|
-| Xbox / Console | What the Blitz takes this computer for. Xbox: an Xbox controller on the dongle and the cable. Console: a Nintendo one on the dongle, a PS4 one on the cable. The port is switched off and on again, so the pad needs a few seconds. Games see the virtual Xbox controller either way |
+| Xbox / Console | What the Blitz takes this computer for. Xbox: an Xbox controller on the dongle and the cable. Console: a Nintendo one on the dongle, a PS4 one on the cable. It looks only when it gets power, so unplug the cable or dongle and plug it in again (the card says so; the service switches the port off and on, but most computers keep its power on). Games see the virtual Xbox controller either way |
 | Vibration | Percent of what the game asks for |
 | Dead zone | How far a stick moves before it counts |
 | Never lose the controller | The virtual controller. Off: games see the real one, with its own name and buttons, and the three settings above do nothing |

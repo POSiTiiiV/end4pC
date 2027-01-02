@@ -252,7 +252,7 @@ void Daemon::tryOpen(udev_device* dev) {
     const Id* known = idOf(id.vendor, id.product);
     // (Bluetooth pads of hid-playstation are below /devices/virtual/misc/uhid on some systems: only what uinput made is left out)
     const bool ours = std::strncmp(phys, "end4pC-padd", 11) == 0, uinput = made && std::strstr(udev_device_get_devpath(dev), "uhid") == nullptr;
-    if (!known || known->mode == Mode::Android || ours || (g_test ? std::strncmp(name, "fake pad", 8) != 0 : uinput)) { ::close(fd); return; }
+    if (!known || known->mode >= Mode::Android || ours || (g_test ? std::strncmp(name, "fake pad", 8) != 0 : uinput)) { ::close(fd); return; }
     real_ = {};
     real_.fd = fd;
     real_.node = node;
