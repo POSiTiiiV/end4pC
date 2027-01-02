@@ -1,6 +1,6 @@
 
 constexpr double kClkW = 388, kClkPad = 12, kClkHeroH = 188, kClkTabsH = 38, kClkBodyH = 290, kClkGap = 8, kClkRadius = 28, kClkRoom = 40;
-constexpr double kClkResBodyH = 200;
+constexpr double kClkResHeroH = 164, kClkResBodyH = 200;
 constexpr double kClkH = kClkPad + kClkHeroH + kClkGap + kClkTabsH + kClkGap + kClkBodyH + kClkPad;
 inline double clkCardH(const ClockPanel& P) { return P.cardH > 0 ? P.cardH : kClkH; }
 constexpr int kClkSurfW = static_cast<int>(kClkW + 2 * kClkRoom), kClkSurfH = static_cast<int>(kClkH + 2 * kClkRoom);
@@ -1039,63 +1039,70 @@ void clkResHero(ClkCtx& X, double x, double y, int tab) {
     cairo_t* cr = X.cr;
     const App& app = X.app;
     const ClockPanel& P = X.P;
-    const double w = kClkW - 2 * kClkPad, h = kClkHeroH;
+    const double w = kClkW - 2 * kClkPad, h = kClkResHeroH;
+    constexpr double cookieSize = 236, iconSize = 64;
+    const double cookieX = x + w - 166, cookieY = y - 34;
     double pct = 0;
-    std::string title, number, unit, info;
+    std::string title, number, unit;
     const char* icon = "cpu";
     bool network = false;
     if (tab == 0) {
         pct = app.res.cpu;
         title = "CPU"; number = std::to_string(static_cast<int>(std::lround(std::clamp(pct, 0.0, 1.0) * 100))); unit = "%";
-        info = (app.res.tempC >= 0 ? std::to_string(static_cast<int>(std::lround(app.res.tempC))) + " °C · " : std::string()) + std::to_string(std::max<size_t>(1, P.cores.size())) + " " + i18n::tr("cores");
     } else if (tab == 1) {
         pct = app.res.ram; icon = "server-square";
         title = i18n::tr("Memory"); number = std::to_string(static_cast<int>(std::lround(std::clamp(pct, 0.0, 1.0) * 100))); unit = "%";
-        info = clkGb(app.res.ramUsedGb) + " " + i18n::tr("of") + " " + clkGb(app.res.ramTotalGb) + " GB";
     } else if (tab == 2) {
         pct = app.res.disk; icon = "database";
         title = i18n::tr("Disk"); number = std::to_string(static_cast<int>(std::lround(std::clamp(pct, 0.0, 1.0) * 100))); unit = "%";
-        info = clkGb(app.res.diskUsedGb) + " " + i18n::tr("of") + " " + clkGb(app.res.diskTotalGb) + " GB";
     } else {
         network = true; icon = "wi-fi-router";
-        std::string upValue, upUnit;
         clkRate(P.netDown, number, unit);
-        clkRate(P.netUp, upValue, upUnit);
         title = i18n::tr("Network");
-        info = std::string(i18n::tr("Upload")) + " " + upValue + " " + upUnit;
     }
     cairo_save(cr);
     roundedRect(cr, x, y, w, h, 24);
     setSource(cr, app.color("primary_container"));
     cairo_fill_preserve(cr);
     cairo_clip(cr);
-    clockCookiePath(cr, 9, x + w - 196, y - 34, 236);
+    clockCookiePath(cr, 9, cookieX, cookieY, cookieSize);
     setSource(cr, app.color("primary"), 0.2);
     cairo_fill(cr);
     const Color ink = app.color("on_primary_container");
-    drawIcon(cr, icon, x + w - 78 - 32, y + 84 - 32, 64, ink, false);
-    cairo_restore(cr);
-    {  // opens the Task Manager (a window of its own)
-        const double d = 36, bx = x + w - 16 - d, by = y + h - 14 - d;
-        X.hit(ClkTasks, bx, by, d, d);
-        cairo_new_path(cr);
-        cairo_arc(cr, bx + d / 2, by + d / 2, d / 2, 0, 2 * M_PI);
-        setSource(cr, ink, X.hot(ClkTasks) ? 0.26 : 0.14);
-        cairo_fill(cr);
-        drawIcon(cr, "arrow-right-up", bx + d / 2 - 10, by + d / 2 - 10, 20, ink, false);
+    const double iconInset = (cookieSize - iconSize) / 2;
+    const double iconX = cookieX + iconInset, iconY = cookieY + iconInset;
+    X.hit(ClkTasks, iconX - 6, iconY - 6, iconSize + 12, iconSize + 12);
+    const bool hot = X.hot(ClkTasks);
+    if (!hot) {
+        cairo_rectangle(cr, iconX, iconY, iconSize, iconSize);
+        cairo_clip(cr);
+        cairo_push_group(cr);
     }
+    drawIcon(cr, icon, iconX, iconY, iconSize, ink, false);
+    if (!hot) {
+        cairo_pop_group_to_source(cr);
+        cairo_paint_with_alpha(cr, 0.64);
+    }
+    cairo_restore(cr);
     X.literal(title, 14, true, x + 20, y + 26, ink, 0.92);
-    const int tw = X.literal(number, 76, false, x + 16, y + 80, ink, 1.0, 0, 0, true);
-    X.literal(unit, unit == "%" ? 30 : 20, false, x + 22 + tw, y + 98, ink, 0.85, 0, 0, true);
+    constexpr double numberPx = 64, unitPx = 22, valueGap = 6, cookieGap = 14;
+    const double valueX = x + 16;
+    const double valueW = X.textRaw(number, numberPx, false) + valueGap + X.textRaw(unit, unitPx, false);
+    const double fit = std::min(1.0, (cookieX - cookieGap - valueX) / valueW);
+    const int tw = X.literal(number, numberPx * fit, false, valueX, y + 80, ink, 1.0, 0, 0, true);
+    X.literal(unit, unitPx * fit, false, valueX + tw + valueGap, y + 94, ink, 0.85, 0, 0, true);
     const bool critical = !network && pct >= 0.9;
-    const char* state = network ? (P.netDown + P.netUp > 20e3 ? "Active" : "Idle") : critical ? "Critical" : pct >= 0.7 ? "High" : "Normal";
+    const char* state;
+    if (network) state = P.netDown + P.netUp > 20e3 ? "Active traffic" : "Low traffic";
+    else if (tab == 0) state = critical ? "CPU near capacity" : pct >= 0.7 ? "Heavy load" : "Light load";
+    else if (tab == 1) state = critical ? "Memory nearly full" : pct >= 0.7 ? "High memory use" : "Memory available";
+    else state = critical ? "Disk nearly full" : pct >= 0.7 ? "Disk filling up" : "Space available";
     const std::string chip = i18n::tr(state);
     const int cw = X.textRaw(chip, 13, true);
     roundedRect(cr, x + 20, y + 126, cw + 24, 28, 14);
     setSource(cr, critical ? app.color("error") : ink, critical ? 0.3 : 0.14);
     cairo_fill(cr);
     X.literal(chip, 13, true, x + 32, y + 140, ink, 0.95);
-    X.literal(info, 13, false, x + 22, y + 172, ink, 0.78);
 }
 
 void clkResTile(ClkCtx& X, double x, double y, double w, double h, const char* label, const std::string& value, const std::string& unit) {
@@ -1150,6 +1157,9 @@ void clkResBody(ClkCtx& X, double x, double y, double w, double h, int tab) {
     if (tab == 0) {
         clkResTile(X, x, y, tw, th, "Temperature", app.res.tempC >= 0 ? std::to_string(static_cast<int>(std::lround(app.res.tempC))) : "–", app.res.tempC >= 0 ? "°C" : "");
         clkAiTile(X, x2, y, tw, th, "Cores");
+        if (!P.cores.empty())
+            X.literal(std::to_string(P.cores.size()), 12, false, x2 + 16, y + 22,
+                      app.color("on_surface_variant"), 0.95, tw - 32, 2);
         const size_t n = std::max<size_t>(1, P.cores.size());
         const double areaX = x2 + 16, areaW = tw - 32, areaH = th - 50;
         const double coreGap = std::min(4.0, areaW / (2 * n));
@@ -1389,7 +1399,7 @@ double clkStyleH(const App& app, const ClockPanel& P) {
 
 double clkWantedH(const App& app, const ClockPanel& P) {
     if (P.kind == 6) return clkStyleH(app, P);
-    if (P.kind == 3) return kClkH - kClkBodyH + kClkResBodyH;
+    if (P.kind == 3) return kClkH - kClkHeroH - kClkBodyH + kClkResHeroH + kClkResBodyH;
     if (P.kind == 2) {
         if (clkAiKind(app, P) == 1)
             return 2 * kClkPad + clkCodexHeroHeight(app, P) + (aiShown(app).size() > 1 ? kClkGap + kClkTabsH : 0);
@@ -1609,7 +1619,7 @@ void clkPaintCard(ClkCtx& X) {
     else if (P.kind == 5) clkKbdHero(X, kClkPad, kClkPad);
     else if (P.kind == 2) clkAiHero(X, kClkPad, kClkPad, aiKind);
     else clkHero(X, kClkPad, kClkPad, tm);
-    double heroH = kClkHeroH;
+    double heroH = P.kind == 3 ? kClkResHeroH : kClkHeroH;
     if (P.kind == 2) heroH = aiKind == 1 ? clkCodexHeroHeight(X.app, X.P) : kClaudeHeroH;
     const double tabsY = kClkPad + heroH + kClkGap, bodyW = kClkW - 2 * kClkPad;
     const bool noTabs = P.kind == 4 || P.kind == 5 || (P.kind == 2 && aiShown(X.app).size() < 2);
