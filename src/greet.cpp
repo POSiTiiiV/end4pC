@@ -1172,7 +1172,8 @@ void activate(int act, bool back) {
             if (g.demo) { g.statusText = "Not in demo"; g.statusBad = false; break; }
             const char* cmd = act == ActSleep ? "suspend" : act == ActReboot ? "reboot" : "poweroff";
             g.statusText = act == ActSleep ? "Sleeping…" : act == ActReboot ? "Rebooting…" : "Powering off…";
-            runDetached("loginctl", {cmd});
+            // systemd's loginctl has no power commands, only elogind's has
+            runDetached("sh", {"-c", "systemctl \"$0\" || loginctl \"$0\"", cmd});
             break;
         }
         default: break;
